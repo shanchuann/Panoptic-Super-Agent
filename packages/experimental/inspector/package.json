@@ -51,7 +51,7 @@
     "@deepseek-ai/schemastery": "workspace:~",
     "open": "^11.0.2",
     "serve-static": "^2.2.1",
-    "ws": "^8.22.0"
+    "ws": "^8.22.1"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
@@ -76,7 +76,7 @@
     "@deepseek-ai/dsh-cmdline": "workspace:*",
     "@deepseek-ai/dsh-client-connection": "workspace:*",
     "@types/ws": "^8.18.2",
-    "playwright": "^1.63.0",
+    "playwright": "^1.64.1",
     "tsx": "^4.23.15",
     "@deepseek-ai/dsh-brand": "workspace:*",
     "@deepseek-ai/dsh-client-modules": "workspace:*"
