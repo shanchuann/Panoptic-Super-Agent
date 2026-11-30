@@ -27,6 +27,8 @@ The dsh web client sidebar lets users recognize the active build, start a new se
 <a id="use-this-package"></a>
 ## Use this package
 
+PCS places global panels, More, Projects, and Settings in a beUI Expandable Action Bar centered above the workspace. It reveals labels on hover or keyboard focus and animates a shared highlight between actions. The equal-height pill on its right opens or closes the resizable Drawer-style sidebar, where New Project, Project Timeline, the personal profile, and graph zoom live.
+
 The sidebar is the navigation shell: users see the brand, start new sessions, collapse the rail, and reach Settings. Feature plugins fill its seats — ui-workspace fills `sidebar.workspaces`, ui-settings registers the trigger row and settings panel at `sidebar.settings`.
 
 ### Brand and New Session
@@ -35,9 +37,9 @@ The expanded brand row renders `sidebar.brand.mark` and `sidebar.brand.name` as 
 
 ### Global panel entries
 
-In Panoptic, **New project** opens the directory chooser from a flat action row aligned with the panel launchers. The **Projects** row follows **More** directly and opens project selection. Settings and graph zoom share the separated footer.
+In Panoptic, **New project** opens the directory chooser. **Project timeline** opens the current project’s timeline. The **Projects** action follows **More** in the top bar and opens project selection.
 
-The expanded PCS sidebar reserves a 36px mark beside the Panoptic Super wordmark.
+The expanded PCS sidebar pairs the Panoptic Super wordmark with a 48px mark, or a 40px mark in the Windows desktop titlebar. When the sidebar closes, the mark moves beside the workspace action bar.
 
 Plugins add an icon component to the root-scoped `sidebar.panellist` list with an `id`, optional `order`, and a string or locale-aware `label`. The same id addresses the component registered in the layout's root-scoped `main` keyed slot; selecting a missing main entry throws without changing the current selection. The label supplies plain visible text, the accessible name, and the collapsed tooltip. Expanded navigation rows have a 2px gap. Each row reads its own selected state through `usePanelInfo`; moving DOM focus to search or a directory picker does not change the displayed panel or its selected row. With no panel registrations, neither the list nor spacing for it is rendered. The shipped composition registers no example panel.
 

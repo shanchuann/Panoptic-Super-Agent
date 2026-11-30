@@ -24,6 +24,21 @@ function statusHarness(startTime?: number) {
 }
 
 describe('RunningStatus', () => {
+  it('shows the PCS English status and keeps the elapsed time and accessible announcement', () => {
+    vi.stubGlobal('__PANOPTIC_PROJECT_HOME__', true)
+    const view = statusHarness(1_000)
+    const status = view.content()
+    expect(status?.hasAttribute('data-pcs-thinking')).toBe(true)
+    expect(status?.textContent).toContain('Exploring')
+    expect(status?.textContent).toContain('possibilities')
+    expect(status?.textContent).toContain(' · 4秒')
+    expect(status?.querySelector('[data-loader-variant="helix"]')).not.toBeNull()
+    expect(view.getByRole('status').textContent).toBe('万象推演中')
+    view.set(1_000, true)
+    expect(status?.hasAttribute('data-paused')).toBe(true)
+    expect(status?.querySelector('[data-loader-variant="helix"]')).toBeNull()
+  })
+
   it('waits for an open Turn start before allocating its clock', () => {
     const view = statusHarness()
     expect(view.content()?.textContent).toBe('万象推演中')

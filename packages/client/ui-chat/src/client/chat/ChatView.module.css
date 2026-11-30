@@ -311,6 +311,18 @@
   font-variant-numeric: tabular-nums;
 }
 
+.runningDuration {
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.thinkingStill {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  border-radius: 50%;
+  background: radial-gradient(circle, currentColor 2px, transparent 3px);
+}
+
 .runningIcon {
   position: relative;
   display: inline-flex;

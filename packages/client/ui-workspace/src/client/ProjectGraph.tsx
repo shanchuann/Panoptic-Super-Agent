@@ -10,7 +10,9 @@ import type { HostObservable, InjectFace, PropsHooks, PropsLocale, PropsRuntime 
 import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import type { graphZh } from './project-graph-locales.ts'
 import { attachProjectRipple } from './project-ripple.ts'
+import { ProjectTimeline } from './ProjectTimeline.tsx'
 import css from './ProjectGraph.module.css'
+import { ProjectToolbar } from './ProjectToolbar.tsx'
 import toolbar from './ProjectToolbar.module.css'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
@@ -21,8 +23,13 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 
 type GraphFace = {
-  hooks: { projectGraphSelection: HostObservable<WorkspaceId | undefined>; projectCamera: HostObservable<GraphCamera> }
+  hooks: {
+    projectGraphSelection: HostObservable<WorkspaceId | undefined>
+    projectCamera: HostObservable<GraphCamera>
+    timelineProject: HostObservable<WorkspaceId | undefined>
+  }
   updateCamera: UpdateCamera
+  closeTimeline: () => void
   closeHistory: () => void
   openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => void
   readGraph: (id: WorkspaceId, signal: AbortSignal) => Promise<WorkspaceProjectGraph>
@@ -49,17 +56,18 @@ function zoomCamera(camera: GraphCamera, amount: number): GraphCamera {
 }
 
 type ZoomProps = PropsLocale<'projectGraph'> & Pick<PropsRuntime<'sidebar.settings.trailing'>, 'usePanelInfo'>
-  & PropsHooks<Pick<GraphFace['hooks'], 'projectCamera'>> & { updateCamera: UpdateCamera }
+  & PropsHooks<Pick<GraphFace['hooks'], 'projectCamera' | 'timelineProject'>> & { updateCamera: UpdateCamera }
 
 /**
  * Control the current graph from the sidebar settings row.
  * @param props - graph camera, navigation state, and labels.
  * @returns three zoom controls when the graph is visible.
  */
-export function ProjectGraphZoom({ useProjectCamera, usePanelInfo, updateCamera, t }: ZoomProps) {
+export function ProjectGraphZoom({ useProjectCamera, useTimelineProject, usePanelInfo, updateCamera, t }: ZoomProps) {
   const scale = useProjectCamera(camera => camera.scale)
   const visible = usePanelInfo(info => info.activePanelId === null && info.projectHistory === undefined)
-  if (!visible) return null
+  const timelineOpen = useTimelineProject(id => id !== undefined)
+  if (!visible || timelineOpen) return null
   return (
     <div className={css.camera} role="group" aria-label={t('zoom')}>
       <button type="button" aria-label={t('zoomOut')} disabled={scale <= minScale} onClick={() => { updateCamera(camera => zoomCamera(camera, 1 / 1.2)) }}>−</button>
@@ -225,8 +233,8 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  * @returns the main panel.
  */
 export function ProjectGraph({
-  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, updateCamera, usePanelInfo,
-  sessionId, inputActions, closeHistory, openConversation, readGraph,
+  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useTimelineProject, updateCamera, usePanelInfo,
+  sessionId, inputActions, closeHistory, closeTimeline, openConversation, readGraph,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
@@ -236,6 +244,7 @@ export function ProjectGraph({
     ? info.projectHistory : undefined)
   const historyOpen = history !== undefined
   const workspaceId = project?.workspaceId
+  const timelineOf = useTimelineProject(id => id)
   const [loaded, setLoaded] = useState<{ id: WorkspaceId; data?: WorkspaceProjectGraph; failed?: boolean }>()
   const [retry, setRetry] = useState(0)
   const [retrying, setRetrying] = useState(false)
@@ -287,16 +296,27 @@ export function ProjectGraph({
     if (inputActions.insertQuote(quote)) closeHistory()
     else setReferenceFailed(true)
   }
+  if (!historyOpen && project !== undefined && timelineOf === project.workspaceId) {
+    const milestones = nodes.filter(node => node.seq !== undefined
+      && (node.kind === 'project' || node.kind === 'decision' || node.kind === 'evidence'))
+      .sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0))
+      .map(item => ({
+        id: item.id,
+        title: item.kind === 'project' ? snapshot?.data?.goal ?? item.label : item.label,
+        ...item.seq === undefined ? {} : { seq: item.seq },
+        ...item.detail === undefined || item.kind === 'project' ? {} : { detail: item.detail },
+        inspect: () => { closeTimeline(); select(item) },
+      }))
+    return <ProjectTimeline key={project.workspaceId} project={project} milestones={milestones}
+      onBack={closeTimeline} t={t} />
+  }
   return (
     <main className={css.page} aria-label={t('graph')}>
-      {historyOpen && <header className={toolbar.toolbar}>
-        <button className={toolbar.button} type="button" onClick={closeHistory}>{t('back')}</button>
-        {node !== undefined && <>
-          <strong className={toolbar.title}>{node.label}</strong>
-          <button className={toolbar.button} type="button" onClick={reference}>{t('reference')}</button>
-        </>}
-        {referenceFailed && <span role="status">{t('referenceUnavailable')}</span>}
-      </header>}
+      {historyOpen && <ProjectToolbar leading={<>
+        <Button variant="outline" className={toolbar.button} onClick={closeHistory}>{t('back')}</Button>
+        {node !== undefined && <strong className={toolbar.title}>{node.label}</strong>}
+      </>} trailing={node !== undefined && <Button variant="outline" className={toolbar.button} onClick={reference}>{t('reference')}</Button>} />}
+      {historyOpen && referenceFailed && <span role="status">{t('referenceUnavailable')}</span>}
       <div className={css.surface} hidden={historyOpen}>
         {nodes.length === 0 ? <div className={css.empty}><IconWorkspaceTreeOutlineRegular size={34} /><p>{t('noProjects')}</p></div>
           : <Galaxy key={workspaceId ?? 'overview'} nodes={nodes} edges={edges} camera={camera}

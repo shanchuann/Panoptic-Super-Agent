@@ -16,10 +16,12 @@
  * scrollbar indirection away while it is elsewhere, so a list the user is not
  * pointing at carries no bar.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
-  FishLogo, IconAppsAddOutlineRegular, IconFolderOpenOutlineRegular, IconNewChatOutlineMedium, IconNewChatOutlineRegular,
+  Button, FishLogo, IconAppsAddOutlineRegular, IconFolderOpenOutlineRegular,
+  IconNewChatOutlineMedium, IconNewChatOutlineRegular,
   IconPanelLeftOutlineRegular, IconProjectAddOutlineRegular,
   isDarwinDesktop, Menu, ShortcutKeys, Toast, Tooltip, writeClipboard,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -28,6 +30,7 @@ import type {
   SidebarPanelActionsOwnerProps, SidebarPanelMetadata, SidebarRootComponentProps, SidebarRootInjected, SidebarSectionOwnerProps,
 } from './contract/slots.ts'
 import { FIXED_PANEL_ID } from './panel-pins.ts'
+import { WorkspaceAction, WorkspaceActionBar } from './WorkspaceActionBar.tsx'
 import css from './SidebarRoot.module.css'
 
 /** Wide-content unmount delay; matches the 150ms wide-content fade-out. */
@@ -69,6 +72,13 @@ function officialEntry(id: string): 'plugin' | 'cron' | undefined {
 /** Each panel row subscribes only to its own selection state. */
 function PanelRow({ id, label, wide, usePanelInfo, selectPanel, trackEntryClick, renderSlot }: PanelRowProps) {
   const active = usePanelInfo(info => info.activePanelId === id)
+  const select = (): void => {
+    const entry = officialEntry(id)
+    if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
+    selectPanel(id)
+  }
+  if (projectHome) return <WorkspaceAction id={id} label={label} aria-current={active ? 'page' : undefined}
+    icon={renderSlot('sidebar.panellist', { size: 16, active }, { only: id })} onClick={select} />
   return (
     <Tooltip label={label} delayMs={500} disabled={wide}>
       <button
@@ -76,11 +86,7 @@ function PanelRow({ id, label, wide, usePanelInfo, selectPanel, trackEntryClick,
         className={clsx(css.panelRow, active && css.panelActive)}
         aria-label={label}
         aria-current={active ? 'page' : undefined}
-        onClick={() => {
-          const entry = officialEntry(id)
-          if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar' })
-          selectPanel(id)
-        }}
+        onClick={select}
       >
         <span className={css.panelGlyph} aria-hidden="true">
           {renderSlot('sidebar.panellist', { size: wide ? 16 : 18, active }, { only: id })}
@@ -106,20 +112,24 @@ type PanelMoreMenuProps =
 function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntryClick, renderSlot }: PanelMoreMenuProps) {
   const [open, setOpen] = useState(false)
   const onDismiss = (): void => { setOpen(false) }
+  const toggle = (): void => {
+    trackEntryClick({ menu_name: 'more', position: 'sidebar' })
+    setOpen(value => !value)
+  }
   return (
     <Menu open={open} onClose={onDismiss} portal autoFocus className={css.moreAnchor} listClassName={css.moreMenu}
-      anchor={(
-        <Tooltip label={label} delayMs={500} disabled={wide}>
-          <button type="button" className={css.panelRow} aria-label={label} aria-haspopup="menu" aria-expanded={open}
-            onClick={() => {
-              trackEntryClick({ menu_name: 'more', position: 'sidebar' })
-              setOpen(value => !value)
-            }}>
-            <span className={css.panelGlyph} aria-hidden="true"><IconAppsAddOutlineRegular size={wide ? 16 : 18} /></span>
-            {wide && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
-          </button>
-        </Tooltip>
-      )}>
+      anchor={projectHome
+        ? <WorkspaceAction id="more" label={label} icon={<IconAppsAddOutlineRegular size={16} />}
+          aria-haspopup="menu" aria-expanded={open} onClick={toggle} />
+        : (
+          <Tooltip label={label} delayMs={500} disabled={wide}>
+            <button type="button" className={css.panelRow} aria-label={label} aria-haspopup="menu" aria-expanded={open}
+              onClick={toggle}>
+              <span className={css.panelGlyph} aria-hidden="true"><IconAppsAddOutlineRegular size={wide ? 16 : 18} /></span>
+              {wide && <span className={clsx(css.panelTitle, css.wide)}>{label}</span>}
+            </button>
+          </Tooltip>
+        )}>
       {renderSlot('sidebar.panellist.actions', { entries, onOpen, onPinnedChange, onDismiss })}
     </Menu>
   )
@@ -195,6 +205,12 @@ export function SidebarRoot({
   // leaves. A pointer that returns within that window cancels the pending
   // hide rather than restarting from a hidden bar.
   const column = useRef<HTMLDivElement>(null)
+  const [navHost, setNavHost] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (!projectHome) return
+    const frame = column.current?.closest('[data-pcs-frame]')
+    setNavHost(frame?.querySelector<HTMLElement>('[data-pcs-nav-host]') ?? null)
+  }, [])
   const [pointerInside, setPointerInside] = useState(false)
   const lingerTimer = useRef<number | undefined>(undefined)
   const armLinger = (): void => {
@@ -246,6 +262,73 @@ export function SidebarRoot({
   }
 
   const darwinDesktop = isDarwinDesktop()
+  const navWide = projectHome || wide
+  const panelRows = panels.filter(({ id }) => id === FIXED_PANEL_ID || !unpinned.includes(id)).map(({ id, label }) => (
+    <PanelRow
+      key={id}
+      id={id}
+      label={label}
+      wide={navWide}
+      usePanelInfo={usePanelInfo}
+      selectPanel={selectPanel}
+      trackEntryClick={trackEntryClick}
+      renderSlot={renderSlot}
+    />
+  ))
+  const panelActions = (
+    <>
+      {panelRows}
+      {hasEntryActions && (
+        <PanelMoreMenu
+          wide={navWide}
+          label={t('panels.more')}
+          entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
+            .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
+          onOpen={(id) => {
+            const entry = officialEntry(id)
+            if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
+            const panel = panels.find(candidate => candidate.id === id)
+            if (panel !== undefined) selectPanel(panel.id)
+          }}
+          onPinnedChange={setPinned}
+          trackEntryClick={trackEntryClick}
+          renderSlot={renderSlot}
+        />
+      )}
+      {projectPanelId !== undefined && (projectHome
+        ? <WorkspaceAction id={projectPanelId} label={t('project.list')}
+          aria-current={activePanelId === projectPanelId ? 'page' : undefined}
+          icon={<IconFolderOpenOutlineRegular size={16} />} onClick={() => { selectPanel(projectPanelId) }} />
+        : (
+          <Tooltip label={t('project.list')} delayMs={500} disabled={navWide}>
+            <button type="button" className={clsx(css.panelRow, activePanelId === projectPanelId && css.panelActive)}
+              aria-label={t('project.list')} aria-current={activePanelId === projectPanelId ? 'page' : undefined}
+              onClick={() => { selectPanel(projectPanelId) }}>
+              <span className={css.panelGlyph} aria-hidden="true"><IconFolderOpenOutlineRegular size={navWide ? 16 : 18} /></span>
+              {navWide && <span className={clsx(css.panelTitle, css.wide)}>{t('project.list')}</span>}
+            </button>
+          </Tooltip>
+        ))}
+    </>
+  )
+  const navigation = projectHome ? (
+    <div className={css.workspaceToolbar} data-pcs-toolbar>
+      {collapsed && <span className={css.toolbarBrand} data-pcs-toolbar-brand aria-hidden="true">
+        {renderSlot('sidebar.brand.mark', { size: 38 })}
+      </span>}
+      <WorkspaceActionBar label={t('panels.label')} active={activePanelId}>
+        {panelActions}
+        {renderSlot('sidebar.footer.action', { wide: true })}
+        {renderSlot('sidebar.settings', { wide: true, renderTrigger: action => <WorkspaceAction id="settings" {...action} /> })}
+      </WorkspaceActionBar>
+      <Button variant="outline" className={css.drawerTrigger} aria-expanded={!collapsed}
+        aria-keyshortcuts={shortcut?.aria} aria-controls="pcs-left-sidebar" data-pcs-open-left onClick={toggleSidebar}>
+        {t(collapsed ? 'drawer.openLeft' : 'drawer.closeLeft')}
+      </Button>
+    </div>
+  ) : (panels.length > 0 || projectPanelId !== undefined)
+    && <nav className={css.panelList} aria-label={t('panels.label')}>{panelActions}</nav>
+
   // Rail resting state is the whale mark; hovering swaps in the panel icon
   // (the expand affordance, figma sidebar-hover flow). Expanded it is a plain
   // panel icon.
@@ -278,6 +361,7 @@ export function SidebarRoot({
         collapsed && wide && css.fading, !pointerInside && css.quietBars,
       )}
       data-project-sidebar={projectHome || undefined}
+      id={projectHome ? 'pcs-left-sidebar' : undefined}
       style={wide ? { width: collapsed ? lastWideWidth.current : width } : undefined}
       onPointerEnter={() => {
         cancelLinger()
@@ -287,7 +371,7 @@ export function SidebarRoot({
     >
       {/* macOS hiddenInset titlebar: the strip shares the row with the
           traffic lights and keeps the toggle at the sidebar's top-right. */}
-      {darwinDesktop && <div className={css.topStrip} data-window-drag>{toggle}</div>}
+      {darwinDesktop && <div className={css.topStrip} data-window-drag>{!projectHome && toggle}</div>}
       <div className={css.logoRow} data-window-drag>
         {/* Expanded, the brand doubles as a New Session shortcut while the
             access snapshot allows `session/create` — except on
@@ -299,7 +383,7 @@ export function SidebarRoot({
           const identity = (
             <span className={css.brandIdentity} aria-hidden="true">
               <span className={css.brandMark}>
-                {renderSlot('sidebar.brand.mark', { size: projectHome ? 36 : 24 }, {
+                {renderSlot('sidebar.brand.mark', { size: projectHome ? (windowsTitlebar ? 40 : 48) : 24 }, {
                   fallback: buildVersion === undefined
                     ? <FishLogo size={24} />
                     : <span className={css.copyVersion} data-copy-version onClick={copyVersion(buildVersion)}><FishLogo size={24} /></span>,
@@ -336,7 +420,7 @@ export function SidebarRoot({
               </button>
             )
         })()}
-        {!darwinDesktop && toggle}
+        {!darwinDesktop && !projectHome && toggle}
       </div>
 
       {/* The label fades before the hover/focus shortcut, including on translucent backgrounds. */}
@@ -362,49 +446,12 @@ export function SidebarRoot({
         </Tooltip>
       )}
 
-      {(panels.length > 0 || projectPanelId !== undefined) && (
-        <nav className={css.panelList} aria-label={t('panels.label')}>
-          {panels.filter(({ id }) => id === FIXED_PANEL_ID || !unpinned.includes(id)).map(({ id, label }) => (
-            <PanelRow
-              key={id}
-              id={id}
-              label={label}
-              wide={wide}
-              usePanelInfo={usePanelInfo}
-              selectPanel={selectPanel}
-              trackEntryClick={trackEntryClick}
-              renderSlot={renderSlot}
-            />
-          ))}
-          {hasEntryActions && (
-            <PanelMoreMenu
-              wide={wide}
-              label={t('panels.more')}
-              entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
-                .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-              onOpen={(id) => {
-                const entry = officialEntry(id)
-                if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
-                const panel = panels.find(candidate => candidate.id === id)
-                if (panel !== undefined) selectPanel(panel.id)
-              }}
-              onPinnedChange={setPinned}
-              trackEntryClick={trackEntryClick}
-              renderSlot={renderSlot}
-            />
-          )}
-          {projectPanelId !== undefined && (
-            <Tooltip label={t('project.list')} delayMs={500} disabled={wide}>
-              <button type="button" className={clsx(css.panelRow, activePanelId === projectPanelId && css.panelActive)}
-                aria-label={t('project.list')} aria-current={activePanelId === projectPanelId ? 'page' : undefined}
-                onClick={() => { selectPanel(projectPanelId) }}>
-                <span className={css.panelGlyph} aria-hidden="true"><IconFolderOpenOutlineRegular size={wide ? 16 : 18} /></span>
-                {wide && <span className={clsx(css.panelTitle, css.wide)}>{t('project.list')}</span>}
-              </button>
-            </Tooltip>
-          )}
-        </nav>
-      )}
+      {projectHome ? <>
+        {navHost !== null && createPortal(navigation, navHost)}
+        <div className={css.panelList} data-pcs-sidebar-project-actions>
+          {renderSlot('sidebar.project.timeline', { wide, className: css.panelRow ?? '' })}
+        </div>
+      </> : navigation}
 
       {/* The browsing region fills the column between the controls and the
           foot in both states; its rail icon column rides the same slot. */}
@@ -420,17 +467,19 @@ export function SidebarRoot({
       )}
 
       {/* Footer actions stack above Settings in both sidebar widths. */}
-      <div className={css.footArea}>
+      {projectHome ? (
+        <div className={css.footArea} data-project-foot>
+          {renderSlot('sidebar.profile', { wide })}
+          {wide && <div data-project-zoom>{renderSlot('sidebar.settings.trailing', {})}</div>}
+        </div>
+      ) : <div className={css.footArea}>
         <div className={css.footerActions}>
           {renderSlot('sidebar.footer.action', { wide })}
         </div>
-        <div className={css.settingsArea} data-project-settings={projectHome && wide || undefined}>
-          {projectHome && wide
-            ? <div className={css.settingsTrigger}>{renderSlot('sidebar.settings', { wide })}</div>
-            : renderSlot('sidebar.settings', { wide })}
-          {projectHome && wide && renderSlot('sidebar.settings.trailing', {})}
+        <div className={css.settingsArea}>
+          {renderSlot('sidebar.settings', { wide })}
         </div>
-      </div>
+      </div>}
     </div>
   )
 }

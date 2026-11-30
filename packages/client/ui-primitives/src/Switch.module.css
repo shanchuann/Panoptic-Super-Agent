@@ -47,3 +47,9 @@
 .switch[aria-checked='true'] .thumb {
   transform: translateX(16px);
 }
+
+.registryWrap { display: contents; }
+
+@media (prefers-reduced-motion: reduce) {
+  .thumb { transition: none; }
+}

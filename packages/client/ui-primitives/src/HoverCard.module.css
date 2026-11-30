@@ -93,6 +93,15 @@
   width: max-content;
 }
 
+.bare {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
 .portal {
   display: contents;
 }

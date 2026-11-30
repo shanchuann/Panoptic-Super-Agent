@@ -22,5 +22,5 @@ export interface FileDragFeedbackInjected {
  */
 export function FileDragFeedback({ useFailure, dismiss }: InjectFace<FileDragFeedbackInjected>) {
   const failure = useFailure(value => value)
-  return failure === null ? null : <Toast key={failure.sequence} text={failure.text} onDone={dismiss} />
+  return failure === null ? null : <Toast key={failure.sequence} text={failure.text} tone="error" onDone={dismiss} />
 }

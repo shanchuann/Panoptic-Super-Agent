@@ -2,6 +2,8 @@
 // site cannot ship the control without an accessible name.
 
 import clsx from 'clsx'
+import { Switch as BeUiSwitch } from './beui/components/motion/switch.tsx'
+import { usesBeUi } from './beui/profile.ts'
 import css from './Switch.module.css'
 
 /**
@@ -25,6 +27,8 @@ export function Switch({ checked, onChange, label, disabled = false, title, clas
   // under exactOptionalPropertyTypes (a CSS-module lookup is string|undefined).
   className?: string | undefined
 }) {
+  if (usesBeUi()) return <BeUiSwitch checked={checked} onCheckedChange={onChange} disabled={disabled}
+    ariaLabel={label} title={title} className={css.registryWrap ?? ''} buttonClassName={className} />
   return (
     <button
       type="button"

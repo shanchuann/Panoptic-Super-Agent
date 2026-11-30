@@ -3,6 +3,53 @@
   min-width: 0;
 }
 
+.menu.pcsMenu { overflow: visible; }
+
+.effortArc {
+  position: absolute;
+  inset: 8px auto auto 100%;
+  padding: 5px;
+  box-sizing: border-box;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-layer-2);
+}
+
+.arcHeading { padding: 2px 5px; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.arcStage {
+  position: relative;
+  height: 96px;
+  overflow: clip;
+  mask-image: linear-gradient(transparent, black 18% 82%, transparent);
+}
+.arcOption {
+  position: absolute;
+  inset: calc(50% - 11px) 1px auto 15px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid transparent;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  transform: translate(var(--pcs-arc-x), var(--pcs-arc-y)) rotate(var(--pcs-arc-tilt));
+}
+.arcOption[data-centered] {
+  border-inline-color: var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-brand-primary);
+}
+.arcOption[aria-checked='true'] { font-weight: 500; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .arcOption { transition: transform 210ms cubic-bezier(.22, 1, .36, 1), border-color 140ms; }
+}
+
+@media (max-width: 619px) {
+  .effortArc { position: relative; inset: auto; align-self: end; }
+}
+
 /* Figma 313:14108 ToggleButton: 13/20 regular secondary label, 4px gap,
    12px caption chevron; 28px chip height matches the sibling Plan /
    Read-only selects in the same tool row. */
@@ -225,6 +272,9 @@
   min-height: 0;
   overflow-y: auto;
 }
+
+.pcsMenu .groups { scrollbar-width: none; }
+.pcsMenu .groups::-webkit-scrollbar { display: none; }
 
 .option {
   box-sizing: border-box;

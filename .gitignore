@@ -5,6 +5,7 @@ apps/desktop/.env.macos
 apps/desktop/*.p12
 node_modules/
 lib/
+!/packages/client/ui-primitives/src/beui/lib/
 *.tsbuildinfo
 pnpm-debug.log
 .pnpm-store/

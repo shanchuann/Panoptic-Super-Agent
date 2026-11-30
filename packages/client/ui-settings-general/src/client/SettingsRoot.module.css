@@ -13,25 +13,6 @@
   margin: 8px 0 10px;
 }
 
-.connectionNotice {
-  position: fixed;
-  top: max(40px, calc(var(--dsh-frame-chrome-top, 0px) + 12px));
-  left: 50%;
-  translate: -50% 0;
-  z-index: 1100;
-  pointer-events: none;
-}
-
-.connectionNotice > button { pointer-events: auto; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .connectionNotice > * { animation: connection-notice-in 160ms ease-out; }
-}
-
-@keyframes connection-notice-in {
-  from { opacity: 0; translate: 0 -6px; }
-}
-
 .trigger {
   flex: 1;
   min-width: 0;
@@ -134,6 +115,21 @@
 
 .panel:focus {
   outline: none;
+}
+
+.panel[data-pcs-settings-panel] {
+  gap: 0;
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-bg-base);
+}
+
+.panel[data-pcs-settings-panel] :is(.navTitle, .nav) {
+  background: var(--dsw-alias-bg-layer-2);
+  border-inline-end: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.panel[data-pcs-settings-panel] .navCell {
+  border-radius: var(--dsw-radius-lg);
 }
 
 /* Nav rail (figma .Setting-nav 501:29958): the 188px track's cells, pad

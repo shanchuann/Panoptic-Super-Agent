@@ -27,6 +27,8 @@ This package lets users browse grouped or flat Session lists, choose a Workspace
 <a id="use-this-package"></a>
 ## Use this package
 
+The PCS left sidebar opens the current project's timeline. The centered cards, cable lines, and ruler use the beUI Timeline motion and fit the work area's height. Drag horizontally or use the arrow keys to navigate the creation date and the recorded sequence of plan, decisions, and evidence. Use the selected card's record action to open the source in the project conversation. Settings → Project account stores a manually entered balance and currency per project in the current browser.
+
 Use the sidebar to browse Workspaces and their Sessions, reorder them, and start new ones; use the picker in the Session Intent hero to choose a Workspace for a new session. Picker entries that share a name also show the shortest trailing path that tells each apart, and hovering one shows its full path. An open Workspace shows its first non-blank Sessions in list order up to a per-Workspace watermark, initially five. The watermark rises to cover the last Session within the first 50 that is running, has a running child, awaits the user, has an unread completion, or is open in the main view; a Session opened from search raises it to that Session at any position. The watermark is a row count that never falls on its own, so the rows stay visible after a run or notification ends; a reorder that moves a Session past the watermark hides it. Each **Show more** click raises it by five, without the 50-row limit, and reveals the rest when five or fewer remain; after the final batch, **Show less** resets it. Folding a Workspace resets its watermark and those of its nested Workspaces; a reset watermark still covers the qualifying Sessions. The selected blank **New Session** is an extra row outside the watermark until its first prompt. Watermarks are not persisted; any unmount of the grouped tree resets them.
 
 History rows without a stored title use the localized unnamed label (未命名 / Untitled), rather than a directory name. The current blank row remains New Session; other blank rows remain hidden. Rename drafts use the stored title, or start empty when unnamed; unnamed rows do not offer title copying.
@@ -55,9 +57,9 @@ Collapsed search is one header action beside the view and add actions: activatin
 
 Choose **Open project conversation** from a Workspace's action menu to continue its primary conversation. Opening the same Workspace again restores the same conversation and its project state. The adjacent New Session action opens a regular conversation.
 
-In Panoptic, **Projects** presents the registered projects as books using the beUI Bookshelf motion. Open a cover with a click, browse with the arrow keys, or scroll horizontally with the mouse wheel when the shelf is wider than the viewport. If the graph request fails, the graph offers a retry and keeps the most recent data it loaded for the current project.
+In Panoptic, **Projects** presents the registered projects as books using the beUI Bookshelf motion. In wide windows, its back and new-project controls share the height and baseline of the centered workspace toolbar. Open a cover with a click, browse with the arrow keys, or scroll horizontally with the mouse wheel when the shelf is wider than the viewport. If the graph request fails, the graph offers a retry and keeps the most recent data it loaded for the current project.
 
-The bookshelf and node history headings share the same toolbar button and title styles.
+The bookshelf, node history, and timeline place their titles and actions in the shared workspace header. Their back buttons share the same height and style.
 
 The final built-in item in a Session row's "..." menu is Copy Session ID. It closes the menu and copies the complete ID directly, without opening a dialog. Clipboard success or failure appears in the global toast; a failed copy can be retried from the menu. Copying does not retain the Session, load its history, or call the Host.
 

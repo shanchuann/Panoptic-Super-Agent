@@ -5,6 +5,16 @@
   padding: 8px 24px;
 }
 
+.leading, .trailing {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 12px;
+}
+
+.leading { flex: 1; }
+.trailing { justify-content: flex-end; }
+
 .title {
   min-width: 0;
   margin: 0;
@@ -19,6 +29,8 @@
 
 .button {
   display: inline-flex;
+  box-sizing: border-box;
+  min-height: var(--pcs-workspace-bar-height, 46px);
   flex: none;
   align-items: center;
   gap: 6px;

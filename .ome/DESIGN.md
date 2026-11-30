@@ -21,6 +21,7 @@
 13. [ADR-0010](../docs/adr/ADR-0010-runtime-loops-and-execution-ledger.md)：三循环、执行账本与能力授权。
 14. [design/side-agent.md](design/side-agent.md)：旁路智能体。
 15. 调研依据：[.ome/research/](research/)。
+16. [design/frontend-upgrade.md](design/frontend-upgrade.md)：桌面端前端升级范围、BeUI 组件映射与验收。
 
 ## 1. 产品定义
 

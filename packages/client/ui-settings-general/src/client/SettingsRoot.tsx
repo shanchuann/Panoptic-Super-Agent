@@ -17,7 +17,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
-  ConnectionIndicator, Tooltip, useModalLayer,
+  ConnectionIndicator, Toast, Tooltip, useModalLayer,
   IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
   IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -30,6 +30,7 @@ const RECOVERY_CONFIRMATION_MS = 2_000
 
 /** Minimum visible time for the connecting pill; shorter attempts read as flicker. */
 const CONNECTING_MIN_VISIBLE_MS = 800
+const KEEP_CONNECTION_NOTICE = (): void => {}
 
 /** Nav glyph by section id; unknown ids fall back to the settings gear. */
 function navIcon(id: string) {
@@ -70,7 +71,9 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
   return createPortal((
     <div className={css.overlay} role="presentation">
       <div className={css.mask} aria-hidden="true" onClick={onClose} />
-      <div ref={panel} tabIndex={-1} data-shortcut-modal="settings" className={css.panel} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={panel} tabIndex={-1} data-shortcut-modal="settings" data-pcs-settings-panel={
+        (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true || undefined
+      } className={css.panel} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         {/* The four seats stay direct children of the panel and take their
             places from its grid: title and header share the first row, the
             navigation and the active section the second. */}
@@ -116,7 +119,7 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
  */
 export function SettingsRoot(props: SettingsRootComponentProps) {
   const {
-    wide, reconnect, useConnectionState, useSections, useOnboardingSteps, useSessions, renderSlot, t,
+    wide, renderTrigger, reconnect, useConnectionState, useSections, useOnboardingSteps, useSessions, renderSlot, t,
     useDesktopUpdate, openDesktopUpdate, useStore, actions, useShortcuts,
   } = props
   const { open, activeId } = useStore(state => state)
@@ -227,15 +230,28 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
       onReconnect={reconnect}
     />
   )
+  const pcsConnection = projectHome && desktopUpdate.presentation?.phase !== 'installing' ? connectionIndicator : undefined
+  const connectionToast = pcsConnection === undefined ? null : <Toast
+    text={t(pcsConnection === 'recovered' ? 'connection.connected'
+      : pcsConnection === 'connecting' ? 'connection.connecting' : 'connection.error')}
+    tone={pcsConnection === 'recovered' ? 'success' : pcsConnection === 'connecting' ? 'loading' : 'error'}
+    holdMs={0} dismissible={false} onDone={KEEP_CONNECTION_NOTICE}
+    {...pcsConnection === 'recovered' ? {} : { actions: [{
+      label: t(pcsConnection === 'connecting' ? 'connection.restart' : 'connection.reconnect'), onClick: reconnect,
+    }] }} />
 
   return (
     <>
-      <div className={clsx(css.triggerRow, !wide && css.railRow)}>
+      <div className={clsx(renderTrigger === undefined && css.triggerRow, !wide && css.railRow)}>
         {renderSlot('settings.launcher', {
           wide, settingsOpen: open, openSettings: actions.open,
           ...(shortcut?.keys.length ? { settingsShortcut: { keys: shortcut.keys, aria: shortcut.aria } } : {}),
           openOnboarding: (id) => { close(); setRequestedOnboarding(id) },
-        }, { fallback: <Tooltip disabled={open} label={t('trigger')} shortcutKeys={shortcut?.keys}>
+        }, { fallback: renderTrigger?.({ label: t('trigger'), icon: <IconSettingsOutlineMedium size={16} />,
+          'aria-haspopup': 'dialog', 'aria-expanded': open,
+          ...shortcut === undefined ? {} : { 'aria-keyshortcuts': shortcut.aria },
+          onClick: () => { actions.open() },
+        }) ?? <Tooltip disabled={open} label={t('trigger')} shortcutKeys={shortcut?.keys}>
           <button
             type="button"
             className={clsx(css.trigger, !wide && css.rail)}
@@ -252,10 +268,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
         <DesktopUpdateIndicator wide={wide} hidden={connectionIndicator !== undefined && desktopUpdate.presentation?.phase !== 'installing'}
           t={t} view={desktopUpdate} onOpen={openDesktopUpdate} />
       </div>
-      {projectHome && createPortal(
-        <div className={css.connectionNotice}>{connectionFeedback}</div>,
-        document.body,
-      )}
+      {connectionToast}
       {open && (
         <SettingsPanel
           rows={rows}

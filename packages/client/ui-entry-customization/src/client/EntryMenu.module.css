@@ -1,3 +1,48 @@
 .entryName { display: flex; align-items: center; gap: 8px; }
 .entryTitle { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .activeMark { flex: none; margin-left: auto; }
+
+.section {
+  background: var(--dsw-alias-bg-layer-2);
+  border-radius: var(--dsw-radius-md);
+}
+
+.section + .section { margin-block-start: 3px; }
+
+.sectionTrigger {
+  width: 100%;
+  min-height: 33px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-primary);
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sectionTrigger:focus-visible { background: var(--dsw-alias-interactive-bg-hover); }
+@media (hover: hover) {
+  .sectionTrigger:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+.sectionTrigger svg { flex: none; color: var(--dsw-alias-label-tertiary); }
+.section[data-open] .sectionTrigger svg { rotate: 180deg; }
+.sectionContent { min-height: 0; overflow: clip; padding-inline-start: 6px; }
+
+.sectionReveal:not([hidden]) { display: grid; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .sectionTrigger svg { transition: rotate 210ms cubic-bezier(.24, .8, .28, 1.15); }
+  .sectionReveal:not([hidden]) { animation: section-reveal 230ms cubic-bezier(.24, .8, .28, 1.08); }
+}
+
+@keyframes section-reveal {
+  from { grid-template-rows: 0fr; opacity: .45; }
+  to { grid-template-rows: 1fr; opacity: 1; }
+}

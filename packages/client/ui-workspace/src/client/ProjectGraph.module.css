@@ -1,12 +1,12 @@
 .page {
-  --graph-hub: #406083;
+  --graph-hub: var(--pcs-accent-ink, #406083);
   --graph-task: #5d76a3;
   --graph-evidence: #4e8079;
   --graph-decision: #7d6b9e;
   --graph-constraint: #6b788c;
   --graph-pending: #997050;
-  --graph-edge: #92a5c0;
-  --graph-accent: #476994;
+  --graph-edge: var(--pcs-accent-line, #92a5c0);
+  --graph-accent: var(--pcs-accent-ink, #476994);
   --graph-glass: color-mix(in srgb, var(--dsw-alias-bg-base) 76%, transparent);
   display: flex;
   flex: 1;
@@ -16,14 +16,14 @@
 }
 
 :global([data-ds-dark-theme]) .page {
-  --graph-hub: #b3cae7;
+  --graph-hub: var(--pcs-accent-ink, #b3cae7);
   --graph-task: #a2b9dd;
   --graph-evidence: #8fc5be;
   --graph-decision: #c5b8dc;
   --graph-constraint: #b2bfd4;
   --graph-pending: #e3b999;
-  --graph-edge: #8296b4;
-  --graph-accent: #b3cae7;
+  --graph-edge: var(--pcs-accent-line, #8296b4);
+  --graph-accent: var(--pcs-accent-ink, #b3cae7);
 }
 
 .surface {

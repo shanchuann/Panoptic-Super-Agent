@@ -29,6 +29,8 @@
   animation: modalEnter var(--ds-transition-duration) var(--ds-ease-in-out);
 }
 
+.mask[data-transparent]::after { content: none; }
+
 /* Dialogs use the prominent elevation on the secondary layer. */
 .dialog {
   box-sizing: border-box;
@@ -58,6 +60,34 @@
 
 .dialog:focus {
   outline: none;
+}
+
+/* beUI Alert's tinted icon and compact title treatment within the modal layer. */
+.dialog.alert {
+  border-radius: var(--dsw-radius-xl);
+}
+
+.alert .title { display: flex; align-items: center; gap: 10px; }
+.alert .close { border-radius: 50%; corner-shape: round; }
+
+.alertIcon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-label);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .dialog.alert { animation: alert-appear 220ms cubic-bezier(.2, .75, .25, 1); }
+}
+
+@keyframes alert-appear {
+  from { opacity: 0; transform: translateY(7px) scale(.98); }
+  to { opacity: 1; transform: none; }
 }
 
 .content {

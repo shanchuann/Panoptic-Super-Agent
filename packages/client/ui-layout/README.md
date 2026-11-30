@@ -11,6 +11,8 @@ English | [中文](README.zh.md)
 
 This package provides the Web GUI's three-column AppFrame, edge-column widths, and `ctx.layout` presentation control. The right column concedes space before the center; its occupant renders fullscreen while the frame retains the wide-screen track underneath. The theme presenter owns color scheme, alias tokens, font sizes, font lists, and document metadata. Layout state resets on reload.
 
+The PCS frame places its shared workspace header 50px below the top of its content area. The workspace action bar stays centered, with the current view's navigation and actions on either side. When the center pane narrows, the view's controls move onto a second line.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

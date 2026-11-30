@@ -60,7 +60,9 @@ export function ComposerAttachments({
         />
       )}
       {railItems.length > 0 && (
-        <div className={css.rail}>
+        <div className={css.rail} data-pcs-attachment-rail={
+          (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true || undefined
+        }>
           <AttachmentRail
             items={railItems}
             labels={attachmentRailLabels(t)}

@@ -2,9 +2,9 @@
 import { useState } from 'react'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
-import { IconChevronLeftOutlineRegular, IconProjectAddOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
+import { BeUiBookshelf, Button, IconChevronLeftOutlineRegular, IconProjectAddOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { HostObservable, PropsHooks, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
-import { ProjectBookshelf } from './ProjectBookshelf.tsx'
+import { ProjectToolbar } from './ProjectToolbar.tsx'
 import css from './ProjectShelf.module.css'
 import toolbar from './ProjectToolbar.module.css'
 
@@ -40,7 +40,7 @@ export function ProjectShelf({ t, useWorkspaces, useProjectSelection, useDirecto
     ...(COVERS[index % COVERS.length] ?? COVERS[0]),
     id: workspace.workspaceId,
     title: workspaceDisplayTitle(workspace.title, t('shelfDefault')),
-    author: current === workspace.workspaceId ? t('shelfCurrent') : undefined,
+    ...current === workspace.workspaceId ? { author: t('shelfCurrent') } : {},
   }))
 
   return (
@@ -50,26 +50,31 @@ export function ProjectShelf({ t, useWorkspaces, useProjectSelection, useDirecto
       if (selected === undefined) back()
       else setPreview(null)
     }}>
-      <header className={toolbar.toolbar}>
-        <button type="button" className={toolbar.button} onClick={back}>
+      <ProjectToolbar leading={<>
+        <Button variant="outline" className={toolbar.button} onClick={back}>
           <IconChevronLeftOutlineRegular size={14} />{t('shelfBack')}
-        </button>
+        </Button>
         <h1 className={toolbar.title} id="panoptic-project-shelf-title">{t('shelf')}</h1>
-        {available && <button type="button" className={toolbar.button} onClick={addProject}>
-          <IconProjectAddOutlineRegular size={16} />{t('shelfNew')}
-        </button>}
-      </header>
+      </>} trailing={available && <Button variant="outline" className={toolbar.button} onClick={addProject}>
+        <IconProjectAddOutlineRegular size={16} />{t('shelfNew')}
+      </Button>} />
       <div className={css.room}>
         <div className={css.stage}>
           {books.length > 0 ? (
-            <ProjectBookshelf books={books} value={selected?.workspaceId} onValueChange={(id) => { setPreview(id ?? null) }}
-              onOpenProject={openProject} label={t('shelf')} />
+            <BeUiBookshelf books={books.map(({ ink, ...book }) => ({ ...book, textColor: ink }))}
+              value={selected?.workspaceId ?? null} height={350} fullSize coverRatio={.68} gap={3} openGap={16}
+              labels={{ label: t('shelf'), bookWithAuthor: '{title}' }}
+              onValueChange={(id) => { setPreview(items.find(item => item.workspaceId === id)?.workspaceId ?? null) }}
+              onOpenBook={(id) => {
+                const book = items.find(item => item.workspaceId === id)
+                if (book !== undefined) openProject(book.workspaceId)
+              }} />
           ) : <p className={css.empty} role="status">{t(phase === 'pending' ? 'shelfLoading' : 'shelfEmpty')}</p>}
         </div>
 
         <div className={css.selection}>
           {selected !== undefined && <>
-            <button type="button" className={css.open} onClick={() => { openProject(selected.workspaceId) }}>{t('shelfOpen')}</button>
+            <Button variant="primary" onClick={() => { openProject(selected.workspaceId) }}>{t('shelfOpen')}</Button>
             <p title={selected.path}>{selected.path}</p>
           </>}
         </div>

@@ -21,6 +21,11 @@
   margin-bottom: 11px;
 }
 
+:global([data-pcs-frame]) .block {
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  --dsl-code-block-background: var(--dsw-alias-bg-layer-2);
+}
+
 .bannerWrap {
   position: sticky;
   top: 0;

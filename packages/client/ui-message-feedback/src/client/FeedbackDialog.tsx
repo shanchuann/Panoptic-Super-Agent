@@ -77,6 +77,7 @@ export function FeedbackDialog({
         <Toast
           key={`failure-${failureCode}`}
           text={failure}
+          tone="error"
           icon={<IconWarningOutlineRegular />}
           anchor={card}
           holdMs={6000}

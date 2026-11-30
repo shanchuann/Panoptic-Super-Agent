@@ -228,7 +228,7 @@ export function attachProjectRipple(stage: HTMLElement, svg: SVGSVGElement, canv
   geometry.observe(stage)
   const changes = new MutationObserver(invalidate)
   changes.observe(svg, { attributes: true, childList: true, characterData: true, subtree: true })
-  changes.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme'] })
+  changes.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'data-pcs-accent'] })
   stage.addEventListener('pointermove', move, { passive: true })
   stage.addEventListener('pointerleave', leave)
   stage.addEventListener('pointerdown', stop)

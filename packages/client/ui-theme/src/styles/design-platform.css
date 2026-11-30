@@ -452,6 +452,18 @@ body {
   --dsw-specific-tip: var(--dsw-alias-bg-layer-3);
 }
 
+/* beUI component roles follow the resolved PCS palette, including inside body portals. */
+body[data-pcs-beui] {
+  --pcs-control-accent: var(--dsw-alias-brand-primary);
+  --pcs-control-on-accent: var(--dsw-alias-label-primary-foreground);
+  --pcs-control-stroke: var(--dsw-alias-border-l3);
+  --pcs-control-surface: var(--dsw-alias-bg-layer-1);
+  --pcs-control-muted: var(--dsw-alias-label-secondary);
+  --pcs-control-hover: var(--dsw-alias-interactive-bg-hover);
+  --pcs-control-ring: color-mix(in srgb, var(--pcs-control-accent) 35%, transparent);
+  --pcs-control-motion: cubic-bezier(.16, 1, .3, 1);
+}
+
 body[data-ds-dark-theme] {
   --panoptic-wordmark-ink: #e4edfc;
   --panoptic-canvas: linear-gradient(135deg, #141d2c 5%, #1a2638 60%, #223249 100%);
@@ -471,4 +483,35 @@ body[data-ds-dark-theme] {
   --dsw-alias-bg-layer-3: #2a3b53;
   --dsw-specific-input-major: var(--dsw-alias-bg-layer-2);
   --dsw-specific-tip: var(--dsw-alias-bg-layer-3);
+}
+
+body[data-pcs-accent] {
+  /* Limit lightness while preserving hue so even pale colors can carry text. */
+  --pcs-accent-ink: oklch(from var(--pcs-accent) min(l, 0.52) min(c, 0.18) h);
+  --pcs-accent-hover: color-mix(in oklab, var(--pcs-accent-ink) 88%, #000);
+  --pcs-accent-wash: color-mix(in oklab, var(--pcs-accent-ink) 7%, var(--dsw-alias-bg-base));
+  --pcs-accent-tint: color-mix(in oklab, var(--pcs-accent-ink) 15%, var(--dsw-alias-bg-base));
+  --pcs-accent-line: color-mix(in oklab, var(--pcs-accent-ink) 48%, var(--dsw-alias-bg-base));
+  --pcs-send-foreground: var(--dsw-alias-label-primary-foreground);
+  --dsw-alias-brand-primary: var(--pcs-accent-ink);
+  --dsw-alias-brand-primary-new-colorprimary-new-color: var(--pcs-accent-ink);
+  --dsw-alias-button-primary-hover: var(--pcs-accent-hover);
+  --dsw-alias-link: var(--pcs-accent-ink);
+  --dsw-alias-state-business-primary: var(--pcs-accent-ink);
+  --dsw-alias-state-business-tertiary: var(--pcs-accent-tint);
+  --dsw-alias-bg-document-selection: color-mix(in oklab, var(--pcs-accent-ink) 26%, transparent);
+  --dsw-alias-interactive-bg-hover: var(--pcs-accent-wash);
+  --dsw-alias-interactive-bg-active: var(--pcs-accent-tint);
+  --dsw-specific-selector: var(--pcs-accent-wash);
+  --dsw-specific-sidebar-nav-item-active: var(--pcs-accent-tint);
+  --dsw-specific-sidebar-nav-item-active-accent: var(--pcs-accent-tint);
+  --dsw-specific-bubble: var(--pcs-accent-tint);
+  --dsw-specific-bubble-highlight: color-mix(in oklab, var(--pcs-accent-ink) 24%, var(--dsw-alias-bg-base));
+  --dsw-focus-ring-color: var(--pcs-accent-ink);
+  accent-color: var(--pcs-accent-ink);
+}
+
+body[data-pcs-accent][data-ds-dark-theme] {
+  --pcs-accent-ink: oklch(from var(--pcs-accent) max(l, 0.78) min(c, 0.18) h);
+  --pcs-accent-hover: color-mix(in oklab, var(--pcs-accent-ink) 86%, #fff);
 }

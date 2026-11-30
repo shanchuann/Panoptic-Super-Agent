@@ -28,6 +28,9 @@
     "@deepseek-ai/dsh-util-code-language": "workspace:*",
     "react": "^19.3.1",
     "clsx": "^2.0.0",
+    "lucide-react": "1.82.0",
+    "motion": "14.14.0",
+    "tailwind-merge": "3.7.1",
     "diff": "^9.0.0",
     "react-dom": "^19.3.1",
     "anser": "^2.3.5",
@@ -52,6 +55,7 @@
     "@deepseek-ai/dsh-util-file-drag": "workspace:*"
   },
   "files": [
+    "src/beui/LICENSE",
     "lib/index.js",
     "lib/**/*.css",
     "lib/types/**/*.d.ts"

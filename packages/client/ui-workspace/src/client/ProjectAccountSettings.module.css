@@ -1,0 +1,29 @@
+.settings { display: grid; gap: 16px; }
+.settings > h2 { margin: 0; font-size: 16px; font-weight: 500; }
+.settings > p { margin: 0; color: var(--dsw-alias-label-secondary); }
+.folder { width: min(100%, 290px); }
+.balanceCard {
+  box-sizing: border-box;
+  display: grid;
+  align-content: start;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 10px 14px;
+  background: linear-gradient(130deg, #1b2d56, color-mix(in srgb, var(--pcs-accent, #526c9c) 58%, #152138));
+  color: white;
+  font: inherit;
+}
+.balanceCard strong { font-size: 20px; font-variant-numeric: tabular-nums; font-weight: 500; }
+.balanceCard span:last-of-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+
+.balanceForm { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; margin-top: 10px; }
+.balanceForm label { display: grid; gap: 4px; font-size: 13px; }
+.balanceForm select {
+  height: 44px;
+  padding: 0 8px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-base);
+  color: inherit;
+}

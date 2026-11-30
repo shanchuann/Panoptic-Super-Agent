@@ -31,9 +31,10 @@ export function HeaderLeadingControls({
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'sidebar.left.toggle'))
   const newShortcut = useShortcuts(rows => rows.find(row => row.id === 'session.new'))
   const newLabel = t(projectPanelId === undefined ? 'session.new.label' : 'project.new')
+  const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
   return (
     <div className={css.controls}>
-      <Tooltip label={t('toggle.open')} shortcutKeys={shortcut?.keys} delayMs={500}>
+      {!projectHome && <Tooltip label={t('toggle.open')} shortcutKeys={shortcut?.keys} delayMs={500}>
         <button
           type="button"
           className={css.iconButton}
@@ -43,7 +44,7 @@ export function HeaderLeadingControls({
         >
           <IconPanelLeftOutlineRegular size={16} />
         </button>
-      </Tooltip>
+      </Tooltip>}
       {canStartSession && (
         <Tooltip label={newLabel} shortcutKeys={newShortcut?.keys} delayMs={500}>
           <button

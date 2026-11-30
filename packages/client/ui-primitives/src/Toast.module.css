@@ -52,6 +52,11 @@
   min-width: 0;
 }
 
+.pcsToastRoot {
+  z-index: 1100;
+  top: max(40px, calc(var(--dsh-frame-chrome-top, 0px) + 12px));
+}
+
 .action {
   display: inline;
   padding: 0;
@@ -98,6 +103,7 @@
    not movement) still ends the banner before the timed unmount. */
 @media (prefers-reduced-motion: reduce) {
   .toast {
+    transition: none;
     animation: dsh-toast-fade 1000ms ease var(--dsh-toast-hold, 3000ms) forwards;
   }
 }

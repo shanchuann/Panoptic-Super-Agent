@@ -107,7 +107,7 @@ function ModelRetryItem({ node, active, t }: {
   const seconds = active ? remainingSeconds : scheduledSeconds
 
   return (
-    <details className={css.retryRow} data-active={active || undefined}>
+    <details className={css.retryRow} data-active={active || undefined} data-pcs-disclosure={projectHome || undefined}>
       <summary className={css.retrySummary}>
         <span className={css.retryText} role="status">
           <TextShimmer active={active}>
@@ -168,7 +168,7 @@ function ProjectTurnError({ node, t }: { node: TurnErrorNode; t: ChatViewSlotPro
         {t('message.failure.details')}
       </Button>}
       {showDetails && (
-        <Modal open onClose={() => { setShowDetails(false) }} title={t('message.failure.details')}
+        <Modal open tone="alert" onClose={() => { setShowDetails(false) }} title={t('message.failure.details')}
           closeLabel={t('message.failure.closeDetails')}>
           <div className={css.projectErrorDiagnostic}>
             {node.code !== undefined && <code>{node.code}</code>}

@@ -37,12 +37,39 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
-  IconPlusOutlineRegular, Modal,
+  Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbSeparator, Button,
+  IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
+  IconEllipsisOutlineRegular, IconPlusOutlineRegular, Menu, MenuItemButton, Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { DirectoryEntry, DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
 import type { Translate } from '@deepseek-ai/dsh-client-locale/client'
 import css from './DirectoryBrowser.module.css'
+
+const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
+
+/** Intermediate path segments in the beUI breadcrumb overflow treatment. */
+function CrumbOverflow({ entries, label, disabled, navigate }: {
+  entries: readonly DirectoryEntry[]
+  label: string
+  disabled: boolean
+  navigate: (path: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Menu open={open && !disabled} onClose={() => { setOpen(false) }} portal autoFocus
+      anchor={(
+        <button type="button" className={css.crumb} disabled={disabled} aria-label={label}
+          aria-haspopup="menu" aria-expanded={open && !disabled} onClick={() => { setOpen(value => !value) }}>
+          <IconEllipsisOutlineRegular size={16} />
+        </button>
+      )}>
+      {entries.map(crumb => <MenuItemButton key={crumb.path} onSelect={() => {
+        setOpen(false)
+        navigate(crumb.path)
+      }}>{crumb.name}</MenuItemButton>)}
+    </Menu>
+  )
+}
 
 /** Owner-supplied browser props: browse calls, pick semantics, and copy. */
 export interface DirectoryBrowserProps {
@@ -303,7 +330,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   const openGeneration = useRef(0)
   // Deep ancestry overflows the trail; keep its tail (the current directory
   // and the edit zone beside it) in view whenever the chain changes.
-  const crumbTrailRef = useRef<HTMLSpanElement | null>(null)
+  const crumbTrailRef = useRef<HTMLElement | null>(null)
   // IME confirmation (Enter selecting a candidate) must not submit either
   // text input; the same guard the workspace-name inputs carry, shared by
   // the path editor and the folder-name input.
@@ -696,6 +723,8 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
     ? null
     : readDraft(crumbSource, pathDraft, scanned.current).tail
   const crumbs = crumbSource === null ? [] : displayCrumbs(crumbSource, t('browser.home'))
+  const overflowCrumbs = projectHome && crumbs.length > 4 ? crumbs.slice(1, -2) : []
+  const visibleCrumbs = overflowCrumbs.length === 0 ? crumbs : [...crumbs.slice(0, 1), ...crumbs.slice(-2)]
   const crumbTail = crumbs.at(-1)?.path
   useEffect(() => {
     const trail = crumbTrailRef.current
@@ -821,21 +850,42 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
             {pathDraft === null
               ? (
                 <>
-                  <span className={css.crumbTrail} role="navigation" ref={crumbTrailRef}>
-                    {crumbs.map((crumb, index) => (
+                  {projectHome ? <Breadcrumb className={css.crumbTrail} aria-label={t('browser.title')}
+                    ref={crumbTrailRef} data-pcs-breadcrumb="">
+                    <BreadcrumbList maxItems={Infinity} className={css.registryCrumbs ?? ''}>
+                      {visibleCrumbs.map((crumb, index) => <BreadcrumbItem key={crumb.path} className={css.crumbSeat ?? ''}>
+                        {index === 1 && overflowCrumbs.length > 0 && <>
+                          <BreadcrumbSeparator />
+                          <CrumbOverflow entries={overflowCrumbs} label={t('browser.pathOverflow')}
+                            disabled={parentInert} navigate={navigate} />
+                        </>}
+                        {index > 0 && <BreadcrumbSeparator />}
+                        <Button size="sm" disabled={parentInert} aria-current={crumb.path === crumbTail ? 'location' : undefined}
+                          onClick={() => { navigate(crumb.path) }}>{crumb.name}</Button>
+                      </BreadcrumbItem>)}
+                    </BreadcrumbList>
+                  </Breadcrumb> : <span className={css.crumbTrail} role="navigation" ref={crumbTrailRef}
+                    data-pcs-breadcrumb={projectHome || undefined}>
+                    {visibleCrumbs.map((crumb, index) => (
                       <span key={crumb.path} className={css.crumbSeat}>
+                        {index === 1 && overflowCrumbs.length > 0 && <>
+                          <IconChevronRightOutlineRegular size={12} className={css.crumbChevron} />
+                          <CrumbOverflow entries={overflowCrumbs} label={t('browser.pathOverflow')}
+                            disabled={parentInert} navigate={navigate} />
+                        </>}
                         {index > 0 && <IconChevronRightOutlineRegular size={12} className={css.crumbChevron} />}
                         <button
                           type="button"
                           className={css.crumb}
                           disabled={parentInert}
+                          aria-current={crumb.path === crumbTail ? 'location' : undefined}
                           onClick={() => { navigate(crumb.path) }}
                         >
                           {crumb.name}
                         </button>
                       </span>
                     ))}
-                  </span>
+                  </span>}
                   {/* The empty zone right of the crumbs is the path-edit
                     * affordance: the whole remainder of the bar clicks into
                     * the editor, and the pencil glyph parked at its right

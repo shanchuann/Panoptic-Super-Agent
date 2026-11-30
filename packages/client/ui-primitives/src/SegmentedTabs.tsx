@@ -1,6 +1,8 @@
 import type { KeyboardEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import { Pill } from './Pill.tsx'
+import { Tabs, TabsList, TabsTrigger } from './beui/components/motion/tabs.tsx'
+import { usesBeUi } from './beui/profile.ts'
 import css from './SegmentedTabs.module.css'
 
 /** A tab links its localized label to a caller-owned panel. */
@@ -30,6 +32,15 @@ export function SegmentedTabs<Value extends string>({ items, value, onChange, la
   className?: string | undefined
   size?: 'sm' | 'md' | undefined
 }): ReactNode {
+  if (usesBeUi()) return (
+    <Tabs value={value} variant="segment" onValueChange={onChange} className={css.registryTabs ?? ''}>
+      <TabsList aria-label={label} wrapperClassName={className ?? ''} className="w-full" data-size={size}>
+        {items.map(item => <TabsTrigger key={item.value} value={item.value} id={item.id} aria-controls={item.panelId}>
+          {item.label}
+        </TabsTrigger>)}
+      </TabsList>
+    </Tabs>
+  )
   const selectedIndex = items.findIndex(item => item.value === value)
 
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {

@@ -305,6 +305,7 @@ function FileOpenErrorDialog({
   return (
     <Modal
       open
+      tone="alert"
       onClose={onClose}
       closeLabel={t('close')}
       title={t('fileOpen.title')}

@@ -2,6 +2,8 @@
   overflow: hidden;
 }
 
+:global([data-pcs-frame]) .block { border-radius: var(--dsw-radius-lg); }
+
 .body {
   display: grid;
   grid-template-columns: minmax(max-content, 1fr);

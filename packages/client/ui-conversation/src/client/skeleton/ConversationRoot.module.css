@@ -479,10 +479,21 @@
   display: none;
 }
 
+:global([data-pcs-frame]) .root[data-project-home] {
+  position: static;
+}
+
 .root[data-project-home] .header {
   min-height: 0;
   border: 0;
   padding-block-end: 0;
+}
+
+:global([data-pcs-frame]) .root[data-project-home] .header {
+  position: absolute;
+  inset-block-start: var(--pcs-workspace-chrome, 0px);
+  inset-inline: 0;
+  z-index: 1;
 }
 
 .root[data-project-home]:not(:has([data-project-node-view])) :is(.titleCluster, .headerUtilities) {
@@ -504,6 +515,8 @@
 }
 
 .body[data-project-graph-mode] > .widthHandle[data-dragging] { z-index: 8; }
+
+.root[data-project-home] .widthHandle { display: none; }
 
 .projectCanvas {
   display: flex;
@@ -561,6 +574,18 @@
     color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,
     var(--dsw-alias-bg-base) 36px
   );
+}
+
+.root[data-project-home] .body[data-project-graph-mode]:not([data-project-node-view]) > .scrollBody > .composerSeat {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 7;
+  background: none;
+  pointer-events: none;
+}
+
+.root[data-project-home] .composerSeat :global(:is([data-pcs-prompt], [data-conversation-composer-overlay], [data-slot='conversation.input.dock'])) {
+  pointer-events: auto;
 }
 
 /* An open @/slash menu (data-trigger-menu, ui-input-trigger) renders inside

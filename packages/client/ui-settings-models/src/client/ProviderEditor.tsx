@@ -23,7 +23,7 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { CredentialInfo, LlmNativeAuth, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Collapsible, CollapsibleContent, CollapsibleIndicator, CollapsibleTrigger, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   DeepSeekModelsEditor, modelDrafts, validateDeepSeekModels,
 } from './DeepSeekModelsEditor.tsx'
@@ -41,6 +41,21 @@ import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en } from './locales.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
 import styles from './ModelsSection.module.css'
+
+function ProviderAdvanced({ label, children }: { label: string; children: ReactNode }) {
+  if ((globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true) {
+    return <Collapsible className={styles['customized'] ?? ''}>
+      <CollapsibleTrigger className={styles['registryDisclosure'] ?? ''}>
+        {label}<CollapsibleIndicator />
+      </CollapsibleTrigger>
+      <CollapsibleContent>{children}</CollapsibleContent>
+    </Collapsible>
+  }
+  return <details className={styles['customized']}>
+    <summary className={styles['customizedSummary']}>{label}</summary>
+    {children}
+  </details>
+}
 
 /** Per-adapter-family curated field sets (unknown namespaces get the hint alone). */
 type EditorLayout = 'deepseek' | 'pi-ai' | 'unknown'
@@ -461,8 +476,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
             </span>
             : null}
         </div>
-        {props.connectionOnly === true ? null : <details className={styles['customized']}>
-          <summary className={styles['customizedSummary']}>{t('customized')}</summary>
+        {props.connectionOnly === true ? null : <ProviderAdvanced label={t('customized')}>
           <div className={styles['customizedBody']}>
             {/* The name and the protocol are the create card's two remaining
                 profile fields; a route the adapter ships defaults both from
@@ -540,7 +554,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                 />
               )}
           </div>
-        </details>}
+        </ProviderAdvanced>}
       </>
     )
   }
