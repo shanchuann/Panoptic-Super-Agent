@@ -8,44 +8,10 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { WorkspaceId } from './types.ts'
 
-const sessionId = z.string().transform(value => brandString<SessionId>(value))
-const text = z.string().trim().min(1).max(600)
-const draftPlan = z.object({
-  goal: text,
-  constraints: z.array(text).max(12),
-  steps: z.array(z.object({ title: text, acceptance: text })).min(2).max(12),
-})
-const evidence = z.object({ seq: z.int().nonnegative(), tool: z.string(), sha256: z.string() })
-const plan = draftPlan.extend({
-  revision: z.int().positive(),
-  fromSeq: z.int().nonnegative(),
-  steps: z.array(draftPlan.shape.steps.element.extend({ evidence: evidence.optional() })).min(2).max(12),
-})
-const decision = z.object({
-  key: z.string().trim().min(1).max(80),
-  value: text.nullable(),
-  sourceSeq: z.int().nonnegative(),
-  recordedAt: z.number(),
-})
-const operation = z.object({
-  id: z.string(),
-  tool: z.string(),
-  argsHash: z.string(),
-  state: z.enum(['pending', 'returned', 'verified-file', 'reviewed']),
-  expectedFile: z.object({ path: z.string(), sha256: z.string(), bytes: z.int().nonnegative() }).optional(),
-})
+import { auditEntry, decision, draftPlan, evidence, operation, plan, project, type ProjectAudit, type ProjectRecord } from './project-model.ts'
 
 /** Project tool execution record. A pending operation can have applied an effect. */
 export type ProjectOperation = z.infer<typeof operation>
-
-const project = z.object({
-  sessionId,
-  createdAt: z.number(),
-  plans: z.array(plan).default([]),
-  decisions: z.array(decision).default([]),
-  operations: z.array(operation).default([]),
-})
-type Project = z.infer<typeof project>
 
 /** Validates project plan input submitted by the conversation tool. */
 export const projectPlanInput = draftPlan
@@ -56,13 +22,16 @@ export const projectDecisionInput = decision.pick({ key: true, value: true })
 const domainSpec = defineDomain({
   name: 'project',
   version: 1,
-  tables: { projects: domainTable<WorkspaceId, Project>(project) },
+  tables: {
+    projects: domainTable<WorkspaceId, ProjectRecord>(project),
+    deletions: domainTable<WorkspaceId, ProjectAudit>(auditEntry),
+  },
 })
 
 /** Owns one durable primary Session identity per registered Workspace. */
 export class ProjectRegistry {
   private readonly reservations = new Map<WorkspaceId, Promise<SessionId>>()
-  private records!: KvTable<WorkspaceId, Project>
+  private records!: KvTable<WorkspaceId, ProjectRecord>
 
   /** @param ctx - Workspace registry context and storage lifecycle owner. */
   constructor(private readonly ctx: Context) {}
@@ -103,9 +72,7 @@ export class ProjectRegistry {
     const id = candidate !== undefined && this.ownerOf(candidate) === undefined
       ? candidate
       : brandString<SessionId>(`session-${randomUUID()}`)
-    await this.records.put(workspaceId, {
-      sessionId: id, createdAt: Date.now(), plans: [], decisions: [], operations: [],
-    })
+    await this.records.put(workspaceId, project.parse({ sessionId: id, createdAt: Date.now() }))
     return id
   }
 
