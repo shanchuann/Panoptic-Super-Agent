@@ -149,9 +149,10 @@ export class ProjectRegistry {
   /**
    * Register an intent before dispatch. Block additional effects while one remains unresolved.
    * @param id - Workspace identity.
-   * @param intent - effect identity and optional postcondition.
+   * @param intent - Effect identity and optional postcondition.
+   * @param executor - If supplied, associate an unattributed operation with this executor's sole running attempt.
    */
-  async begin(id: WorkspaceId, intent: Omit<ProjectOperation, 'state'>): Promise<void> {
+  async begin(id: WorkspaceId, intent: Omit<ProjectOperation, 'state'>, executor?: string): Promise<void> {
     await this.records.update(id, (current) => {
       this.assertRegistered(id)
       if (current.operations.some(item => item.state === 'pending')) {
@@ -160,10 +161,15 @@ export class ProjectRegistry {
       if (intent.idempotencyKey !== undefined && current.operations.some(item => item.idempotencyKey === intent.idempotencyKey)) {
         throw new ProjectCommandError('recorded', 'pending', 'operation-already-recorded')
       }
-      if (intent.runId !== undefined && requireRun(current, intent.runId, 'pending').status !== 'running') {
+      const matching = executor === undefined || intent.runId !== undefined ? []
+        : current.runs.filter(run => run.executor === executor && run.status === 'running')
+      if (matching.length > 1) throw new ProjectCommandError('running', 'pending', 'run-attribution-ambiguous')
+      const runId = intent.runId ?? matching[0]?.id
+      if (runId !== undefined && requireRun(current, runId, 'pending').status !== 'running') {
         throw new ProjectCommandError('inactive', 'pending', 'run-not-executing')
       }
-      return { ...current, operations: [...current.operations, { ...structuredClone(intent), state: 'pending' }] }
+      const operation = { ...structuredClone(intent), ...(runId === undefined ? {} : { runId }), state: 'pending' as const }
+      return { ...current, operations: [...current.operations, operation] }
     })
   }
 

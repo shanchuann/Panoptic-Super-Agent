@@ -581,6 +581,12 @@ describe('project tasks and runs', () => {
     expect(projects.listTasks(id).map(task => task.id)).toEqual([first.id, second.id])
     expect(second.blockedBy).toEqual([first.id])
     const run = await projects.startRun(id, first.id, { executor: 'fixture' }, command)
+    const intent = { id: 'recorded-effect', tool: 'write', argsHash: 'hash', idempotencyKey: 'same-command' }
+    await projects.begin(id, intent, 'fixture')
+    expect(projects.pending(id)).toMatchObject([{ ...intent, runId: run.id }])
+    await projects.settle(id, intent.id, 'reviewed')
+    await expect(projects.begin(id, { ...intent, id: 'new-id' }, 'fixture'))
+      .rejects.toMatchObject({ reason: 'operation-already-recorded' })
     const artifact = await projects.recordArtifact(id, {
       runId: run.id, path: 'reports/notes.md', status: 'draft', sha256: 'b'.repeat(64), evidence: { ...receipt, sessionId: primary },
     }, command)

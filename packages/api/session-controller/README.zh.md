@@ -119,6 +119,8 @@ Blockquote 作为普通 prompt 文本传递，不携带 quote 元数据。本地
 
 无直接影响；模型请求仍由 Agent 和 LLM（大语言模型）包拥有。
 
+PCS 主对话提供 `project_plan`、`project_task` 和 `project_verify`。多步骤工作先保存顺序计划，再启动就绪任务，最后引用已保存的检查结果进行验证。工具在原有会话日志中记录已接受的迁移和结构化拒绝。普通问答和局部改动不创建任务。副作用账本的幂等键绑定到已记录的工具调用；执行体只有一个正在执行的 Run 时，账本同时保存其标识。
+
 ## 已知限制与延期工作
 
 <a id="known-limitations-and-deferred-work"></a>

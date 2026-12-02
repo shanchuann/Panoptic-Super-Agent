@@ -4,19 +4,30 @@ import type { Context } from '@deepseek-ai/cordis'
 import { createHash, randomUUID } from 'node:crypto'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import { defineTool } from '@deepseek-ai/dsh-tools'
+import { HarnessError } from '@deepseek-ai/dsh-llm'
+import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
-import { projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
+import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
 
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
 const FILE_TOOLS = new Set(['edit', 'write'])
-const PROJECT_TOOLS = new Set(['project_plan', 'project_verify', 'project_remember', 'project_review_operation'])
+const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_verify', 'project_remember', 'project_review_operation'])
 const WRITE_INPUT = z.object({ file_path: z.string(), content: z.string() })
 const FILE_INPUT = z.object({ file_path: z.string(), sandbox_permissions: z.string().optional() })
 
 function hash(text: string): string {
   return createHash('sha256').update(text).digest('hex')
+}
+
+async function projectTool<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation()
+  } catch (error) {
+    if (!(error instanceof ProjectCommandError)) throw error
+    const { from, to, reason } = error
+    throw new HarnessError(JSON.stringify({ from, to, reason }), error.code, { cause: error })
+  }
 }
 
 function renderReceipt(_args: object, value: object): [{ type: 'text'; text: string }] {
@@ -26,7 +37,7 @@ function renderReceipt(_args: object, value: object): [{ type: 'text'; text: str
 const WORK_POLICY = `Work in this project's primary conversation. Use the lightest route that fulfils the request.
 For an explanation, status question, or analysis, answer directly. Inspect files if useful. Do not create a plan or modify files.
 For a clearly authorized, localized change with a straightforward check, make the targeted change and verify it. Skip formal planning and delegation.
-For a multi-step request with dependencies, use project_plan to record an ordered plan with a check per task before making changes. Keep the user's constraints. Revise only when the scope or evidence changes. Use project_verify to attach a real check result to that revision. A recorded check is evidence for discussion, not automatic user acceptance.
+For a multi-step request with dependencies, use project_plan to record an ordered plan with a check per task before making changes. Keep the user's constraints. Revise only when the scope or evidence changes. Start each ready task with project_task before working on it. If blocked, name the missing inputs or decisions. Use project_verify to complete the task with a successful inspection. A recorded check does not imply user acceptance of the project.
 Run effectful operations in sequence. Read a file before editing it, use targeted edits, and check the actual result before reporting completion.
 Ask a focused question when intent, scope, or authorization is unclear. Keep work in the current project. Use project_remember only when the user explicitly asks you to retain or revoke a decision.
 After a restart, explain known progress, unresolved outcomes, and what remains. Inspect real state before repeating any possibly completed change. If a pending operation remains after inspection, present the evidence and use project_review_operation for human confirmation. A failed or unknown tool result is not evidence of completion.
@@ -47,6 +58,14 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
   if (workspace === undefined) return
 
   await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'fs', 'workingDirectory'], async (scope) => {
+    const commandFor = async (callId: ToolRunContext['rootCallId']) => {
+      using observation = await scope.sessionQuery.observeSession(agent.id)
+      const call = observation.events.findLast(event => event.type === 'tool/call' && event.data.callId === callId)
+      if (call === undefined || !await scope.sessions.flush(agent.session)) {
+        throw new HarnessError('The project command has no saved tool call. Inspect the conversation before continuing.', 'PROJECT_SOURCE_UNAVAILABLE')
+      }
+      return { commandId: agent.id + ':' + String(call.seq), correlationId: agent.id, actor: agent.id, seq: call.seq }
+    }
     const rootTarget = async (signal?: AbortSignal) => {
       const path = scope.fs.processPathFromHostPath(workspace.path)
       if (path === undefined) return undefined
@@ -141,9 +160,11 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         }
       }
       const id = randomUUID()
-      await projects.begin(projectId, {
-        id, tool: exec.name, argsHash: hash(JSON.stringify(exec.arguments)), ...(expectedFile === undefined ? {} : { expectedFile }),
-      })
+      const source = await commandFor(exec.rootCallId)
+      await projectTool(() => projects.begin(projectId, {
+        id, tool: exec.name, argsHash: hash(JSON.stringify(exec.arguments)), idempotencyKey: hash(source.commandId),
+        ...(expectedFile === undefined ? {} : { expectedFile }),
+      }, agent.id))
       const result = await next()
       if (!result.isError) await projects.settle(projectId, id, 'returned')
       return result
@@ -183,18 +204,54 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       async execute(args, exec) {
         exec.signal.throwIfAborted()
         const draft = projectPlanInput.parse(args)
-        using observation = await scope.sessionQuery.observeSession(agent.id)
-        const call = observation.events.findLast(event => event.type === 'tool/call' && event.data.callId === exec.rootCallId)
-        if (call === undefined) throw new Error('the current plan call has no Session record')
-        if (!await scope.sessions.flush(agent.session)) throw new Error('the plan source could not be saved')
-        const plan = await projects.plan(projectId, draft, call.seq)
+        const { seq, ...command } = await commandFor(exec.rootCallId)
+        const plan = await projectTool(() => projects.plan(projectId, draft, seq, command))
         return { revision: plan.revision, steps: plan.steps.length }
       },
     })))
 
     scope.effect(() => scope.tools.register(defineTool({
+      name: 'project_task',
+      description: 'Start a ready task, block it with a list of missing inputs, or cancel it. Use the current plan revision and its task position.',
+      parameters: {
+        action: { type: 'string', enum: ['start', 'block', 'cancel'], required: true },
+        revision: { type: 'integer', required: true },
+        step: { type: 'integer', required: true, description: 'Zero-based task position.' },
+        missing: { type: 'array', items: { type: 'string' }, description: 'Inputs or decisions needed before a blocked task can continue.' },
+      },
+      output: { schema: { type: 'object', additionalProperties: false, properties: {
+        taskId: { type: 'string', required: true },
+        status: { type: 'string', required: true },
+        runId: { type: 'string' },
+      } }, render: renderReceipt },
+      async execute(args, exec) {
+        exec.signal.throwIfAborted()
+        const { seq: _seq, ...source } = await commandFor(exec.rootCallId)
+        return projectTool(async () => {
+          const plan = projects.context(projectId).plan
+          const task = projects.listTasks(projectId).find(item => item.plan?.revision === args.revision && item.plan.step === args.step)
+          if (plan?.revision !== args.revision || task === undefined) {
+            throw new ProjectCommandError('absent', args.action, 'select-task-from-current-plan')
+          }
+          if (args.action === 'start') {
+            const selection = agent.model.current()
+            const run = await projects.startRun(projectId, task.id, {
+              executor: agent.id, ...(selection === undefined ? {} : { model: selection.provider + '/' + selection.model }),
+            }, source)
+            return { taskId: task.id, status: 'running', runId: run.id }
+          }
+          const to = args.action === 'block' ? 'blocked' : 'cancelled'
+          const updated = await projects.transitionTask(projectId, task.id, {
+            to, ...(to === 'blocked' && args.missing !== undefined ? { missing: [...args.missing] } : {}),
+          }, source)
+          return { taskId: task.id, status: updated.status, ...(updated.runId === undefined ? {} : { runId: updated.runId }) }
+        })
+      },
+    })))
+
+    scope.effect(() => scope.tools.register(defineTool({
       name: 'project_verify',
-      description: 'Attach a successful file inspection to the current plan revision. Omit result_seq to use the latest tool result.',
+      description: 'Complete a task in the current plan with a successful file inspection. Omit result_seq to use the latest tool result.',
       parameters: {
         revision: { type: 'integer', required: true },
         step: { type: 'integer', required: true, description: 'Zero-based position in the ordered plan.' },
@@ -213,17 +270,19 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           ? observation.events.findLast(event => event.type === 'tool/result')
           : observation.events[requestedSeq]
         if (result?.type !== 'tool/result' || result.data.message.isError === true || result.data.error !== undefined) {
-          throw new Error('cite a successful verification result from this conversation')
+          throw new HarnessError('Cite a successful verification result from this conversation.', 'PROJECT_EVIDENCE_REQUIRED')
         }
         const seq = result.seq
         const call = observation.events.findLast(event => event.type === 'tool/call'
           && event.data.callId === result.data.message.toolCallId && event.seq < seq)
         if (call?.type !== 'tool/call' || !INSPECTION_TOOLS.has(call.data.name) || call.data.name === 'todo_write'
           || call.data.name === 'present') {
-          throw new Error('cite a successful file inspection used as verification')
+          throw new HarnessError('Cite a successful file inspection used as verification.', 'PROJECT_EVIDENCE_REQUIRED')
         }
-        if (!await scope.sessions.flush(agent.session)) throw new Error('the verification result could not be saved')
-        await projects.verify(projectId, revision, step, { seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) })
+        const { seq: callSeq, ...command } = await commandFor(exec.rootCallId)
+        if (seq >= callSeq) throw new HarnessError('Cite an inspection that finished before this command.', 'PROJECT_SOURCE_UNAVAILABLE')
+        const receipt = { seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) }
+        await projectTool(() => projects.verify(projectId, revision, step, receipt, command))
         return { revision, step, evidence: seq }
       },
     })))

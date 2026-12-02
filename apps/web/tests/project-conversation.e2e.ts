@@ -28,6 +28,8 @@ const turns = [
       { title: 'Summarize the note', acceptance: 'Report its scope' },
     ],
   } },
+  { name: 'project_task', args: { action: 'block', revision: 1, step: 0 } },
+  { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } },
   { name: 'read', args: { file_path: 'project-note.txt' } },
   { name: 'project_verify', args: { revision: 1, step: 0 } },
   'The first task has inspection evidence. The summary is still open.',
@@ -268,6 +270,13 @@ it('reuses the project conversation across Host boots and reconciles a missing w
       expect(scaffold.ctx.workspaceRegistry.projects.context(workspace.id).plan).toBeUndefined()
 
       expect(await submit(page, scaffold, 'Plan a review of the note, then read its introduction.')).toBe(first.sessionId)
+      const state = scaffold.ctx.workspaceRegistry.projects.readProject(workspace.id)
+      expect(state?.tasks.map(task => task.status)).toEqual(['done', 'ready'])
+      expect(state?.runs).toMatchObject([{ taskId: state?.tasks[0]?.id, status: 'succeeded', executor: first.sessionId }])
+      expect(state?.audit).toContainEqual(expect.objectContaining({
+        action: 'task.rejected', from: 'ready', to: 'blocked', reason: 'missing-blockers',
+      }))
+      expect(state?.operations[0]?.idempotencyKey).toEqual(expect.any(String))
       const plan = scaffold.ctx.workspaceRegistry.projects.context(workspace.id).plan
       expect(plan).toMatchObject({ revision: 1, goal: 'Review project notes', steps: [{ evidence: { tool: 'read' } }, {}] })
 
@@ -295,6 +304,11 @@ it('reuses the project conversation across Host boots and reconciles a missing w
         expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('Keep the note unchanged')
         expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('verified-file')
         expect(restarted.ctx.workspaceRegistry.projects.context(workspace.id).plan).toEqual(plan)
+        expect(restarted.ctx.workspaceRegistry.projects.readProject(workspace.id)?.runs).toEqual(state?.runs)
+        expect(observation.events.some(event => event.type === 'tool/result'
+          && event.data.error?.code === 'PROJECT_COMMAND_REJECTED'
+          && JSON.stringify(event.data.message).includes('missing-blockers'))).toBe(true)
+        expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('project_task')
       } finally {
         await restarted.close()
       }

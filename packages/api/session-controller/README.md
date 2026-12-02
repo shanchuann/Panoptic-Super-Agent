@@ -119,6 +119,8 @@ None, as invoked Agent commands own any model-visible effect.
 
 No direct effect; model requests remain owned by the Agent and LLM packages.
 
+A PCS primary conversation offers `project_plan`, `project_task`, and `project_verify`. Substantial work records an ordered plan, starts a ready task, and verifies it against a saved inspection. Tool results record accepted transitions and structured refusals in the existing Session log. Standalone questions and local edits do not create tasks. The side-effect ledger ties its key to the logged tool call and associates the operation with the executor’s sole running task when available.
+
 ## Known Limitations and Deferred Work
 
 <a id="known-limitations-and-deferred-work"></a>
