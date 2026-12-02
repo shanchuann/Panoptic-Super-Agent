@@ -1,17 +1,10 @@
 /** Durable v1 project entities and state transitions. */
 import { z } from 'zod'
-import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
+import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { WorkspaceId } from './types.ts'
-
-/** Project-local goal identity. */
-export type ProjectGoalId = Branded<'ProjectGoalId'>
-/** Project-local task identity. */
-export type ProjectTaskId = Branded<'ProjectTaskId'>
-/** Project-local run identity. */
-export type ProjectRunId = Branded<'ProjectRunId'>
-/** Project-local artifact version identity. */
-export type ProjectArtifactId = Branded<'ProjectArtifactId'>
+import type {
+  ProjectArtifactId, ProjectArtifactStatus, ProjectGoalId, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, WorkspaceId,
+} from './types.ts'
 
 /** Validates a persisted primary or evidence Session reference. */
 export const sessionId = z.string().transform(value => brandString<SessionId>(value))
@@ -25,9 +18,13 @@ const artifactId = z.string().min(1).transform(value => brandString<ProjectArtif
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
 const timestamp = z.int().nonnegative()
 const command = z.object({ commandId: text, correlationId: text, actor: text })
-const taskStates = z.enum(['backlog', 'ready', 'assigned', 'running', 'waiting_input', 'verifying', 'done', 'blocked', 'cancelled', 'failed'])
-const runStates = z.enum(['queued', 'provisioning', 'running', 'paused', 'succeeded', 'failed', 'limit_stopped', 'cancelled', 'timed_out'])
-const artifactStates = z.enum(['draft', 'candidate', 'verified', 'delivered', 'rejected'])
+const taskStates = z.enum([
+  'backlog', 'ready', 'assigned', 'running', 'waiting_input', 'verifying', 'done', 'blocked', 'cancelled', 'failed',
+]) satisfies z.ZodType<ProjectTaskStatus>
+const runStates = z.enum([
+  'queued', 'provisioning', 'running', 'paused', 'succeeded', 'failed', 'limit_stopped', 'cancelled', 'timed_out',
+]) satisfies z.ZodType<ProjectRunStatus>
+const artifactStates = z.enum(['draft', 'candidate', 'verified', 'delivered', 'rejected']) satisfies z.ZodType<ProjectArtifactStatus>
 const relativePath = z.string().min(1).max(4096).refine(value =>
   !value.includes('\\') && !value.includes(':') && [...value].every(char => char.charCodeAt(0) >= 32) && value.split('/').every(part => part !== '' && part !== '.' && part !== '..'),
 { message: 'Use a project-relative path with slash separators' })

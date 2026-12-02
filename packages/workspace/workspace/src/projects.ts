@@ -6,7 +6,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import type { WorkspaceId } from './types.ts'
+import type { ProjectArtifactId, ProjectGoalId, ProjectRunId, ProjectTaskId, WorkspaceId } from './types.ts'
 
 import {
   ARTIFACT_EDGES, RUN_EDGES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
@@ -14,9 +14,9 @@ import {
   run as runSchema, sourceEvidence, task as taskSchema, text,
 } from './project-model.ts'
 import type {
-  ProjectArchive, ProjectArtifact, ProjectArtifactId, ProjectArtifactInput, ProjectAudit, ProjectCommand,
-  ProjectEvidence, ProjectGoal, ProjectGoalId, ProjectPlan, ProjectRecord, ProjectRun, ProjectRunId,
-  ProjectRunOutcome, ProjectTask, ProjectTaskId, ProjectTaskInput, ProjectTaskTransition,
+  ProjectArchive, ProjectArtifact, ProjectArtifactInput, ProjectAudit, ProjectCommand,
+  ProjectEvidence, ProjectGoal, ProjectPlan, ProjectRecord, ProjectRun,
+  ProjectRunOutcome, ProjectTask, ProjectTaskInput, ProjectTaskTransition,
 } from './project-model.ts'
 
 /** Project tool execution record. A pending operation can have applied an effect. */
@@ -197,7 +197,8 @@ export class ProjectRegistry {
    * @param command - Attribution; omit for trusted local callers without a Session command.
    * @returns the saved revision.
    */
-  plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number, command = localCommand(id)): Promise<ProjectPlan> {
+  plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number,
+    command: ProjectCommand = localCommand(id)): Promise<ProjectPlan> {
     return this.change(id, command, 'plan', id, (current) => {
       const same = current.plans.find(item => item.sourceSessionId === undefined && item.fromSeq === fromSeq)
       if (same !== undefined) return [current, same]
@@ -239,7 +240,7 @@ export class ProjectRegistry {
    * @param command - Attribution; omit for trusted local callers without a Session command.
    */
   async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence>,
-    command = localCommand(id)): Promise<void> {
+    command: ProjectCommand = localCommand(id)): Promise<void> {
     await this.change(id, command, 'verification', id, (current) => {
       const latest = current.plans.at(-1)
       const stepToVerify = latest?.steps[step]

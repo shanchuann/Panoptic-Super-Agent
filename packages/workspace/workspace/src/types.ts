@@ -15,6 +15,26 @@ import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
  */
 export type WorkspaceId = Branded<'WorkspaceId'>
 
+/** Project-local goal identity. */
+export type ProjectGoalId = Branded<'ProjectGoalId'>
+/** Project-local task identity. */
+export type ProjectTaskId = Branded<'ProjectTaskId'>
+/** Project-local run identity. */
+export type ProjectRunId = Branded<'ProjectRunId'>
+/** Project-local artifact version identity. */
+export type ProjectArtifactId = Branded<'ProjectArtifactId'>
+
+/** Durable project task state. */
+export type ProjectTaskStatus =
+  | 'backlog' | 'ready' | 'assigned' | 'running' | 'waiting_input' | 'verifying' | 'done' | 'blocked' | 'cancelled' | 'failed'
+
+/** Durable project run state. */
+export type ProjectRunStatus =
+  | 'queued' | 'provisioning' | 'running' | 'paused' | 'succeeded' | 'failed' | 'limit_stopped' | 'cancelled' | 'timed_out'
+
+/** Durable project artifact state. */
+export type ProjectArtifactStatus = 'draft' | 'candidate' | 'verified' | 'delivered' | 'rejected'
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertResourceMap {
     /** One Workspace; the Workspace Controller registers its default `workspaceId` wire field. */
