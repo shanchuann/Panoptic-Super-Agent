@@ -1,9 +1,13 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
-- 当前阶段为**本地项目主对话首段**。实现入口、存储及恢复规则见 [本地项目主对话](contracts/project-conversation.md)。
-- 日期：2026-11-22
+- 当前阶段为 **P-001 第二增量**。实现和验收状态见 [项目任务卡](tasks/P-001.md) 与 [P-001 证据](evidence/P-001/README.md)。
+- 日期：2026-12-03
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
+
+## 2026-12-03：项目任务与运行域
+
+开工基线为 PR #99 合并后的主分支，包含独立 PCS 主对话、BeUI 工作区和既有项目历史适配。本次新增 v1 任务、Run、产物、迁移审计及导入导出；工作区删除同时清理项目记录。界面修改保存在独立分支 `codex/web-shelf-search`。实测结果见 [P-001 证据](evidence/P-001/README.md)。
 
 ## 已完成
 - 本地项目首段通过完整构建（10 项）、315 个聚焦用例，以及 [无密钥 Web 端到端测试](../apps/web/tests/project-conversation.e2e.ts)。该测试在同一工作区发起问答、单文件修改和正式计划，随后关闭并重新启动 Host，恢复相同会话、任务证据和文件核对结果，并拦住重复写入。
@@ -19,7 +23,7 @@
 
 ## 下一步
 
-按 [开发任务计划](PLAN.md) 完成独立任务与 Run 的状态迁移、任务产物视图和更多故障点验收。腾讯云接入继续使用 CL-001 和 CL-002 的独立验收条件。
+按 [开发任务计划](PLAN.md) 先完成 P-003 检查点、取消传播和故障注入，再由 U-001 接入任务及产物视图。腾讯云接入仍以 CL-001 和 CL-002 的独立验收为准。
 
 
 ## 阻塞/风险

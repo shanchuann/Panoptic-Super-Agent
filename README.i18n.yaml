@@ -20,6 +20,9 @@
 /panoptic-super-pcs/current-features:
   en: 29df4803b0902b30
   zh: 70271e6a8e08e865
+/panoptic-super-pcs/known-limitations:
+  en: 702ed808bfa1f78d
+  zh: cd37f5b49f05f49d
 /panoptic-super-pcs/desktop-and-web-interface:
   en: 757b91d1597c11b0
   zh: c5e7bfbf6847d800
