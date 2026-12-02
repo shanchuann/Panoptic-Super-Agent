@@ -1,5 +1,5 @@
 import type { z } from 'zod'
-import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
@@ -361,6 +361,257 @@ describe('WorkspaceRegistry lifecycle and bootstrap', () => {
   })
 })
 
+describe('project tasks and runs', () => {
+  const command = { commandId: 'command-1', correlationId: 'conversation-1', actor: 'fixture' }
+  const receipt = { seq: 15, tool: 'read', sha256: 'a'.repeat(64) }
+  const draft = {
+    goal: 'Release the notes', constraints: ['Keep the introduction'], steps: [
+      { title: 'Inspect the notes', acceptance: 'Read the introduction' },
+      { title: 'Verify the release', acceptance: 'Read the prepared document' },
+    ],
+  }
+
+  async function open(name: string) {
+    const host = await harness()
+    onTestFinished(() => host.ctx.fiber.dispose())
+    const workspace = await host.registry.create(await makeDir(name))
+    const projects = host.registry.projects
+    const primary = await projects.reserve(workspace.id)
+    return { ...host, workspace, projects, primary }
+  }
+
+  it('removes the project and retains only its deletion audit when a workspace is deleted', async () => {
+    const { registry, projects, workspace, primary, pool } = await open('project-deletion')
+    await projects.plan(workspace.id, draft, 10)
+    await expect(registry.delete(workspace.id)).resolves.toBe(true)
+    expect(projects.ownerOf(primary)).toBeUndefined()
+    expect(projects.readProject(workspace.id)).toBeUndefined()
+    expect(projects.deletionAudit(workspace.id)).toMatchObject({ action: 'project.deleted', target: workspace.id })
+    expect(pool.media.get('project')?.tables.get('projects')?.get(workspace.id)).toBeUndefined()
+    const recreated = await registry.create(workspace.path)
+    expect(recreated.id).not.toBe(workspace.id)
+    expect(await projects.reserve(recreated.id)).not.toBe(primary)
+    expect(projects.context(recreated.id).plan).toBeUndefined()
+  })
+
+  it('finishes a marked workspace deletion after the project table write fails', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await harness({ pool, backend: selectiveFailureBackend(pool, { deleteAt: 2 }) })
+    onTestFinished(() => first.ctx.fiber.dispose())
+    const workspace = await first.registry.create(await makeDir('project-deletion-recovery'))
+    const id = await first.registry.projects.reserve(workspace.id)
+    await first.registry.projects.plan(workspace.id, draft, 10)
+    await expect(first.registry.delete(workspace.id)).rejects.toThrow(/pending project cleanup/)
+    expect(first.registry.get(workspace.id)).toBeUndefined()
+    expect(first.registry.projects.ownerOf(id)).toBeUndefined()
+    expect(storedState(pool).pendingMutation).toMatchObject({ operation: 'delete', workspaceId: workspace.id })
+    await first.ctx.fiber.dispose()
+
+    const second = await harness({ pool })
+    onTestFinished(() => second.ctx.fiber.dispose())
+    expect(second.registry.projects.readProject(workspace.id)).toBeUndefined()
+    expect(second.registry.projects.deletionAudit(workspace.id)).toMatchObject({ target: workspace.id })
+    expect(pool.media.get('project')?.tables.get('projects')?.get(workspace.id)).toBeUndefined()
+    expect(storedState(pool).pendingMutation).toBeUndefined()
+  })
+
+  it('keeps v1 records readable without writing task fields into the Session header', async () => {
+    const pool = new MemoryMediaPool()
+    const path = await makeDir('project-v1')
+    const workspaceId = WorkspaceId('legacy-workspace')
+    const headerFixture = {
+      version: 4, id: SessionId('legacy-session'), createdAt: 1_794_220_800_000, isSeeded: false, cwd: path,
+    } satisfies SessionHeader
+    expect(SESSION_FORMAT_VERSION).toBe(4)
+    expectTypeOf<keyof SessionHeader>().toEqualTypeOf<
+      'version' | 'id' | 'createdAt' | 'cwd' | 'parentSession' | 'isSeeded' | 'origin' | 'delegationDepth' | 'agentPreset'
+    >()
+    pool.versions.set('project', 1)
+    pool.media.set('project', { global: null, tables: new Map([['projects', new Map([[workspaceId, {
+      sessionId: headerFixture.id, createdAt: headerFixture.createdAt,
+      plans: [{ ...draft, revision: 1, fromSeq: 10 }], decisions: [],
+      operations: [{ id: 'legacy-uncertain', tool: 'edit', argsHash: 'fixture-hash', state: 'pending' }],
+    }]])]]) })
+    pool.versions.set('workspace', DOMAIN_VERSION)
+    pool.media.set('workspace', storedPool([[workspaceId, record(path, [headerFixture.id])]], {
+      initialized: true, workspaceIds: [workspaceId],
+    }).media.get('workspace')!)
+    const host = await harness({ pool, sessions: [headerFixture] })
+    onTestFinished(() => host.ctx.fiber.dispose())
+    expect(await host.registry.projects.reserve(workspaceId)).toBe(headerFixture.id)
+    expect(host.registry.projects.context(workspaceId).plan).toMatchObject(draft)
+    expect(host.registry.projects.readProject(workspaceId)).toMatchObject({
+      goals: [], tasks: [], runs: [], artifacts: [], audit: [],
+      operations: [{ id: 'legacy-uncertain', state: 'pending' }],
+    })
+  })
+
+  it('rejects missing acceptance, incomplete dependencies, and a dependency cycle without changing tasks', async () => {
+    const { projects, workspace } = await open('task-guards')
+    const id = workspace.id
+    const goal = await projects.createGoal(id, { description: 'Ship the notes' }, command)
+    const first = await projects.createTask(id, { goalId: goal.id, title: 'Write', acceptance: ['File exists'] }, command)
+    const second = await projects.createTask(id, { goalId: goal.id, title: 'Check', acceptance: ['File is readable'], blockedBy: [first.id] }, command)
+    const missing = await projects.createTask(id, { goalId: goal.id, title: 'Pack', acceptance: [] }, command)
+    await expect(projects.transitionTask(id, missing.id, { to: 'ready' }, command))
+      .rejects.toMatchObject({ from: 'backlog', to: 'ready', reason: 'missing-acceptance' })
+    await expect(projects.transitionTask(id, second.id, { to: 'ready' }, command))
+      .rejects.toMatchObject({ from: 'backlog', to: 'ready', reason: 'dependencies-incomplete' })
+    await expect(projects.transitionTask(id, first.id, { to: 'ready', blockedBy: [second.id] }, command))
+      .rejects.toMatchObject({ from: 'backlog', to: 'ready', reason: 'dependency-cycle' })
+    expect(projects.listTasks(id)).toEqual([first, second, missing])
+    expect(projects.readProject(id)?.audit.slice(-3)).toMatchObject([
+      { ...command, action: 'task.rejected', reason: 'missing-acceptance' },
+      { ...command, action: 'task.rejected', reason: 'dependencies-incomplete' },
+      { ...command, action: 'task.rejected', reason: 'dependency-cycle' },
+    ])
+  })
+
+  it('starts one active run per task even when concurrent start commands arrive', async () => {
+    const { projects, workspace } = await open('project-concurrent-run')
+    const id = workspace.id
+    const goal = await projects.createGoal(id, { description: 'Ship the notes' }, command)
+    const task = await projects.createTask(id, { goalId: goal.id, title: 'Write', acceptance: ['File exists'] }, command)
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    const [start, duplicate] = await Promise.allSettled([
+      projects.startRun(id, task.id, { executor: 'fixture' }, command),
+      projects.startRun(id, task.id, { executor: 'fixture' }, { ...command, commandId: 'duplicate' }),
+    ])
+    if (start.status !== 'fulfilled') throw start.reason
+    expect(duplicate).toMatchObject({ status: 'rejected', reason: { from: 'running', to: 'running', reason: 'active-run' } })
+    await projects.endRun(id, start.value.id, 'failed', command)
+    expect(projects.listTasks(id)[0]?.status).toBe('failed')
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    expect((await projects.startRun(id, task.id, { executor: 'fixture' }, command)).id).not.toBe(start.value.id)
+  })
+
+  it.each([
+    ['backlog', 'ready', true],
+    ['backlog', 'assigned', false],
+    ['backlog', 'done', false],
+    ['backlog', 'blocked', true],
+    ['backlog', 'cancelled', true],
+    ['ready', 'assigned', true],
+    ['ready', 'verifying', false],
+    ['ready', 'failed', false],
+    ['ready', 'blocked', true],
+    ['ready', 'cancelled', true],
+    ['assigned', 'waiting_input', false],
+    ['running', 'waiting_input', true],
+    ['running', 'ready', false],
+    ['running', 'blocked', true],
+    ['running', 'cancelled', true],
+    ['waiting_input', 'running', true],
+    ['waiting_input', 'done', false],
+    ['blocked', 'ready', true],
+    ['blocked', 'assigned', false],
+    ['cancelled', 'ready', false],
+  ] as const)('handles the %s to %s task command (allowed: %s)', async (from, to, allowed) => {
+    const { projects, workspace } = await open('task-transition')
+    const id = workspace.id
+    const goal = await projects.createGoal(id, { description: 'Ship the notes' }, command)
+    const task = await projects.createTask(id, {
+      goalId: goal.id, title: 'Inspect', acceptance: ['Inspect the file'], role: 'reviewer', limits: { steps: 5 },
+    }, command)
+    const move = (state: typeof from | typeof to) => projects.transitionTask(id, task.id, {
+      to: state, ...((state === 'blocked' || state === 'waiting_input') ? { missing: ['Source file'] } : {}),
+    }, command)
+    if (from === 'blocked' || from === 'cancelled') await move(from)
+    if (from === 'assigned' || from === 'running' || from === 'waiting_input' || from === 'ready') {
+      await move('ready')
+      if (from === 'assigned') await move('assigned')
+      if (from === 'running' || from === 'waiting_input') {
+        await projects.startRun(id, task.id, { executor: 'fixture' }, command)
+        if (from === 'waiting_input') await move(from)
+      }
+    }
+    if (allowed) {
+      await expect(move(to)).resolves.toMatchObject({ status: to })
+    } else {
+      await expect(move(to)).rejects.toMatchObject({ from, to })
+      expect(projects.listTasks(id)[0]?.status).toBe(from)
+    }
+    expect(projects.readProject(id)?.audit.findLast(item => item.action.startsWith('task.'))).toMatchObject({
+      ...command, from, to, action: allowed ? 'task.state_changed' : 'task.rejected',
+    })
+  })
+
+  it('retains a queued run across a restart and enforces its active and terminal edges', async () => {
+    const first = await open('run-edges')
+    const { workspace, projects } = first
+    const id = workspace.id
+    const goal = await projects.createGoal(id, { description: 'Ship the notes' }, command)
+    const task = await projects.createTask(id, {
+      goalId: goal.id, title: 'Inspect', acceptance: ['Inspect the file'], role: 'reviewer', limits: { steps: 5 },
+    }, command)
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    await projects.transitionTask(id, task.id, { to: 'assigned' }, command)
+    const run = await projects.startRun(id, task.id, { executor: 'fixture', initial: 'queued' }, command)
+    await first.ctx.fiber.dispose()
+    const second = await harness({ pool: first.pool })
+    onTestFinished(() => second.ctx.fiber.dispose())
+    const restored = second.registry.projects
+    expect(restored.readProject(id)?.runs).toEqual([run])
+    await expect(restored.transitionRun(id, run.id, 'running', command))
+      .rejects.toMatchObject({ from: 'queued', to: 'running', reason: 'invalid-transition' })
+    await expect(restored.transitionRun(id, run.id, 'provisioning', command)).resolves.toMatchObject({ status: 'provisioning' })
+    await expect(restored.transitionRun(id, run.id, 'running', command)).resolves.toMatchObject({ status: 'running' })
+    await expect(restored.transitionRun(id, run.id, 'paused', command)).resolves.toMatchObject({ status: 'paused' })
+    await expect(restored.startRun(id, task.id, { executor: 'fixture' }, command))
+      .rejects.toMatchObject({ reason: 'active-run' })
+    await expect(restored.transitionRun(id, run.id, 'running', command)).resolves.toMatchObject({ status: 'running' })
+    await expect(restored.endRun(id, run.id, 'succeeded', command)).rejects.toMatchObject({ reason: 'verification-required' })
+    expect(restored.readProject(id)?.runs[0]?.status).toBe('running')
+    await expect(restored.endRun(id, run.id, 'succeeded', command, { ...receipt, sessionId: first.primary }))
+      .resolves.toMatchObject({ status: 'succeeded', endedAt: expect.any(Number) })
+    expect(restored.listTasks(id)[0]?.status).toBe('verifying')
+    await expect(restored.endRun(id, run.id, 'cancelled', command))
+      .rejects.toMatchObject({ from: 'succeeded', to: 'cancelled', reason: 'invalid-transition' })
+    await expect(restored.transitionTask(id, task.id, { to: 'done' }, command)).resolves.toMatchObject({ status: 'done' })
+  })
+
+
+  it('deduplicates plan commands and exports project evidence with immutable artifact versions', async () => {
+    const { registry, projects, workspace, primary } = await open('portable-project')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const [first, second] = projects.listTasks(id)
+    if (first === undefined || second === undefined) throw new Error('expected the saved plan tasks')
+    await projects.plan(id, draft, 10, command)
+    expect(projects.listTasks(id).map(task => task.id)).toEqual([first.id, second.id])
+    expect(second.blockedBy).toEqual([first.id])
+    const run = await projects.startRun(id, first.id, { executor: 'fixture' }, command)
+    const artifact = await projects.recordArtifact(id, {
+      runId: run.id, path: 'reports/notes.md', status: 'draft', sha256: 'b'.repeat(64), evidence: { ...receipt, sessionId: primary },
+    }, command)
+    const candidate = await projects.recordArtifact(id, {
+      runId: run.id, path: artifact.path, status: 'candidate', sha256: artifact.sha256, evidence: artifact.evidence,
+    }, command)
+    await projects.verify(id, 1, 0, receipt, command)
+    expect(projects.listTasks(id).map(task => task.status)).toEqual(['done', 'ready'])
+    expect(projects.readProject(id)?.artifacts).toEqual([artifact, candidate])
+    expect(candidate).toMatchObject({ version: 2, sha256: artifact.sha256 })
+    expect(candidate.id).not.toBe(artifact.id)
+    const archive = projects.exportProject(id)
+    if (archive === undefined) throw new Error('expected the project archive')
+    const copy = await registry.create(await makeDir('portable-project-copy'))
+    await projects.importProject(copy.id, JSON.parse(JSON.stringify(archive)))
+    const restored = projects.readProject(copy.id)
+    expect(restored?.sessionId).not.toBe(primary)
+    expect(restored?.audit).toHaveLength(archive.audit.length)
+    expect(restored?.artifacts).toEqual(archive.artifacts.map(item => ({ ...item, projectId: copy.id })))
+    expect(restored?.tasks[0]).toMatchObject({ projectId: copy.id, runId: run.id, evidence: [{ sessionId: primary, seq: receipt.seq }] })
+    expect(restored?.runs).toMatchObject([{ id: run.id, taskId: first.id, status: 'succeeded' }])
+    expect(restored?.plans[0]?.sourceSessionId).toBe(primary)
+    const invalid = await registry.create(await makeDir('portable-project-bad-copy'))
+    await expect(projects.importProject(invalid.id, {
+      ...archive, artifacts: [{ ...artifact, runId: 'missing-run' }],
+    })).rejects.toMatchObject({ reason: 'invalid-reference' })
+    expect(projects.readProject(invalid.id)).toBeUndefined()
+  })
+})
+
+
 describe('WorkspaceRegistry create and lookup', () => {
   it('reopens one primary conversation per project with its own plan, decisions and unsettled work', async () => {
     const firstDir = await makeDir('project-main-one')
@@ -383,6 +634,11 @@ describe('WorkspaceRegistry create and lookup', () => {
     await projects.remember(one.id, { key: 'route', value: '/new' }, 12)
     await projects.remember(one.id, { key: 'obsolete', value: 'temporary' }, 13)
     await projects.remember(one.id, { key: 'obsolete', value: null }, 14)
+    const firstTask = projects.listTasks(one.id)[0]
+    if (firstTask === undefined) throw new Error('expected the saved plan task')
+    await projects.startRun(one.id, firstTask.id, { executor: 'fixture' }, {
+      commandId: 'fixture-start', correlationId: primary, actor: 'fixture',
+    })
     await projects.verify(one.id, 1, 0, { seq: 15, tool: 'read', sha256: 'receipt' })
     await projects.begin(one.id, { id: 'lost-receipt', tool: 'write', argsHash: 'intent' })
     await firstHost.ctx.fiber.dispose()
@@ -405,7 +661,7 @@ describe('WorkspaceRegistry create and lookup', () => {
     expect(reopened.registry.projects.pending(one.id)).toEqual([])
     await reopened.registry.projects.plan(one.id, { ...draft, constraints: ['Keep the sidebar'] }, 20)
     await expect(reopened.registry.projects.verify(one.id, 1, 1, { seq: 21, tool: 'read', sha256: 'stale' }))
-      .rejects.toThrow('current plan')
+      .rejects.toMatchObject({ reason: 'cite-evidence-after-current-plan' })
   })
 
   it('accepts fully qualified roots and directories without accepting drive-relative paths', () => {

@@ -114,6 +114,8 @@ export type ProjectRecord = z.infer<typeof project>
 export type ProjectArchive = z.infer<typeof projectArchive>
 /** Durable plan revision. */
 export type ProjectPlan = z.infer<typeof plan>
+/** Durable project goal. */
+export type ProjectGoal = z.infer<typeof goal>
 /** Durable task. */
 export type ProjectTask = z.infer<typeof task>
 /** Durable execution attempt. */
@@ -197,24 +199,24 @@ export class ProjectCommandError extends Error {
  * @returns The first invalid dependency condition, if any.
  */
 export function invalidDependencies(tasks: readonly ProjectTask[]): 'invalid-reference' | 'dependency-cycle' | undefined {
-  const byId = new Map(tasks.map(item => [item.id, item]))
-  const visiting = new Set<ProjectTaskId>()
-  const visited = new Set<ProjectTaskId>()
-  function visit(id: ProjectTaskId): 'invalid-reference' | 'dependency-cycle' | undefined {
-    if (visited.has(id)) return
-    if (visiting.has(id)) return 'dependency-cycle'
-    const item = byId.get(id)
-    if (item === undefined) return 'invalid-reference'
-    visiting.add(id)
-    for (const dependency of item.blockedBy) {
-      const failure = visit(dependency)
-      if (failure !== undefined) return failure
+  const remaining = new Map(tasks.map(task => [task.id, task.blockedBy.length]))
+  const dependents = new Map<ProjectTaskId, ProjectTaskId[]>()
+  const ready: ProjectTaskId[] = []
+  for (const task of tasks) {
+    if (task.blockedBy.length === 0) ready.push(task.id)
+    for (const dependency of task.blockedBy) {
+      if (!remaining.has(dependency)) return 'invalid-reference'
+      const list = dependents.get(dependency)
+      if (list === undefined) dependents.set(dependency, [task.id])
+      else list.push(task.id)
     }
-    visiting.delete(id)
-    visited.add(id)
   }
-  for (const item of tasks) {
-    const failure = visit(item.id)
-    if (failure !== undefined) return failure
+  for (const complete of ready) {
+    for (const dependent of dependents.get(complete) ?? []) {
+      const count = (remaining.get(dependent) ?? 0) - 1
+      remaining.set(dependent, count)
+      if (count === 0) ready.push(dependent)
+    }
   }
+  return ready.length === tasks.length ? undefined : 'dependency-cycle'
 }

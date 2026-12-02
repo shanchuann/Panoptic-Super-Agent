@@ -8,7 +8,16 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
 import type { WorkspaceId } from './types.ts'
 
-import { auditEntry, decision, draftPlan, evidence, operation, plan, project, type ProjectAudit, type ProjectRecord } from './project-model.ts'
+import {
+  ARTIFACT_EDGES, RUN_EDGES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
+  decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation, project, projectArchive,
+  run as runSchema, sourceEvidence, task as taskSchema, text,
+} from './project-model.ts'
+import type {
+  ProjectArchive, ProjectArtifact, ProjectArtifactId, ProjectArtifactInput, ProjectAudit, ProjectCommand,
+  ProjectEvidence, ProjectGoal, ProjectGoalId, ProjectPlan, ProjectRecord, ProjectRun, ProjectRunId,
+  ProjectRunOutcome, ProjectTask, ProjectTaskId, ProjectTaskInput, ProjectTaskTransition,
+} from './project-model.ts'
 
 /** Project tool execution record. A pending operation can have applied an effect. */
 export type ProjectOperation = z.infer<typeof operation>
@@ -28,19 +37,26 @@ const domainSpec = defineDomain({
   },
 })
 
-/** Owns one durable primary Session identity per registered Workspace. */
+/** Owns project state, task attempts, and the primary Session identity of each registered Workspace. */
 export class ProjectRegistry {
   private readonly reservations = new Map<WorkspaceId, Promise<SessionId>>()
+  private readonly deleting = new Map<WorkspaceId, Promise<boolean>>()
   private records!: KvTable<WorkspaceId, ProjectRecord>
+  private deletions!: KvTable<WorkspaceId, ProjectAudit>
 
-  /** @param ctx - Workspace registry context and storage lifecycle owner. */
-  constructor(private readonly ctx: Context) {}
+  /**
+   * @param ctx - Workspace registry context and storage lifecycle owner.
+   * @param workspace - Lookup of durable Workspace registrations and display names.
+   */
+  constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => { title: string } | undefined) {}
 
   /** Open the registry before Workspace consumers can dispatch commands. */
   async initialize(): Promise<void> {
     const domain = await this.ctx.storageDomain.open(domainSpec)
     this.ctx.effect(() => () => domain.close(), 'project.domainClose')
     this.records = domain.table('projects')
+    this.deletions = domain.table('deletions')
+    await this.records.deleteMany([...this.deletions.keys()])
   }
 
   /**
@@ -53,15 +69,11 @@ export class ProjectRegistry {
   async reserve(workspaceId: WorkspaceId, selectExisting?: () => Promise<SessionId | undefined>): Promise<SessionId> {
     const pending = this.reservations.get(workspaceId)
     if (pending !== undefined) return pending
+    this.assertRegistered(workspaceId)
+    if (this.deleting.has(workspaceId)) throw new ProjectCommandError('present', 'reserve', 'project-deleting')
     const existing = this.records.get(workspaceId)
     if (existing !== undefined) return existing.sessionId
-    const reservation = this.persistReservation(workspaceId, selectExisting)
-    this.reservations.set(workspaceId, reservation)
-    try {
-      return await reservation
-    } finally {
-      this.reservations.delete(workspaceId)
-    }
+    return this.reserveNew(workspaceId, () => this.persistReservation(workspaceId, selectExisting))
   }
 
   private async persistReservation(
@@ -69,6 +81,7 @@ export class ProjectRegistry {
     selectExisting: (() => Promise<SessionId | undefined>) | undefined,
   ): Promise<SessionId> {
     const candidate = await selectExisting?.()
+    this.assertRegistered(workspaceId)
     const id = candidate !== undefined && this.ownerOf(candidate) === undefined
       ? candidate
       : brandString<SessionId>(`session-${randomUUID()}`)
@@ -83,7 +96,7 @@ export class ProjectRegistry {
    */
   ownerOf(id: SessionId): WorkspaceId | undefined {
     for (const [workspaceId, record] of this.records.entries()) {
-      if (record.sessionId === id) return workspaceId
+      if (record.sessionId === id && this.visibleRecord(workspaceId) !== undefined) return workspaceId
     }
   }
 
@@ -93,19 +106,23 @@ export class ProjectRegistry {
    * @returns the latest plan and currently effective decisions in the project.
    */
   context(id: WorkspaceId): {
-    plan: z.infer<typeof plan> | undefined
+    plan: ProjectPlan | undefined
     decisions: z.infer<typeof decision>[]
     pendingOperations: Pick<ProjectOperation, 'id' | 'tool'>[]
     recentOperations: Pick<ProjectOperation, 'id' | 'tool' | 'state' | 'expectedFile'>[]
   } {
-    const project = this.records.get(id)
-    const latest = new Map(project?.decisions.map(item => [item.key, item]))
+    const project = this.visibleRecord(id)
+    const local = (item: { sourceSessionId?: SessionId | undefined }) =>
+      item.sourceSessionId === undefined || item.sourceSessionId === project?.sessionId
+    const latest = new Map(project?.decisions.filter(local).map(item => [item.key, { ...item }]))
     return {
-      plan: project?.plans.at(-1),
+      plan: structuredClone(project?.plans.findLast(local)),
       decisions: [...latest.values()].filter(item => item.value !== null),
       pendingOperations: this.pending(id).map(({ id, tool }) => ({ id, tool })),
       recentOperations: (project?.operations ?? []).filter(item => item.state !== 'pending').slice(-5)
-        .map(({ id, tool, state, expectedFile }) => ({ id, tool, state, ...(expectedFile === undefined ? {} : { expectedFile }) })),
+        .map(({ id, tool, state, expectedFile }) => ({
+          id, tool, state, ...(expectedFile === undefined ? {} : { expectedFile: { ...expectedFile } }),
+        })),
     }
   }
 
@@ -115,7 +132,7 @@ export class ProjectRegistry {
    * @returns persisted pending operations in invocation order.
    */
   pending(id: WorkspaceId): ProjectOperation[] {
-    return this.records.get(id)?.operations.filter(item => item.state === 'pending') ?? []
+    return structuredClone(this.visibleRecord(id)?.operations.filter(item => item.state === 'pending') ?? [])
   }
 
   /**
@@ -125,7 +142,7 @@ export class ProjectRegistry {
    * @returns whether a recovery record matches; callers still verify current file state.
    */
   verifiedWrite(id: WorkspaceId, expected: NonNullable<ProjectOperation['expectedFile']>): boolean {
-    return this.records.get(id)?.operations.some(item => item.state === 'verified-file'
+    return this.visibleRecord(id)?.operations.some(item => item.state === 'verified-file'
       && item.expectedFile?.path === expected.path && item.expectedFile.sha256 === expected.sha256) ?? false
   }
 
@@ -136,10 +153,17 @@ export class ProjectRegistry {
    */
   async begin(id: WorkspaceId, intent: Omit<ProjectOperation, 'state'>): Promise<void> {
     await this.records.update(id, (current) => {
+      this.assertRegistered(id)
       if (current.operations.some(item => item.state === 'pending')) {
         throw new Error('inspect the unresolved project operation and request human review before writing again')
       }
-      return { ...current, operations: [...current.operations, { ...intent, state: 'pending' }] }
+      if (intent.idempotencyKey !== undefined && current.operations.some(item => item.idempotencyKey === intent.idempotencyKey)) {
+        throw new ProjectCommandError('recorded', 'pending', 'operation-already-recorded')
+      }
+      if (intent.runId !== undefined && requireRun(current, intent.runId, 'pending').status !== 'running') {
+        throw new ProjectCommandError('inactive', 'pending', 'run-not-executing')
+      }
+      return { ...current, operations: [...current.operations, { ...structuredClone(intent), state: 'pending' }] }
     })
   }
 
@@ -151,6 +175,7 @@ export class ProjectRegistry {
    */
   async settle(id: WorkspaceId, operationId: string, state: Exclude<ProjectOperation['state'], 'pending'>): Promise<void> {
     await this.records.update(id, (current) => {
+      this.assertRegistered(id)
       if (!current.operations.some(item => item.id === operationId && item.state === 'pending')) {
         throw new Error('project operation is no longer pending')
       }
@@ -159,45 +184,91 @@ export class ProjectRegistry {
   }
 
   /**
-   * Save a new plan revision, retaining the previous plan and its evidence.
+   * Save a plan and append one goal and ordered tasks as a single project write.
    * @param id - Workspace identity.
-   * @param draft - validated objective, constraints, and ordered tasks.
-   * @param fromSeq - the Session position at which the revision was written.
-   * @returns the saved plan.
+   * @param draft - Validated objective, constraints, and ordered tasks.
+   * @param fromSeq - The primary Session's tool call position; replay returns the same plan.
+   * @param command - Attribution; omit for trusted local callers without a Session command.
+   * @returns the saved revision.
    */
-  async plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number): Promise<z.infer<typeof plan>> {
-    const saved = await this.records.update(id, (current) => {
-      const previous = current.plans.at(-1)
-      if (previous?.fromSeq === fromSeq) return current
-      const next = { ...draft, fromSeq, revision: (previous?.revision ?? 0) + 1 }
-      return { ...current, plans: [...current.plans, next] }
+  plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number, command = localCommand(id)): Promise<ProjectPlan> {
+    return this.change(id, command, 'plan', id, (current) => {
+      const same = current.plans.find(item => item.sourceSessionId === undefined && item.fromSeq === fromSeq)
+      if (same !== undefined) return [current, same]
+      const active = new Set(current.runs.filter(run => isActiveRun(run.status)).map(run => run.taskId))
+      if (current.tasks.some(task => task.plan !== undefined && active.has(task.id))) {
+        throw new ProjectCommandError('running', 'revise', 'finish-active-plan-runs')
+      }
+      const revision = (current.plans.at(-1)?.revision ?? 0) + 1
+      const next = { ...draftPlan.parse(draft), fromSeq, revision }
+      const goal: ProjectGoal = {
+        ...command, id: brandString<ProjectGoalId>(randomUUID()), projectId: id, description: draft.goal, status: 'active',
+      }
+      const now = Date.now()
+      let last: ProjectTaskId | undefined
+      const tasks = draft.steps.map((step, index) => {
+        const task: ProjectTask = {
+          ...command, id: brandString<ProjectTaskId>(['plan', revision, index].join('-')), projectId: id,
+          goalId: goal.id, title: step.title, acceptance: [step.acceptance], plan: { revision, step: index },
+          blockedBy: last === undefined ? [] : [last], status: 'backlog', evidence: [], createdAt: now, updatedAt: now,
+        }
+        last = task.id
+        return task
+      })
+      let record = appendAudit({ ...current, plans: [...current.plans, next], goals: [...current.goals, goal],
+        tasks: [...current.tasks, ...tasks] }, command, 'goal.created', goal.id, undefined, goal.status)
+      for (const task of tasks) record = appendAudit(record, command, 'task.created', task.id, undefined, task.status)
+      const first = tasks[0]
+      if (first === undefined) throw new Error('A validated project plan must have a task')
+      return [moveTask(record, first, { to: 'ready' }, command).record, next]
     })
-    const latest = saved.plans.at(-1)
-    if (latest === undefined) throw new Error('project plan did not commit')
-    return latest
   }
 
   /**
-   * Attach verified evidence to a task in the current plan revision.
+   * Attach a successful inspection to the current ordered task and complete verification.
    * @param id - Workspace identity.
-   * @param revision - revision selected by the execution turn.
-   * @param step - zero-based position in the ordered plan.
-   * @param receipt - durable Session result for this task.
+   * @param revision - Current revision of the primary Session's plan.
+   * @param step - Zero-based position in the ordered plan.
+   * @param receipt - Validated Session result generated after the plan.
+   * @param command - Attribution; omit for trusted local callers without a Session command.
    */
-  async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence>): Promise<void> {
-    await this.records.update(id, (current) => {
+  async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence>,
+    command = localCommand(id)): Promise<void> {
+    await this.change(id, command, 'verification', id, (current) => {
       const latest = current.plans.at(-1)
-      if (latest?.revision !== revision || receipt.seq <= latest.fromSeq) {
-        throw new Error('verification must refer to a result produced after the current plan was saved')
+      const stepToVerify = latest?.steps[step]
+      if (latest?.revision !== revision || latest.sourceSessionId !== undefined || receipt.seq <= latest.fromSeq) {
+        throw new ProjectCommandError('absent', 'done', 'cite-evidence-after-current-plan')
       }
-      if (latest.steps[step] === undefined || latest.steps.slice(0, step).some(item => item.evidence === undefined)) {
-        throw new Error('complete the earlier project tasks before verifying this task')
+      if (stepToVerify === undefined || latest.steps.slice(0, step).some(item => item.evidence === undefined)) {
+        throw new ProjectCommandError('backlog', 'done', 'complete-earlier-tasks')
       }
       if (latest.steps.some((item, index) => index !== step && item.evidence?.seq === receipt.seq)) {
-        throw new Error('this verification result is already assigned to another task')
+        throw new ProjectCommandError('verifying', 'done', 'result-already-assigned')
       }
-      const steps = latest.steps.map((task, index) => index === step ? { ...task, evidence: receipt } : task)
-      return { ...current, plans: [...current.plans.slice(0, -1), { ...latest, steps }] }
+      const task = current.tasks.find(item => item.plan?.revision === revision && item.plan.step === step)
+      let record = current
+      if (task !== undefined) {
+        if (task.status === 'done' && stepToVerify.evidence?.seq === receipt.seq && stepToVerify.evidence.sha256 === receipt.sha256) {
+          return [current, undefined]
+        }
+        if (task.status !== 'running' && task.status !== 'verifying') {
+          throw new ProjectCommandError(task.status, 'done', 'start-task-before-verification')
+        }
+        const withEvidence = { ...task, evidence: [...task.evidence, { ...receipt, sessionId: current.sessionId }] }
+        if (task.status === 'running') {
+          const run = task.runId === undefined ? undefined : requireRun(record, task.runId, 'succeeded')
+          if (run === undefined) throw new ProjectCommandError(task.status, 'done', 'run-required')
+          record = moveRun(record, run, 'succeeded', command).record
+          const verifying = moveTask(record, withEvidence, { to: 'verifying' }, command)
+          record = moveTask(verifying.record, verifying.task, { to: 'done' }, command).record
+        } else {
+          record = moveTask(record, withEvidence, { to: 'done' }, command).record
+        }
+      }
+      const steps = latest.steps.map((task, index) => index === step ? { ...task, evidence: { ...receipt } } : task)
+      return [appendAudit({ ...record, plans: [...current.plans.slice(0, -1), { ...latest, steps }] },
+        command, 'verification.recorded', task?.id ?? id), undefined]
     })
   }
 
@@ -210,13 +281,466 @@ export class ProjectRegistry {
   async remember(id: WorkspaceId, entry: z.infer<typeof projectDecisionInput>, sourceSeq: number): Promise<void> {
     const recordedAt = Date.now()
     await this.records.update(id, (current) => {
-      if (current.decisions.some(item => item.key === entry.key && item.sourceSeq === sourceSeq)) return current
+      this.assertRegistered(id)
+      if (current.decisions.some(item => item.sourceSessionId === undefined && item.key === entry.key
+        && item.sourceSeq === sourceSeq)) return current
       const decisions = [...current.decisions, { ...entry, sourceSeq, recordedAt }]
-      const keys = new Map(decisions.map(item => [item.key, item.value]))
+      const keys = new Map(decisions.filter(item => item.sourceSessionId === undefined).map(item => [item.key, item.value]))
       if ([...keys.values()].filter(value => value !== null).length > 12) {
         throw new Error('project decision capacity reached; revoke a superseded decision first')
       }
       return { ...current, decisions }
     })
+  }
+
+  /**
+   * Read the registered project without exposing mutable storage objects.
+   * @param id - Workspace identity.
+   * @returns a detached record, or undefined for an absent or deleted project.
+   */
+  readProject(id: WorkspaceId): ProjectRecord | undefined {
+    const current = this.visibleRecord(id)
+    return current === undefined ? undefined : structuredClone(current)
+  }
+
+  /**
+   * List durable project tasks in creation order.
+   * @param id - Workspace identity.
+   * @returns a detached list, empty for an absent project.
+   */
+  listTasks(id: WorkspaceId): ProjectTask[] {
+    return this.readProject(id)?.tasks ?? []
+  }
+
+  /**
+   * Create a goal in an existing project.
+   * @param id - Workspace identity.
+   * @param input - Goal description.
+   * @param command - Command attribution.
+   * @returns the created goal.
+   */
+  createGoal(id: WorkspaceId, input: { description: string }, command: ProjectCommand): Promise<ProjectGoal> {
+    const goalId = brandString<ProjectGoalId>(randomUUID())
+    const item: ProjectGoal = { ...command, id: goalId, projectId: id, description: text.parse(input.description), status: 'draft' }
+    return this.change(id, command, 'goal', item.id, current => [
+      appendAudit({ ...current, goals: [...current.goals, item] }, command, 'goal.created', item.id, undefined, item.status),
+      item,
+    ])
+  }
+
+  /**
+   * Create a backlog task. Missing criteria are allowed until readiness is requested.
+   * @param id - Workspace identity.
+   * @param input - Task goal, criteria, dependencies and optional assignment fields.
+   * @param command - Command attribution.
+   * @returns the created task.
+   */
+  createTask(id: WorkspaceId, input: ProjectTaskInput, command: ProjectCommand): Promise<ProjectTask> {
+    const taskId = brandString<ProjectTaskId>(randomUUID())
+    return this.change(id, command, 'task', taskId, (current) => {
+      if (!current.goals.some(item => item.id === input.goalId)) throw new ProjectCommandError('absent', 'backlog', 'invalid-reference')
+      const now = Date.now()
+      const item = taskSchema.parse({
+        ...input, ...command, id: taskId, projectId: id, status: 'backlog',
+        blockedBy: input.blockedBy ?? [], evidence: [], createdAt: now, updatedAt: now,
+      })
+      const tasks = [...current.tasks, item]
+      const reason = invalidDependencies(tasks)
+      if (reason !== undefined) throw new ProjectCommandError('absent', 'backlog', reason)
+      return [appendAudit({ ...current, tasks }, command, 'task.created', item.id, undefined, item.status), item]
+    })
+  }
+
+  /**
+   * Move a task through an allowed edge. Block or cancel closes its active run.
+   * @param id - Workspace identity.
+   * @param taskId - Task in that project.
+   * @param request - Requested state, optional readiness dependencies, and required missing items for waiting or blocking.
+   * @param command - Command attribution.
+   * @returns the updated task.
+   */
+  transitionTask(id: WorkspaceId, taskId: ProjectTaskId, request: ProjectTaskTransition, command: ProjectCommand): Promise<ProjectTask> {
+    return this.change(id, command, 'task', taskId, (current) => {
+      const task = requireTask(current, taskId, request.to)
+      const active = current.runs.find(run => run.taskId === taskId && isActiveRun(run.status))
+      if (request.to === 'running' && active?.status !== 'running') {
+        throw new ProjectCommandError(task.status, request.to, 'run-required')
+      }
+      if (active !== undefined && (request.to === 'verifying' || request.to === 'failed')) {
+        throw new ProjectCommandError(task.status, request.to, 'end-run-first')
+      }
+      const next = moveTask(current, task, request, command)
+      const record = active !== undefined && (request.to === 'blocked' || request.to === 'cancelled')
+        ? moveRun(next.record, active, 'cancelled', command).record : next.record
+      return [record, next.task]
+    })
+  }
+
+  /**
+   * Record a new attempt and reserve the task's active run slot.
+   * @param id - Workspace identity.
+   * @param taskId - Ready task for immediate execution, or assigned task for queuing.
+   * @param input - Executor identity, model if known, and optional initial queue state. Omit the state to start running.
+   * @param command - Command attribution.
+   * @returns the durable run. This command does not execute tools.
+   */
+  startRun(id: WorkspaceId, taskId: ProjectTaskId, input: {
+    executor: string
+    model?: string
+    initial?: 'queued' | 'running'
+  }, command: ProjectCommand): Promise<ProjectRun> {
+    return this.change(id, command, 'task', taskId, (current) => {
+      const state = input.initial ?? 'running'
+      const task = requireTask(current, taskId, state)
+      if (current.runs.some(run => run.taskId === taskId && isActiveRun(run.status))) {
+        throw new ProjectCommandError(task.status, state, 'active-run')
+      }
+      if (state === 'queued' ? task.status !== 'assigned' : task.status !== 'ready') {
+        throw new ProjectCommandError(task.status, state, 'task-not-ready')
+      }
+      const run = runSchema.parse({
+        ...command, id: randomUUID(), taskId, executor: input.executor, status: state, startedAt: Date.now(),
+        ...(input.model === undefined ? {} : { model: input.model }),
+      })
+      let next = appendAudit({ ...current, runs: [...current.runs, run] }, command, 'run.created', run.id, undefined, state)
+      const assigned = { ...task, runId: run.id }
+      if (state === 'running') next = moveTask(next, assigned, { to: 'running' }, command).record
+      else next = replaceTask(next, assigned)
+      return [next, run]
+    })
+  }
+
+  /**
+   * Move an active run through queue, provisioning, execution or pause.
+   * @param id - Workspace identity.
+   * @param runId - Run in that project.
+   * @param to - Requested active state. Use endRun for an outcome.
+   * @param command - Command attribution.
+   * @returns the updated attempt.
+   */
+  transitionRun(id: WorkspaceId, runId: ProjectRunId, to: Extract<ProjectRun['status'],
+    'queued' | 'provisioning' | 'running' | 'paused'>, command: ProjectCommand): Promise<ProjectRun> {
+    return this.change(id, command, 'run', runId, (current) => {
+      const run = requireRun(current, runId, to)
+      const next = moveRun(current, run, to, command)
+      const task = requireTask(current, run.taskId, to)
+      return [to === 'running' && task.status === 'assigned'
+        ? moveTask(next.record, task, { to: 'running' }, command).record : next.record, next.run]
+    })
+  }
+
+  /**
+   * End a run and publish its task result in the same write. Success enters verification.
+   * @param id - Workspace identity.
+   * @param runId - Run in that project.
+   * @param outcome - Terminal run status.
+   * @param command - Command attribution.
+   * @param receipt - Source evidence for this attempt. Required for success.
+   * @returns the ended attempt.
+   */
+  endRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, command: ProjectCommand,
+    receipt?: ProjectEvidence): Promise<ProjectRun> {
+    return this.change(id, command, 'run', runId, (current) => {
+      const run = requireRun(current, runId, outcome)
+      const task = requireTask(current, run.taskId, outcome)
+      const next = moveRun(current, run, outcome, command)
+      if (outcome === 'succeeded' && receipt === undefined) {
+        throw new ProjectCommandError(run.status, outcome, 'verification-required')
+      }
+      if (receipt !== undefined && receipt.sessionId !== current.sessionId) {
+        throw new ProjectCommandError(run.status, outcome, 'invalid-reference')
+      }
+      const to = outcome === 'succeeded' ? 'verifying' : outcome === 'cancelled' ? 'cancelled' : 'failed'
+      const withEvidence = receipt === undefined ? task : { ...task, evidence: [...task.evidence, sourceEvidence.parse(receipt)] }
+      return [moveTask(next.record, withEvidence, { to }, command).record, next.run]
+    })
+  }
+
+  /**
+   * Append a version of a project-relative artifact, never editing an older one.
+   * @param id - Workspace identity.
+   * @param input - The run, location, hash, status and evidence for the new version.
+   * @param command - Command attribution.
+   * @returns the stored version.
+   */
+  recordArtifact(id: WorkspaceId, input: ProjectArtifactInput, command: ProjectCommand): Promise<ProjectArtifact> {
+    const artifactId = brandString<ProjectArtifactId>(randomUUID())
+    return this.change(id, command, 'artifact', artifactId, (current) => {
+      requireRun(current, input.runId, input.status)
+      const previous = current.artifacts.findLast(item => item.path === input.path)
+      const from = previous?.status ?? 'absent'
+      const newContents = previous?.sha256 !== input.sha256
+      if ((newContents && input.status !== 'draft') || (!newContents && previous !== undefined
+        && !ARTIFACT_EDGES[previous.status].includes(input.status))) {
+        throw new ProjectCommandError(from, input.status, 'invalid-transition')
+      }
+      if (input.evidence.sessionId !== current.sessionId) {
+        throw new ProjectCommandError(from, input.status, 'invalid-reference')
+      }
+      const parsed = artifactSchema.safeParse({
+        ...input, ...command, id: artifactId, projectId: id, version: (previous?.version ?? 0) + 1, createdAt: Date.now(),
+      })
+      if (!parsed.success) throw new ProjectCommandError(from, input.status, 'invalid-artifact')
+      const item = parsed.data
+      return [appendAudit({ ...current, artifacts: [...current.artifacts, item] }, command, 'artifact.recorded', item.id, from, item.status), item]
+    })
+  }
+
+  /**
+   * Export project metadata without copying files, the execution ledger or Session logs.
+   * @param id - Workspace identity.
+   * @returns JSON data, or undefined for a missing project.
+   */
+  exportProject(id: WorkspaceId): ProjectArchive | undefined {
+    const current = this.readProject(id)
+    const workspace = this.workspace(id)
+    if (current === undefined || workspace === undefined) return undefined
+    const { operations: _operations, ...data } = current
+    const plan = current.plans.at(-1)
+    return {
+      ...data, version: 1, projectId: id,
+      brief: { name: workspace.title, ...(plan === undefined ? {} : { goal: plan.goal }), constraints: plan?.constraints ?? [] },
+    }
+  }
+
+  /**
+   * Import project metadata to a registered directory without a project.
+   * Imported receipts retain their original Session and cannot verify new work.
+   * @param id - Destination Workspace identity.
+   * @param input - Parsed JSON supplied by the caller.
+   * @returns the detached project assigned to the destination.
+   */
+  async importProject(id: WorkspaceId, input: unknown): Promise<ProjectRecord> {
+    const parsed = projectArchive.safeParse(input)
+    if (!parsed.success) throw new ProjectCommandError('absent', 'import', 'invalid-archive')
+    const archive = parsed.data
+    if (this.reservations.has(id) || this.visibleRecord(id) !== undefined || this.deletions.get(id) !== undefined) {
+      throw new ProjectCommandError('present', 'import', 'destination-has-project')
+    }
+    validateArchive(archive)
+    const { version: _version, projectId, brief: _brief, ...source } = archive
+    const record: ProjectRecord = {
+      ...source, sessionId: brandString<SessionId>(`session-${randomUUID()}`), operations: [],
+      plans: source.plans.map(item => ({ ...item, sourceSessionId: item.sourceSessionId ?? source.sessionId })),
+      decisions: source.decisions.map(item => ({ ...item, sourceSessionId: item.sourceSessionId ?? source.sessionId })),
+      goals: source.goals.map(item => ({ ...item, projectId: id })),
+      tasks: source.tasks.map(item => ({ ...item, projectId: id })),
+      artifacts: source.artifacts.map(item => ({ ...item, projectId: id })),
+      audit: source.audit.map(item => item.target === projectId ? { ...item, target: id } : item),
+    }
+    await this.reserveNew(id, async () => {
+      this.assertRegistered(id)
+      await this.records.put(id, record)
+      return record.sessionId
+    })
+    return structuredClone(record)
+  }
+
+  /**
+   * Delete all project data while retaining only the deletion command metadata.
+   * @param id - Workspace identity. Workspace deletion invokes this even after removing its registration.
+   * @param command - Audit attribution. Omit for a registry-driven deletion.
+   * @returns whether a project record was removed.
+   */
+  deleteProject(id: WorkspaceId, command?: ProjectCommand): Promise<boolean> {
+    const previous = this.deleting.get(id)
+    if (previous !== undefined) return previous
+    const deletion = this.deleteKnown(id, command ?? localCommand(id))
+    this.deleting.set(id, deletion)
+    return deletion.finally(() => { this.deleting.delete(id) })
+  }
+
+  /**
+   * Read the content-free deletion receipt.
+   * @param id - Deleted project identity.
+   * @returns the detached receipt, or undefined.
+   */
+  deletionAudit(id: WorkspaceId): ProjectAudit | undefined {
+    const entry = this.deletions.get(id)
+    return entry === undefined ? undefined : { ...entry }
+  }
+
+  private async deleteKnown(id: WorkspaceId, command: ProjectCommand): Promise<boolean> {
+    const pending = this.reservations.get(id)
+    if (pending !== undefined) {
+      try {
+        await pending
+      } catch (error) {
+        if (!(error instanceof ProjectCommandError) || error.reason !== 'project-unavailable') throw error
+      }
+    }
+    if (this.records.get(id) === undefined) return false
+    if (this.deletions.get(id) === undefined) {
+      await this.deletions.put(id, { ...command, action: 'project.deleted', target: id, at: Date.now() })
+    }
+    return this.records.delete(id)
+  }
+
+  private visibleRecord(id: WorkspaceId): ProjectRecord | undefined {
+    return this.workspace(id) === undefined || this.deletions.get(id) !== undefined ? undefined : this.records.get(id)
+  }
+
+  private assertRegistered(id: WorkspaceId): void {
+    if (this.workspace(id) === undefined || this.deletions.get(id) !== undefined) {
+      throw new ProjectCommandError('absent', 'write', 'project-unavailable')
+    }
+  }
+
+  private async reserveNew(id: WorkspaceId, persist: () => Promise<SessionId>): Promise<SessionId> {
+    this.assertRegistered(id)
+    if (this.deleting.has(id)) throw new ProjectCommandError('present', 'write', 'project-deleting')
+    const reservation = persist()
+    this.reservations.set(id, reservation)
+    try {
+      return await reservation
+    } finally {
+      this.reservations.delete(id)
+    }
+  }
+
+  private async change<T>(id: WorkspaceId, command: ProjectCommand, entity: string, target: string,
+    transform: (current: ProjectRecord) => [ProjectRecord, T]): Promise<T> {
+    this.assertRegistered(id)
+    if (this.records.get(id) === undefined) throw new ProjectCommandError('absent', 'write', 'project-unavailable')
+    let result: { kind: 'changed'; value: T } | { kind: 'rejected'; error: ProjectCommandError } | undefined
+    await this.records.update(id, (current) => {
+      this.assertRegistered(id)
+      if (this.deleting.has(id)) throw new ProjectCommandError('present', 'write', 'project-deleting')
+      try {
+        const [record, value] = transform(current)
+        result = { kind: 'changed', value }
+        return record
+      } catch (error) {
+        if (!(error instanceof ProjectCommandError)) throw error
+        result = { kind: 'rejected', error }
+        return appendAudit(current, command, `${entity}.rejected`, target, error.from, error.to, error.reason)
+      }
+    })
+    if (result === undefined) throw new Error('project update returned without an outcome')
+    if (result.kind === 'rejected') throw result.error
+    return structuredClone(result.value)
+  }
+}
+
+function localCommand(correlationId: string): ProjectCommand {
+  return { commandId: randomUUID(), correlationId, actor: 'local-owner' }
+}
+
+function appendAudit(current: ProjectRecord, command: ProjectCommand, action: string, target: string,
+  from?: string, to?: string, reason?: string): ProjectRecord {
+  return { ...current, audit: [...current.audit, { ...command, action, target, at: Date.now(),
+    ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(reason === undefined ? {} : { reason }),
+  }] }
+}
+
+function requireTask(current: ProjectRecord, taskId: ProjectTaskId, to: string): ProjectTask {
+  const task = current.tasks.find(item => item.id === taskId)
+  if (task === undefined) throw new ProjectCommandError('absent', to, 'task-not-found')
+  return task
+}
+
+function requireRun(current: ProjectRecord, runId: ProjectRunId, to: string): ProjectRun {
+  const run = current.runs.find(item => item.id === runId)
+  if (run === undefined) throw new ProjectCommandError('absent', to, 'run-not-found')
+  return run
+}
+
+function replaceTask(current: ProjectRecord, task: ProjectTask): ProjectRecord {
+  return { ...current, tasks: current.tasks.map(item => item.id === task.id ? task : item) }
+}
+
+function moveTask(current: ProjectRecord, task: ProjectTask, { to, blockedBy, missing }: ProjectTaskTransition,
+  command: ProjectCommand): { record: ProjectRecord; task: ProjectTask } {
+  const reject = (reason: string): never => { throw new ProjectCommandError(task.status, to, reason) }
+  if (!TASK_EDGES[task.status].includes(to)) reject('invalid-transition')
+  if (blockedBy !== undefined && to !== 'ready') reject('dependencies-only-at-readiness')
+  const { missing: _previousMissing, ...previous } = task
+  const next: ProjectTask = {
+    ...previous, status: to, updatedAt: Date.now(), blockedBy: blockedBy === undefined ? task.blockedBy : [...new Set(blockedBy)],
+  }
+  let record = replaceTask(current, next)
+  if (to === 'ready') {
+    if (task.acceptance.length === 0) reject('missing-acceptance')
+    const reason = invalidDependencies(record.tasks)
+    if (reason !== undefined) reject(reason)
+    if (!next.blockedBy.every(dep => current.tasks.some(item => item.id === dep && item.status === 'done'))) {
+      reject('dependencies-incomplete')
+    }
+  }
+  if (to === 'assigned' && (task.role === undefined || task.limits === undefined
+    || Object.values(task.limits).every(value => value === undefined))) reject('missing-assignment')
+  if (to === 'waiting_input' || to === 'blocked') {
+    const items = missing?.map(value => value.trim()).filter(Boolean)
+    if (items === undefined || items.length === 0 || items.length > 12 || items.some(item => item.length > 600)) {
+      throw new ProjectCommandError(task.status, to, 'missing-blockers')
+    }
+    next.missing = items
+  }
+  if ((to === 'done' || to === 'verifying') && task.evidence.length === 0) reject('verification-required')
+  record = appendAudit(record, command, 'task.state_changed', task.id, task.status, to)
+  if (to === 'done') {
+    for (const item of record.tasks) {
+      if (item.plan === undefined || item.status !== 'backlog' || !item.blockedBy.includes(task.id)) continue
+      if (item.blockedBy.every(dep => record.tasks.some(other => other.id === dep && other.status === 'done'))) {
+        record = moveTask(record, item, { to: 'ready' }, command).record
+      }
+    }
+  }
+  return { record, task: next }
+}
+
+function moveRun(current: ProjectRecord, run: ProjectRun, to: ProjectRun['status'], command: ProjectCommand):
+{ record: ProjectRecord; run: ProjectRun } {
+  if (!RUN_EDGES[run.status].includes(to)) throw new ProjectCommandError(run.status, to, 'invalid-transition')
+  const next = { ...run, status: to, ...(isActiveRun(to) ? {} : { endedAt: Date.now() }) }
+  const record = { ...current, runs: current.runs.map(item => item.id === run.id ? next : item) }
+  return { record: appendAudit(record, command, isActiveRun(to) ? 'run.state_changed' : 'run.ended', run.id, run.status, to), run: next }
+}
+
+function validateArchive(archive: ProjectArchive): void {
+  const reject = (reason: string): never => { throw new ProjectCommandError('absent', 'import', reason) }
+  for (const items of [archive.goals, archive.tasks, archive.runs, archive.artifacts]) {
+    if (new Set(items.map(item => item.id)).size !== items.length) reject('duplicate-identity')
+  }
+  const reason = invalidDependencies(archive.tasks)
+  if (reason !== undefined) reject(reason)
+  const completed = new Set(archive.tasks.filter(item => item.status === 'done').map(item => item.id))
+  const goals = new Set(archive.goals.map(item => item.id))
+  const tasks = new Set(archive.tasks.map(item => item.id))
+  const attempts = new Map(archive.runs.map(item => [item.id, item]))
+  const active = new Set<ProjectTaskId>()
+  if (archive.goals.some(item => item.projectId !== archive.projectId)) reject('invalid-reference')
+  for (const run of archive.runs) {
+    if (!tasks.has(run.taskId)) reject('invalid-reference')
+    if (isActiveRun(run.status)) {
+      if (run.endedAt !== undefined || active.has(run.taskId)) reject('invalid-run-state')
+      active.add(run.taskId)
+    } else if (run.endedAt === undefined) reject('invalid-run-state')
+  }
+  for (const task of archive.tasks) {
+    if (task.projectId !== archive.projectId || !goals.has(task.goalId)
+      || (task.runId !== undefined && attempts.get(task.runId)?.taskId !== task.id)) reject('invalid-reference')
+    const activeRun = task.runId === undefined ? undefined : attempts.get(task.runId)
+    if (active.has(task.id) && (activeRun === undefined || !isActiveRun(activeRun.status))) reject('invalid-run-state')
+    if ((task.status === 'running' || task.status === 'waiting_input') && !active.has(task.id)) reject('invalid-task-state')
+    if ((task.status === 'ready' || task.status === 'assigned' || task.status === 'running')
+      && (task.acceptance.length === 0 || !task.blockedBy.every(id => completed.has(id)))) reject('invalid-task-state')
+    if ((task.status === 'done' || task.status === 'verifying') && task.evidence.length === 0) reject('invalid-task-state')
+    if ((task.status === 'blocked' || task.status === 'waiting_input') && !task.missing?.length) reject('invalid-task-state')
+    const planRef = task.plan
+    if (planRef !== undefined && archive.plans.find(plan => plan.revision === planRef.revision)?.steps[planRef.step] === undefined) {
+      reject('invalid-reference')
+    }
+  }
+  const lastVersions = new Map<string, ProjectArtifact>()
+  for (const artifact of archive.artifacts) {
+    if (artifact.projectId !== archive.projectId || !attempts.has(artifact.runId)) reject('invalid-reference')
+    const last = lastVersions.get(artifact.path)
+    const newContents = last?.sha256 !== artifact.sha256
+    if (artifact.version !== (last?.version ?? 0) + 1
+      || (newContents ? artifact.status !== 'draft' : last === undefined || !ARTIFACT_EDGES[last.status].includes(artifact.status))) {
+      reject('invalid-artifact-history')
+    }
+    lastVersions.set(artifact.path, artifact)
   }
 }
