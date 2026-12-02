@@ -137,6 +137,43 @@ describe('WorkspaceController commands', () => {
     })
   })
 
+  it('keeps empty graphs unchanged and projects tasks, runs and artifacts read-only', async () => {
+    const { controller, ctx, root } = await harness()
+    const { workspace: { workspaceId } } = await controller.create({ path: stageDir(root, 'graph') })
+    const signal = new AbortController().signal
+    expect(controller.projectGraph(workspaceId, signal)).toEqual({
+      constraints: [], tasks: [], decisions: [], pending: [],
+    })
+    const projects = ctx.workspaceRegistry.projects
+    const sessionId = await projects.reserve(workspaceId)
+    expect(controller.projectGraph(workspaceId, signal)).toEqual({
+      constraints: [], tasks: [], decisions: [], pending: [],
+    })
+    const command = { actor: 'fixture', commandId: 'test', correlationId: sessionId }
+    await projects.plan(workspaceId, { goal: 'Release', constraints: ['Keep the intro'], steps: [
+      { title: 'Read', acceptance: 'Read the notes' },
+      { title: 'Check', acceptance: 'Inspect the release' },
+    ] }, 10, command)
+    const [task, next] = projects.listTasks(workspaceId)
+    if (task === undefined || next === undefined) throw new Error('expected the two plan tasks')
+    const run = await projects.startRun(workspaceId, task.id, { executor: sessionId }, command)
+    const artifact = await projects.recordArtifact(workspaceId, {
+      runId: run.id, path: 'reports/release.md', status: 'draft', sha256: 'a'.repeat(64),
+      evidence: { seq: 18, tool: 'read', sha256: 'b'.repeat(64), sessionId },
+    }, command)
+    const state = projects.readProject(workspaceId)
+    expect(controller.projectGraph(workspaceId, signal)).toMatchObject({
+      revision: 1, sourceSeq: 10, goal: 'Release',
+      tasks: [{ id: task.id, title: 'Read', acceptance: 'Read the notes', status: 'running', runId: run.id },
+        { id: next.id, status: 'backlog' }],
+      runs: [{ id: run.id, taskId: task.id, status: 'running' }],
+      artifacts: [{ id: artifact.id, runId: run.id, path: artifact.path, version: 1, sha256: artifact.sha256, status: 'draft' }],
+    })
+    expect(projects.readProject(workspaceId)).toEqual(state)
+    expect(() => followerContext(ctx, { kind: 'test-guest', guest: 'untrusted' }).workspaceController
+      .projectGraph(workspaceId, signal)).toThrow(expect.objectContaining({ code: 'workspace/not-found' }))
+  })
+
   it('maps invalid paths, blank names, conflicts, and unknown ids to stable failures', async () => {
     const { controller, root } = await harness()
     const first = await controller.create({ path: stageDir(root, 'first') })

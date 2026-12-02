@@ -97,7 +97,7 @@ export class WorkspaceController extends TypertRemoteService {
    * Read the current project graph without opening or changing a conversation.
    * @param workspaceId - workspace whose graph belongs to the local owner.
    * @param signal - caller lifetime.
-   * @returns current plan, evidence references, and project decisions.
+   * @returns current plan, task states, run and artifact metadata, and evidence references.
    */
   @Remote('projectGraph')
   projectGraph(workspaceId: WorkspaceId, signal: AbortSignal): WorkspaceProjectGraph {
@@ -106,13 +106,37 @@ export class WorkspaceController extends TypertRemoteService {
     if ((principal !== undefined && principal.kind !== 'owner') || this.ctx.workspaceRegistry.get(workspaceId) === undefined) {
       throw new RemoteError('workspace/not-found', 'Project workspace is unavailable', { workspaceId })
     }
-    const { plan, decisions, pendingOperations } = this.ctx.workspaceRegistry.projects.context(workspaceId)
+    const projects = this.ctx.workspaceRegistry.projects
+    const { plan, decisions, pendingOperations } = projects.context(workspaceId)
+    const state = projects.readProject(workspaceId)
+    const tasks = state?.tasks ?? []
+    const byStep = new Map(tasks.filter(task => task.plan?.revision === plan?.revision && task.plan !== undefined)
+      .map(task => [task.plan?.step, task]))
+    const taskFields = (task: typeof tasks[number]) => ({
+      id: task.id, status: task.status, ...(task.runId === undefined ? {} : { runId: task.runId }),
+    })
+    const steps = (plan?.steps ?? []).map(({ title, acceptance, evidence }, index) => {
+      const task = byStep.get(index)
+      return {
+        title, acceptance, ...(task === undefined ? {} : taskFields(task)),
+        ...(evidence === undefined ? {} : { evidence: { seq: evidence.seq, tool: evidence.tool } }),
+      }
+    })
+    const standalone = tasks.filter(task => task.plan === undefined || plan === undefined).map((task) => {
+      const evidence = task.evidence.findLast(item => item.sessionId === state?.sessionId)
+      return {
+        title: task.title, acceptance: task.acceptance.join('\n'), ...taskFields(task),
+        ...(evidence === undefined ? {} : { evidence: { seq: evidence.seq, tool: evidence.tool } }),
+      }
+    })
     return {
       ...(plan === undefined ? {} : { revision: plan.revision, goal: plan.goal, sourceSeq: plan.fromSeq }),
       constraints: plan?.constraints ?? [],
-      tasks: plan?.steps.map(({ title, acceptance, evidence }) => ({
-        title, acceptance, ...(evidence === undefined ? {} : { evidence: { seq: evidence.seq, tool: evidence.tool } }),
-      })) ?? [],
+      tasks: [...steps, ...standalone],
+      ...(state === undefined || tasks.length === 0 ? {} : {
+        runs: state.runs.map(({ id, taskId, status }) => ({ id, taskId, status })),
+        artifacts: state.artifacts.map(({ id, runId, path, version, sha256, status }) => ({ id, runId, path, version, sha256, status })),
+      }),
       decisions: decisions.flatMap(({ key, value, sourceSeq }) => value === null ? [] : [{ key, value, sourceSeq }]),
       pending: pendingOperations,
     }

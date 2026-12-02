@@ -5,6 +5,7 @@
  * restated: a browser consumer reads the very declaration the backend answers.
  */
 
+import type { ProjectArtifact, ProjectRun, ProjectTask } from '@deepseek-ai/dsh-workspace'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { SessionActivity, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
@@ -181,10 +182,18 @@ export interface WorkspaceProjectGraph {
   readonly goal?: string
   readonly constraints: readonly string[]
   readonly tasks: readonly {
+    /** Identity and status are absent on plan steps written before task records existed. */
+    readonly id?: ProjectTask['id']
+    readonly status?: ProjectTask['status']
+    readonly runId?: ProjectRun['id']
     readonly title: string
     readonly acceptance: string
     readonly evidence?: { readonly seq: number; readonly tool: string }
   }[]
+  /** Present when the project has task records, even if no run has started. */
+  readonly runs?: readonly Pick<ProjectRun, 'id' | 'taskId' | 'status'>[]
+  /** Project-relative artifact versions. The graph never resolves or reads their paths. */
+  readonly artifacts?: readonly Pick<ProjectArtifact, 'id' | 'runId' | 'path' | 'version' | 'sha256' | 'status'>[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
   readonly pending: readonly { readonly id: string; readonly tool: string }[]
 }
