@@ -11,8 +11,8 @@
  * the artwork the desktop application ships) into the committed PNGs under
  * `public/`. Every variant crops the tile's drop shadow, which belongs to a
  * desktop window rather than a launcher; the maskable variant additionally
- * scales the orbital artwork inside the safe zone a platform mask may crop, leaving the
- * tile's own gradient to fill the icon so no mask meets a seam.
+ * scales the orbital artwork inside the platform safe zone. The tile gradient
+ * extends to the square corners for launchers that apply their own mask.
  *
  * The committed PNGs are the output; rerun
  * `pnpm --filter @deepseek-ai/dsh-web-frontend run render:app-icons` after the
@@ -48,9 +48,8 @@ const RENDER_SCALE = 4
 
 /**
  * Fraction of a maskable icon the artwork keeps: the platform may crop the
- * border outside it. The tile's own ink reaches 0.461 of its edge from the
- * centre, so 0.868 is the largest scale a circular mask still shows whole;
- * `pwa-manifest.e2e.ts` checks the committed artwork against that circle.
+ * border outside it. `pwa-manifest.e2e.ts` checks the committed artwork
+ * against the guaranteed safe radius.
  */
 export const MASKABLE_ARTWORK_SCALE = 0.82
 
@@ -108,7 +107,9 @@ function reparent(source: string): string {
   if (root === null) throw new Error('app icons: the tile source has no root element')
   if (!trimmed.includes(TILE_SHADOW_GROUP)) throw new Error('app icons: the tile source has no shadowed tile group')
   if (!trimmed.includes(TILE_ARTWORK_GROUP)) throw new Error('app icons: the tile source has no artwork group')
-  return `${croppedRoot()}${trimmed.slice(root[0].length).replace(TILE_SHADOW_GROUP, '<g>')}`
+  const background = `<rect x="${String(TILE_INSET.x)}" y="${String(TILE_INSET.y)}"`
+    + ` width="${String(TILE_EDGE)}" height="${String(TILE_EDGE)}" fill="url(#tile)"/>`
+  return `${croppedRoot()}${background}${trimmed.slice(root[0].length).replace(TILE_SHADOW_GROUP, '<g>')}`
 }
 
 /**

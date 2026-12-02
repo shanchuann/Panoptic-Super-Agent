@@ -4,6 +4,7 @@
 export const zh = {
   'trigger': '设置',
   'shortcut.open': '打开设置',
+  'section.open': '查看设置',
   'desktop.update.available': '新版本',
   'desktop.update.checking': '正在检查更新…',
   'desktop.update.progress': '{percent}%',
@@ -63,6 +64,7 @@ export type SettingsKey = keyof typeof zh
 export const en = {
   'trigger': 'Settings',
   'shortcut.open': 'Open settings',
+  'section.open': 'View settings',
   'desktop.update.available': 'Update',
   'desktop.update.checking': 'Checking for updates…',
   'desktop.update.progress': '{percent}%',
@@ -119,6 +121,7 @@ export const en = {
 export const ja = {
   'trigger': '設定',
   'shortcut.open': '設定を開く',
+  'section.open': '設定を表示',
   'desktop.update.available': '更新',
   'desktop.update.checking': '更新を確認中…',
   'desktop.update.progress': '{percent}%',
@@ -175,6 +178,7 @@ export const ja = {
 export const es = {
   'trigger': 'Configuración',
   'shortcut.open': 'Abrir configuración',
+  'section.open': 'Ver configuración',
   'desktop.update.available': 'Actualizar',
   'desktop.update.checking': 'Buscando actualizaciones...',
   'desktop.update.progress': '{percent}%',
@@ -231,6 +235,7 @@ export const es = {
 export const fr = {
   'trigger': 'Paramètres',
   'shortcut.open': 'Ouvrir les paramètres',
+  'section.open': 'Voir les paramètres',
   'desktop.update.available': 'Mise à jour',
   'desktop.update.checking': 'Vérification des mises à jour…',
   'desktop.update.progress': '{percent}%',
@@ -287,6 +292,7 @@ export const fr = {
 export const de = {
   'trigger': 'Einstellungen',
   'shortcut.open': 'Einstellungen öffnen',
+  'section.open': 'Einstellungen anzeigen',
   'desktop.update.available': 'Aktualisieren',
   'desktop.update.checking': 'Suche nach Updates…',
   'desktop.update.progress': '{percent}%',
@@ -343,6 +349,7 @@ export const de = {
 export const ru = {
   'trigger': 'Настройки',
   'shortcut.open': 'Открыть настройки',
+  'section.open': 'Просмотреть настройки',
   'desktop.update.available': 'Обновить',
   'desktop.update.checking': 'Проверка обновлений…',
   'desktop.update.progress': '{percent}%',
@@ -399,6 +406,7 @@ export const ru = {
 export const pt = {
   'trigger': 'Configurações',
   'shortcut.open': 'Abrir configurações',
+  'section.open': 'Ver configurações',
   'desktop.update.available': 'Atualizar',
   'desktop.update.checking': 'Verificando atualizações…',
   'desktop.update.progress': '{percent}%',

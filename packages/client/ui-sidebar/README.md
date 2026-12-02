@@ -27,7 +27,9 @@ The dsh web client sidebar lets users recognize the active build, start a new se
 <a id="use-this-package"></a>
 ## Use this package
 
-PCS places global panels, More, Projects, and Settings in a beUI Expandable Action Bar centered above the workspace. It reveals labels on hover or keyboard focus and animates a shared highlight between actions. The equal-height pill on its right opens or closes the resizable Drawer-style sidebar, where New Project, Project Timeline, the personal profile, and graph zoom live.
+PCS places global panels, More, Projects, and Settings in a beUI Expandable Action Bar centered at the bottom of the workspace. It reveals labels on hover or keyboard focus and animates a shared highlight between actions. The equal-height pill on its right opens or closes the resizable Drawer-style sidebar, where New Project, Project Timeline, the personal profile, and graph zoom live.
+
+The sun or moon action beside Settings switches to the opposite color scheme. It stays in the toolbar with the sidebar open or closed.
 
 The sidebar is the navigation shell: users see the brand, start new sessions, collapse the rail, and reach Settings. Feature plugins fill its seats — ui-workspace fills `sidebar.workspaces`, ui-settings registers the trigger row and settings panel at `sidebar.settings`.
 

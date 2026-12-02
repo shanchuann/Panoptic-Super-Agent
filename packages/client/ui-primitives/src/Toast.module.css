@@ -54,7 +54,6 @@
 
 .pcsToastRoot {
   z-index: 1100;
-  top: max(40px, calc(var(--dsh-frame-chrome-top, 0px) + 12px));
 }
 
 .action {

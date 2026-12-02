@@ -19,6 +19,7 @@ import { mergeTurnRailItems, turnAtEvent } from './turn-rail-items.ts'
 import { useTextInteraction } from './text-interaction.ts'
 import { useChatScroll } from './use-chat-scroll.ts'
 import { fileMediaUrl, resolveWorkspacePath, sessionFileAddress } from '@deepseek-ai/dsh-util-workspace-path'
+import { ProjectHistoryContext } from './project-history.ts'
 import css from './ChatView.module.css'
 
 /** Host/OS refusal text for the file-open dialog; empty throws keep a locale fallback. */
@@ -247,10 +248,12 @@ export function ChatView({
               </div>
             )}
             <MarkdownDelegateProvider openFile={requestOpenFile} openExternalLink={openExternalLink} fileImages={fileImages}>
-              {renderSlot('conversation.chat.flow', {
-                entries, pendingInputs, lastInputTurn, deferCollapse,
-                cwd, openFile: requestOpenFile, inspectCall, forkAt, loadImage, fileMentions,
-              }, { hookContext: flowContext })}
+              <ProjectHistoryContext.Provider value={trace?.sessionId === sessionId}>
+                {renderSlot('conversation.chat.flow', {
+                  entries, pendingInputs, lastInputTurn, deferCollapse,
+                  cwd, openFile: requestOpenFile, inspectCall, forkAt, loadImage, fileMentions,
+                }, { hookContext: flowContext })}
+              </ProjectHistoryContext.Provider>
             </MarkdownDelegateProvider>
             <div ref={interactionSurfaceRef} className={css.textInteraction} data-text-interaction-surface=""
               aria-hidden={textInteraction.active === null}>

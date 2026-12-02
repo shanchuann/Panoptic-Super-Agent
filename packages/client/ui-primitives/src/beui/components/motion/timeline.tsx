@@ -23,6 +23,7 @@ import {
   useState,
 } from "react";
 import { useLocale, useMessages } from "../../lib/i18n.tsx";
+import { timelineMessages } from "../../lib/locales.ts";
 import { capturePointer, releasePointer, TOUCH_GESTURE_CLASS } from "../../lib/touch.ts";
 import { cn } from "../../lib/utils.ts";
 
@@ -82,10 +83,7 @@ export type TimelineEvent = {
 };
 
 /** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
-export const timelineMessages = {
-  label: "Timeline",
-  hint: "Use the left and right arrow keys to move between events.",
-};
+export { timelineMessages };
 
 export type TimelineMessages = typeof timelineMessages;
 

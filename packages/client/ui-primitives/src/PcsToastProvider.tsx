@@ -50,7 +50,7 @@ export function PcsToastProvider({ children }: { children: ReactNode }) {
   return <PcsToastContext.Provider value={publisher}>
     {children}
     <AnimatedToastStack toasts={toasts} onDismiss={dismissToast} onPause={pause} onResume={resume}
-      position="top-center" placement="fixed" className={css.pcsToastRoot}
+      position="bottom-right" placement="fixed" className={css.pcsToastRoot}
       portalRoot={document.querySelector('[data-pcs-toast-stack]')} />
   </PcsToastContext.Provider>
 }

@@ -35,8 +35,10 @@ async function bench(declare = true) {
   await ctx.plugin(SlotRegistry).await()
   const layout = { toggleSidebar: vi.fn(), selectPanel: vi.fn() }
   const uiWorkspace = { startSession: vi.fn() }
+  const setTheme = vi.fn()
   ctx.provide('shortcuts', { catalog: createSnapshotStore([]) } as never)
   ctx.provide('layout', layout)
+  ctx.provide('theme', { getTheme: () => ({ active: { colorScheme: 'light' } }), setTheme } as never)
   ctx.provide('uiWorkspace', uiWorkspace as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const slots = ctx.get('slots') as SlotRegistry
@@ -50,7 +52,7 @@ async function bench(declare = true) {
       SidebarFrame,
     )
   }
-  return { ctx, slots, layout, uiWorkspace }
+  return { ctx, slots, layout, uiWorkspace, setTheme }
 }
 
 describe('ui-sidebar apply', () => {
@@ -59,7 +61,7 @@ describe('ui-sidebar apply', () => {
   })
 
   it('declares only the services it uses', () => {
-    expect(inject).toEqual(['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts'])
+    expect(inject).toEqual(['slots', 'layout', 'uiWorkspace', 'locale', 'shortcuts', 'theme'])
   })
 
   it('registers the shell and declares its child seats', async () => {
@@ -81,7 +83,12 @@ describe('ui-sidebar apply', () => {
     expect(leading[0]!.locale).toBe('sidebar')
     expect(leading[0]!.inject).toBe(b.slots.entries('sidebar')[0]!.inject)
     const injected = (b.slots.entries('sidebar')[0]!.inject as () => SidebarRootInjected)()
-    expect(Object.keys(injected)).toEqual(['startSession', 'toggleSidebar', 'selectPanel', 'setPinned', 'trackEntryClick', 'hooks'])
+    expect(Object.keys(injected)).toEqual([
+      'startSession', 'projectPanelId', 'toggleSidebar', 'setWorkspaceTheme', 'selectPanel', 'setPinned', 'trackEntryClick', 'hooks',
+    ])
+    expect(injected.hooks.workspaceTheme.getSnapshot()).toBe('light')
+    injected.setWorkspaceTheme('dark')
+    expect(b.setTheme).toHaveBeenCalledWith('dark')
     expect(injected.hooks.panels.getSnapshot()).toEqual([])
     expect(injected.hooks.entryPins.getSnapshot()).toEqual([])
     expect(injected.hooks.entryActions.getSnapshot()).toBe(false)

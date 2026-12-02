@@ -60,6 +60,9 @@ import { ProjectGraph, ProjectGraphZoom, defaultGraphCamera, type GraphCamera } 
 import { ProjectTimelineLauncher } from './ProjectTimeline.tsx'
 import { ProjectAccountSettings } from './ProjectAccountSettings.tsx'
 import { ProjectDirectoryIntake } from './rows/ProjectDirectoryIntake.tsx'
+import { AccountBalances } from './AccountBalances.tsx'
+import { SettingsOverview } from './SettingsOverview.tsx'
+import { ProjectSearch } from './ProjectSearch.tsx'
 import { ProjectShelf } from './ProjectShelf.tsx'
 import type { MainPanelId, ProjectHistoryNode } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { graphEn, graphZh } from './project-graph-locales.ts'
@@ -162,6 +165,15 @@ export function apply(ctx: Context): void {
     graphCtx.effect(() => graphCtx.locale.register('projectGraph', { zh: graphZh, en: graphEn }), 'project graph dictionaries')
     const graphText = graphCtx.locale.bind('projectGraph')
     graphCtx.slots.inject('settings.section', () => graphCtx.slots.register({
+      name: 'settings.section', id: 'pcs-settings-home', order: -100, locale: 'projectGraph',
+      label: () => graphText('settingsHome'),
+      inject: () => ({ refreshProjections: (id: SessionId) => sessions.refreshProjections(id) }),
+    }, SettingsOverview))
+    graphCtx.slots.inject('settings.section', () => graphCtx.slots.register({
+      name: 'settings.section', id: 'pcs-account-balances', order: 80, locale: 'projectGraph',
+      label: () => graphText('accountBalances'),
+    }, AccountBalances))
+    graphCtx.slots.inject('settings.section', () => graphCtx.slots.register({
       name: 'settings.section', id: 'project-account', order: 80, locale: 'projectGraph',
       label: () => graphText('balanceNav'),
       inject: () => ({ hooks: { projectSelection: graphSelection } }),
@@ -186,6 +198,10 @@ export function apply(ctx: Context): void {
       name: 'sidebar.settings.trailing', locale: 'projectGraph',
       inject: () => ({ updateCamera, hooks: { projectCamera, timelineProject } }),
     }, ProjectGraphZoom))
+    graphCtx.slots.inject('sidebar.project.search', () => graphCtx.slots.register({
+      name: 'sidebar.project.search', locale: 'projectGraph',
+      inject: () => ({ openProject: showProjectGraph }),
+    }, ProjectSearch))
     graphCtx.slots.inject('sidebar.project.timeline', () => graphCtx.slots.register({
       name: 'sidebar.project.timeline', locale: 'projectGraph',
       inject: () => ({

@@ -72,6 +72,9 @@
       "path": "../ui-session"
     },
     {
+      "path": "../../llm/token-meter"
+    },
+    {
       "path": "../../util/values"
     },
     {

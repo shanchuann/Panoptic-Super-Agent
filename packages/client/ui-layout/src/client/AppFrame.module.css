@@ -81,7 +81,8 @@
 }
 
 .centerCol:has(> .workspaceHeader) {
-  --pcs-workspace-top-gap: 50px;
+  --pcs-workspace-top-gap: 48px;
+  --pcs-workspace-bottom-gap: 12px;
   --pcs-workspace-chrome: 0px;
   --pcs-workspace-panel-offset: 0px;
   --pcs-workspace-bar-top: calc(var(--pcs-workspace-top-gap) + var(--pcs-workspace-chrome) - var(--pcs-workspace-panel-offset));
@@ -94,7 +95,6 @@
 }
 
 .workspaceHeader {
-  container-type: inline-size;
   flex: none;
   position: relative;
   margin-block-start: var(--pcs-workspace-bar-top);
@@ -105,28 +105,38 @@
 
 .workspaceHeaderRow {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-  grid-template-areas: 'leading navigation trailing';
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  min-height: var(--pcs-workspace-bar-height);
-  column-gap: 12px;
+  column-gap: 16px;
   padding-inline: 24px;
 }
 
-.workspaceHeaderLeading { grid-area: leading; min-width: 0; }
-.workspaceNavHost { grid-area: navigation; display: grid; justify-items: center; min-width: 0; }
-.workspaceHeaderTrailing { grid-area: trailing; min-width: 0; }
+.workspaceHeader:is(:has([data-pcs-project-leading]), :has([data-pcs-project-trailing])) .workspaceHeaderRow {
+  min-height: var(--pcs-workspace-bar-height);
+}
 
-@container (max-width: 880px) {
-  .workspaceHeaderRow {
-    grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: 'navigation navigation' 'leading trailing';
-    row-gap: 8px;
-  }
+.workspaceHeaderLeading,
+.workspaceHeaderTrailing { min-width: 0; }
 
-  .workspaceHeaderRow:not(:has(> :is(.workspaceHeaderLeading, .workspaceHeaderTrailing) > *)) {
-    grid-template-areas: 'navigation navigation';
-  }
+.workspacePanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.workspaceNavHost {
+  container-type: inline-size;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  margin-block-end: calc(var(--pcs-workspace-bottom-gap) - var(--pcs-workspace-panel-offset));
+  margin-inline-end: calc(0px - var(--pcs-workspace-panel-offset));
+  padding: 4px 12px 0;
+  z-index: 19;
+  -webkit-app-region: no-drag;
 }
 
 /* macOS desktop: the frame goes transparent so window vibrancy reaches the

@@ -156,10 +156,28 @@ export class SessionCommandController {
     if (await workspace.status() === 'missing-dir') {
       throw new RemoteError('gateway/bad-request', 'restore the project directory before opening its conversation', {})
     }
-    const sessionId = await this.ctx.workspaceRegistry.projects.reserve(workspace.id)
+    const sessionId = await this.ctx.workspaceRegistry.projects.reserve(workspace.id, () => this.priorProjectSession(workspace))
     const result = await this.agents.openReservedSession(sessionId, workspace.path)
     await this.ctx.workspaceRegistry.unarchiveSession(sessionId)
     return result
+  }
+
+  /** Find the first visible, started conversation in the Workspace's saved order. */
+  private async priorProjectSession(workspace: Workspace): Promise<SessionId | undefined> {
+    const registry = this.ctx.workspaceRegistry
+    for (const id of workspace.sessionIds) {
+      if (registry.archivedSessionIds.includes(id) || registry.projects.ownerOf(id) !== undefined) continue
+      try {
+        using history = await this.ctx.sessionQuery.observeSession(id, { projectionMode: 'none' })
+        if (history.header.cwd === workspace.path && !history.header.isSeeded
+          && !hasApiSessionSubagentOwner(this.ctx, { header: history.header }, this.ctx.agents.get(id))
+          && history.events.some(event => event.type === 'turn/start')
+          && workspace.sessionIds.includes(id) && !registry.archivedSessionIds.includes(id)) return id
+      } catch (error) {
+        if (!(error instanceof SessionQueryError) || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error
+      }
+    }
+    return undefined
   }
 
   /**

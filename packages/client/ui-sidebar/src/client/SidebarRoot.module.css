@@ -687,7 +687,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 12px;
+  gap: 10px;
+  min-width: 0;
   max-width: 100%;
   pointer-events: auto;
 }

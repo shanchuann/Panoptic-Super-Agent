@@ -5,6 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useId, useState } from "react";
 import { EASE_IN_OUT } from "../../lib/ease.ts";
 import { useMessages } from "../../lib/i18n.tsx";
+import { loaderMessages } from "../../lib/locales.ts";
 import { cn } from "../../lib/utils.ts";
 
 export type LoaderVariant =
@@ -36,11 +37,7 @@ const ASCII_SETS: Record<string, string[]> = {
 };
 
 /** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
-export const loaderMessages = {
-  label: "Loading",
-  /** The word the `scramble` variant resolves to. */
-  scramble: "LOADING",
-};
+export { loaderMessages };
 
 export type LoaderMessages = typeof loaderMessages;
 

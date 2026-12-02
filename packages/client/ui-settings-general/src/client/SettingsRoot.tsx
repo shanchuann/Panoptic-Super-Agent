@@ -17,7 +17,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
-  ConnectionIndicator, Toast, Tooltip, useModalLayer,
+  BouncyAccordion, ConnectionIndicator, Toast, Tooltip, useModalLayer,
   IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
   IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -43,6 +43,7 @@ function navIcon(id: string) {
 }
 
 type PanelProps = {
+  t: SettingsRootComponentProps['t']
   rows: readonly SettingsSectionRow[]
   renderSlot: SettingsRootComponentProps['renderSlot']
   activeId: string | undefined
@@ -55,10 +56,16 @@ type PanelProps = {
  * header button, a mask click, and document-level Escape (mounted only while
  * open, so the listener lifetime is the panel's).
  */
-function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelProps) {
+function SettingsPanel({ t, rows, renderSlot, activeId, onSelect, onClose }: PanelProps) {
   // Entries can unmount underneath the requested id, so the render-time
   // projection falls back to the first row when the id is gone.
   const active = rows.find(r => r.id === activeId)?.id ?? rows[0]?.id
+  const home = rows.find(row => row.id === 'pcs-settings-home')
+  const legacy = rows.find(row => row.id === 'project-account')
+  const accountGroup = rows.find(row => row.id === 'pcs-account-balances')
+  const groups = rows.filter(row => row !== home && (accountGroup === undefined || row !== legacy))
+  const activeGroup = active === home?.id ? null : active === legacy?.id && accountGroup !== undefined ? accountGroup.id : active
+  const [expandedGroup, setExpandedGroup] = useState(activeGroup ?? null)
   const titleId = useId()
 
   const panel = useRef<HTMLDivElement>(null)
@@ -81,7 +88,26 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
           data-modal-autofocus={active === undefined ? '' : undefined}>{renderSlot('settings.header', {})}</div>
         <nav className={css.nav}>
           <div className={css.navList}>
-            {rows.map(row => (
+            {home !== undefined ? <>
+              <button type="button" data-modal-autofocus={active === home.id ? '' : undefined}
+                className={clsx(css.navCell, active === home.id && css.active)}
+                aria-current={active === home.id ? 'page' : undefined}
+                onClick={() => { onSelect(home.id); setExpandedGroup(null) }}>
+                {navIcon(home.id)}<span className={css.navLabel}>{home.label}</span>
+              </button>
+              <BouncyAccordion value={expandedGroup} onValueChange={setExpandedGroup}
+                classNames={{ trigger: css.accordionTrigger ?? '', description: css.accordionItems ?? '' }}
+                items={groups.map(row => ({
+                  id: row.id, title: row.label, icon: navIcon(row.id),
+                  description: (row === accountGroup && legacy !== undefined ? [row, legacy] : [row]).map(child => (
+                    <button key={child.id} type="button" aria-current={child.id === active ? 'page' : undefined}
+                      data-modal-autofocus={child.id === active ? '' : undefined}
+                      className={clsx(css.navCell, css.childCell, child.id === active && css.active)}
+                      onClick={() => { onSelect(child.id) }}>
+                      <span className={css.navLabel}>{child === row ? t('section.open') : child.label}</span>
+                    </button>)),
+                }))} />
+            </> : rows.map(row => (
               <button
                 key={row.id}
                 type="button"
@@ -96,9 +122,9 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
               </button>
             ))}
           </div>
+          <div className={css.actions}>{renderSlot('settings.action', {})}</div>
         </nav>
         <div className={css.header}>
-          <div className={css.actions}>{renderSlot('settings.action', {})}</div>
           <button type="button" className={css.close} onClick={onClose}>
             <IconCloseOutlineRegular size={14} />
             <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
@@ -271,6 +297,7 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
       {connectionToast}
       {open && (
         <SettingsPanel
+          t={t}
           rows={rows}
           renderSlot={renderSlot}
           activeId={activeId}

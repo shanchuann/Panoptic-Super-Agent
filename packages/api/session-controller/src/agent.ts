@@ -128,6 +128,7 @@ export class ApiSessionAgentController {
   private readonly resumes = new Map<SessionId, Promise<Agent>>()
   private readonly claims = new Map<SessionId, Promise<void>>()
   private readonly imageAdmissionChains = new WeakMap<Agent, Promise<void>>()
+  private readonly projectInstallations = new WeakMap<Agent, Promise<void>>()
 
   /** @param ctx - Host context carrying Agent, model, persistence, and Typert services. */
   constructor(private readonly ctx: Context) {}
@@ -259,8 +260,23 @@ export class ApiSessionAgentController {
       if (existing.agent.session.header.cwd !== cwd) {
         throw new ApiSessionCwdConflict(sessionId, cwd, existing.agent.session.header.cwd)
       }
+      await this.installProject(existing.agent.ctx, existing.agent)
       return this.created(existing.agent)
     })
+  }
+
+  private async installProject(ctx: Context, agent: Agent): Promise<void> {
+    if (ctx.get('workspaceRegistry')?.projects?.ownerOf(agent.id) === undefined) return
+    const installed = this.projectInstallations.get(agent)
+    if (installed !== undefined) return installed
+    const installation = installProjectConversation(ctx, agent)
+    this.projectInstallations.set(agent, installation)
+    try {
+      await installation
+    } catch (error) {
+      this.projectInstallations.delete(agent)
+      throw error
+    }
   }
 
   /**
@@ -294,7 +310,7 @@ export class ApiSessionAgentController {
     if (presets === undefined) {
       return { setup: async (agentCtx, agent) => {
         installModelSelection(agentCtx)
-        await installProjectConversation(agentCtx, agent)
+        await this.installProject(agentCtx, agent)
       } }
     }
     const resolvedId = (await presets.resolve(presetId)).id
@@ -303,7 +319,7 @@ export class ApiSessionAgentController {
       setup: async (agentCtx, agent) => {
         installModelSelection(agentCtx)
         await presets.mount(agentCtx, resolvedId)
-        await installProjectConversation(agentCtx, agent)
+        await this.installProject(agentCtx, agent)
       },
     }
   }

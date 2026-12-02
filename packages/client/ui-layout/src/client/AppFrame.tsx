@@ -37,15 +37,16 @@ export type AppFrameProps =
 /** Mount the selected view in the center track without subscribing the frame to its key. */
 function MainPanel({ usePanelInfo, renderSlot }: Pick<PropsRuntime<'root'>, 'usePanelInfo'> & PropsRenderSlots<'main'>) {
   const panelId = usePanelInfo(info => info.activePanelId)
+  const panel = renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })
   return <div className={css.centerCol} data-main-panel={panelId ?? undefined}>
     {projectHome && <header className={css.workspaceHeader} data-pcs-workspace-header>
       <div className={css.workspaceHeaderRow}>
         <div className={css.workspaceHeaderLeading} data-pcs-header-leading />
-        <div className={css.workspaceNavHost} data-pcs-nav-host />
         <div className={css.workspaceHeaderTrailing} data-pcs-header-trailing />
       </div>
     </header>}
-    {renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })}
+    {projectHome ? <div className={css.workspacePanel}>{panel}</div> : panel}
+    {projectHome && <footer className={css.workspaceNavHost} data-pcs-nav-host />}
   </div>
 }
 

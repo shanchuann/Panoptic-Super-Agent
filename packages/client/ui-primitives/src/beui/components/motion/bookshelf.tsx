@@ -25,15 +25,12 @@ import { type BookSounds, createBookSounds } from "../../lib/book-sounds.ts";
 import { EASE_OUT, SPRING_MOUSE } from "../../lib/ease.ts";
 import { useHoverCapable } from "../../lib/hooks/use-hover-capable.ts";
 import { useMessages } from "../../lib/i18n.tsx";
+import { bookshelfMessages } from "../../lib/locales.ts";
 import { capturePointer, releasePointer, TOUCH_GESTURE_CLASS } from "../../lib/touch.ts";
 import { cn } from "../../lib/utils.ts";
 
 /** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
-export const bookshelfMessages = {
-  label: "Bookshelf",
-  book: "{title}",
-  bookWithAuthor: "{title} by {author}",
-};
+export { bookshelfMessages };
 
 export type BookshelfMessages = typeof bookshelfMessages;
 
@@ -117,7 +114,7 @@ const FLING = 0.22;
 // Past either end, the row follows the finger at this fraction.
 const RUBBER = 0.3;
 
-function readableText(color: string) {
+function contrastColor(color: string) {
   const hex = color.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i)?.[1];
   if (!hex) return "#ffffff";
   const full =
@@ -496,7 +493,7 @@ function Book({
   onSettled: () => void;
 }) {
   const thickness = book.thickness ?? DEFAULT_THICKNESS;
-  const text = book.textColor ?? readableText(book.color);
+  const text = book.textColor ?? contrastColor(book.color);
   const turned = open && !reduce;
   const lifted = hovered && !open && !reduce;
   // Offset that keeps the turned book's cover inside its slot and level with

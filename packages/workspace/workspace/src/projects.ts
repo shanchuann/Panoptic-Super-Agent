@@ -78,23 +78,35 @@ export class ProjectRegistry {
    * Reserve a primary identity before any caller creates its Session. A process
    * interrupted during creation will reopen the reserved identity on retry.
    * @param workspaceId - registered Workspace identity.
+   * @param selectExisting - optional selection of a validated Session from this Workspace's history.
    * @returns the existing or freshly persisted primary Session identity.
    */
-  async reserve(workspaceId: WorkspaceId): Promise<SessionId> {
+  async reserve(workspaceId: WorkspaceId, selectExisting?: () => Promise<SessionId | undefined>): Promise<SessionId> {
     const pending = this.reservations.get(workspaceId)
     if (pending !== undefined) return pending
     const existing = this.records.get(workspaceId)
     if (existing !== undefined) return existing.sessionId
-    const id = brandString<SessionId>(`session-${randomUUID()}`)
-    const operation = this.records.put(workspaceId, {
-      sessionId: id, createdAt: Date.now(), plans: [], decisions: [], operations: [],
-    }).then(() => id)
-    this.reservations.set(workspaceId, operation)
+    const reservation = this.persistReservation(workspaceId, selectExisting)
+    this.reservations.set(workspaceId, reservation)
     try {
-      return await operation
+      return await reservation
     } finally {
       this.reservations.delete(workspaceId)
     }
+  }
+
+  private async persistReservation(
+    workspaceId: WorkspaceId,
+    selectExisting: (() => Promise<SessionId | undefined>) | undefined,
+  ): Promise<SessionId> {
+    const candidate = await selectExisting?.()
+    const id = candidate !== undefined && this.ownerOf(candidate) === undefined
+      ? candidate
+      : brandString<SessionId>(`session-${randomUUID()}`)
+    await this.records.put(workspaceId, {
+      sessionId: id, createdAt: Date.now(), plans: [], decisions: [], operations: [],
+    })
+    return id
   }
 
   /**

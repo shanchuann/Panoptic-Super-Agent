@@ -6,9 +6,8 @@
  * active theme.
  */
 import clsx from 'clsx'
-import { useRef } from 'react'
 import {
-  IconDarkOutlineMedium, IconFollowsystemOutlineMedium, IconLightOutlineMedium,
+  Button, IconDarkOutlineMedium, IconFollowsystemOutlineMedium, IconLightOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ThemePreference } from '../theme-settings.ts'
@@ -46,44 +45,30 @@ const CUBES: readonly { id: ThemePreference; labelKey: ThemeKey; Icon: typeof Ic
 export function AppearanceRow({ t, setTheme, setAccent, useStore }: AppearanceRowComponentProps) {
   const preference = useStore(s => s.preference)
   const accent = useStore(s => s.accent)
-  const activeTransition = useRef<ViewTransition | undefined>(undefined)
-  const changeTheme = (id: ThemePreference): void => {
-    if (id === preference) return
-    const document = window.document
-    if (setAccent === undefined || typeof document.startViewTransition !== 'function'
-      || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      setTheme(id)
-      return
-    }
-    activeTransition.current?.skipTransition()
-    document.documentElement.dataset.pcsThemeBlinds = ''
-    const transition = document.startViewTransition(() => { setTheme(id) })
-    activeTransition.current = transition
-    const clear = (): void => {
-      if (activeTransition.current !== transition) return
-      activeTransition.current = undefined
-      delete document.documentElement.dataset.pcsThemeBlinds
-    }
-    void transition.finished.then(clear, clear)
-  }
   return (
     <div className={css.group}>
       <div className={css.title}>{t('appearance.title')}</div>
-      <div className={css.cubeRow}>
+      {setAccent === undefined && <div className={css.cubeRow}>
         {CUBES.map(({ id, labelKey, Icon }) => (
           <button
             key={id}
             type="button"
             className={clsx(css.themeCube, preference === id && css.selected)}
             aria-pressed={preference === id}
-            onClick={() => { changeTheme(id) }}
+            onClick={() => { if (id !== preference) setTheme(id) }}
           >
             <Icon />
             {t(labelKey)}
           </button>
         ))}
-      </div>
-      {setAccent !== undefined && <AccentPicker accent={accent} onChange={setAccent} t={t} />}
+      </div>}
+      {setAccent !== undefined && <>
+        <AccentPicker accent={accent} onChange={setAccent} t={t} />
+        <Button size="sm" className={css.followSystem} icon={<IconFollowsystemOutlineMedium />}
+          aria-pressed={preference === 'system'} onClick={() => { if (preference !== 'system') setTheme('system') }}>
+          {t('appearance.system')}
+        </Button>
+      </>}
     </div>
   )
 }

@@ -500,7 +500,9 @@
   display: none;
 }
 
-.root[data-project-home] .headerCorner { margin-inline-start: auto; }
+.root[data-project-home]:not(:has([data-project-node-view])) .headerCorner { margin-inline-start: auto; }
+.root[data-project-home]:has([data-project-node-view]) .headerUtilities { gap: 10px; }
+.root[data-project-home]:has([data-project-node-view]) .headerCorner { margin-inline-start: 10px; }
 
 .body[data-project-graph-mode] > .scrollBody {
   position: relative;
@@ -540,6 +542,7 @@
   overflow: auto;
   overscroll-behavior: contain;
   container-type: size;
+  scrollbar-width: none;
 }
 
 .projectHistory :global([data-actions-reveal]),

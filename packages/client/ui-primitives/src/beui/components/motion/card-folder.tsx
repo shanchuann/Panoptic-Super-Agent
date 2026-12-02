@@ -46,6 +46,8 @@ export const cardFolderMessages = {
 export type CardFolderMessages = typeof cardFolderMessages;
 
 export interface CardFolderProps {
+  /** Optional reference to the opening button for focus restoration. */
+  buttonRef?: React.Ref<HTMLButtonElement>;
   /** Card name shown on the folder front and used in labels. */
   title: string;
   /** Full card number. Non-digits are stripped; only the last 4 show until revealed. */
@@ -93,6 +95,7 @@ export interface CardFolderProps {
  */
 export function CardFolder({
   title,
+  buttonRef,
   cardNumber,
   expiry = "",
   cvv = "",
@@ -191,6 +194,7 @@ export function CardFolder({
       )}
     >
       <motion.button
+        ref={buttonRef}
         type="button"
         disabled={disabled}
         aria-label={ariaLabel ?? defaultAriaLabel}

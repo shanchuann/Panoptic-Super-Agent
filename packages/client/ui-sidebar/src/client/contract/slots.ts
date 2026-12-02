@@ -57,7 +57,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'sidebar.footer.action': { kind: 'list'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
     /** PCS profile launcher at the sidebar foot. */
     'sidebar.profile': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
-    /** PCS timeline launcher for the currently selected project. */
+    /** Search the authorized projects from the top of the PCS sidebar. */
+    'sidebar.project.search': { kind: 'single'; scope: 'root'; owner: { wide: boolean } }
+    /**
+     * Register the selected project's timeline launcher. It receives the column
+     * state and row class. The sidebar omits the row without a registration.
+     */
     'sidebar.project.timeline': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps & { className: string } }
     /** Optional compact controls beside the Settings button. */
     'sidebar.settings.trailing': { kind: 'single'; scope: 'root' }
@@ -175,6 +180,8 @@ export type SidebarRootInjected = {
   projectPanelId?: MainPanelId | undefined
   /** Toggle the sidebar column through the layout service. */
   toggleSidebar: () => void
+  /** Set the workspace color scheme. */
+  setWorkspaceTheme: (scheme: 'light' | 'dark') => void
   /** Select the global panel addressed by a sidebar row. */
   selectPanel: (id: MainPanelId) => void
   /**
@@ -187,6 +194,8 @@ export type SidebarRootInjected = {
   trackEntryClick: (attributes: ProductEventMap['sidebar_menu_click']) => void
   /** Private reactive sources bound to framework selector hooks. */
   hooks: {
+    /** Resolved scheme, including the current system scheme when following it. */
+    workspaceTheme: ObservableSnapshot<'light' | 'dark'>
     panels: ObservableSnapshot<readonly SidebarPanelMetadata[]>
     shortcuts: ObservableSnapshot<readonly ShortcutCatalogEntry[]>
     /** Ids of unpinned panel launchers held in memory until plugin reload. */
@@ -214,6 +223,7 @@ export type SidebarRootComponentProps =
     | 'sidebar.footer.action'
     | 'sidebar.profile'
     | 'sidebar.project.timeline'
+    | 'sidebar.project.search'
     | 'sidebar.settings.trailing'
   >
   & InjectFace<SidebarRootInjected> & PropsLocale<'sidebar'>

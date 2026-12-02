@@ -75,13 +75,13 @@ export function Modal({
       >
         {headless ? children
           : pcsAlert ? <>
-            <Alert variant="destructive" open onOpenChange={onClose}
+            <Alert className={css.alertCard} variant="destructive" open onOpenChange={onClose}
               {...closeLabel === undefined ? {} : { labels: { dismiss: closeLabel } }}>
               <AlertIcon />
               <AlertContent className={contentClassName}>
                 <AlertTitle><h2 className={css.title}>{title}</h2></AlertTitle>
                 {description && <AlertDescription>{description}</AlertDescription>}
-                {children !== undefined && <div className={css.body}>{children}</div>}
+                {children !== undefined && <div className={css.alertBody}>{children}</div>}
               </AlertContent>
               <AlertClose />
             </Alert>

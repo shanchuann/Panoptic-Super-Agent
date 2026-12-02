@@ -1,9 +1,10 @@
 /** Assistant reasoning disclosure, independent of Tool-call presentation. */
-import { memo, useMemo } from 'react'
-import { DisclosureRow, IconThinkOutlineRegular, TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives'
+import { memo, useContext, useId, useMemo } from 'react'
+import { BeUiAgentDisclosure, DisclosureRow, IconChevronDownOutlineRegular, IconThinkOutlineRegular, TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ChatViewSlotProps, UseDisclosure, UsePresentation } from '../contract/slots.ts'
 import a11yCss from './accessibility.module.css'
+import { ProjectHistoryContext } from './project-history.ts'
 import css from './ReasoningRow.module.css'
 
 const THINK_ICON = <IconThinkOutlineRegular size={14} />
@@ -56,6 +57,8 @@ export const ReasoningRow = memo(function ReasoningRow({
   t: ChatViewSlotProps['t']
 } & Pick<PropsRenderSlots<'conversation.chat.reasoning.body'>, 'renderSlot'>) {
   const { expanded, toggle } = useDisclosure()
+  const projectHistory = useContext(ProjectHistoryContext)
+  const detailsId = useId()
   const summaryText = running ? latestCompletedParagraphFirstLine(text) : firstLine(text)
   const summary = useMemo(() => summaryText.replaceAll('**', ''), [summaryText])
   const preview = usePresentation(policy => !expanded && summary !== ''
@@ -85,7 +88,18 @@ export const ReasoningRow = memo(function ReasoningRow({
       data-preview={preview || undefined}
     >
       {running && <span className={a11yCss.visuallyHidden}>{t('row.running')}</span>}
-      <DisclosureRow
+      {projectHistory ? (
+        <>
+          <button type="button" className={css.agentTrigger} aria-expanded={expanded}
+            aria-controls={detailsId} onClick={toggle}>
+            {THINK_ICON}
+            {t('message.think')}
+            {collapsedContent}
+            <IconChevronDownOutlineRegular size={14} aria-hidden="true" />
+          </button>
+          <BeUiAgentDisclosure id={detailsId} open={expanded}>{content}</BeUiAgentDisclosure>
+        </>
+      ) : <DisclosureRow
         rowClassName={css.row}
         leadingClassName={css.leading}
         titleClassName={css.title}
@@ -99,7 +113,7 @@ export const ReasoningRow = memo(function ReasoningRow({
         collapsedContent={collapsedContent}
       >
         {content}
-      </DisclosureRow>
+      </DisclosureRow>}
     </div>
   )
 })

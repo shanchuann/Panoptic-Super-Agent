@@ -75,3 +75,24 @@
   padding: 4px 0 4px calc(22px + var(--dsh-content-font-delta, 0px));
   min-width: 0;
 }
+
+.agentTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  align-self: start;
+  max-width: 100%;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  cursor: pointer;
+}
+
+.agentTrigger:hover,
+.agentTrigger:focus-visible { background: var(--dsw-alias-interactive-bg-hover); }
+.agentTrigger[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }

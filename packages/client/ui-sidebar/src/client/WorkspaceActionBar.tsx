@@ -1,11 +1,44 @@
 /** PCS port of beUI's Expandable Action Bar with the existing workspace actions. */
 import { LayoutGroup, motion, useReducedMotion } from 'motion/react'
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { IconDarkOutlineMedium, IconLightOutlineMedium } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { WorkspaceActionOptions } from './contract/slots.ts'
 import css from './WorkspaceActionBar.module.css'
 
 const swap = { type: 'spring', stiffness: 460, damping: 30, mass: .55 } as const
 const layout = { type: 'spring', stiffness: 360, damping: 32, mass: .6 } as const
+
+/**
+ * Switch to the opposite scheme from the global workspace toolbar.
+ * @param props - Resolved scheme, target label, and the persisted theme action.
+ * @returns The sun or moon toolbar action.
+ */
+export function WorkspaceThemeAction({ scheme, onChange, label }: {
+  scheme: 'light' | 'dark'
+  onChange: (scheme: 'light' | 'dark') => void
+  label: string
+}) {
+  const activeTransition = useRef<ViewTransition | undefined>(undefined)
+  const next = scheme === 'dark' ? 'light' : 'dark'
+  const Icon = next === 'light' ? IconLightOutlineMedium : IconDarkOutlineMedium
+  const toggle = (): void => {
+    if (typeof document.startViewTransition !== 'function' || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      onChange(next)
+      return
+    }
+    activeTransition.current?.skipTransition()
+    document.documentElement.dataset.pcsThemeBlinds = ''
+    const transition = document.startViewTransition(() => { onChange(next) })
+    activeTransition.current = transition
+    const clear = (): void => {
+      if (activeTransition.current !== transition) return
+      activeTransition.current = undefined
+      delete document.documentElement.dataset.pcsThemeBlinds
+    }
+    void transition.finished.then(clear, clear)
+  }
+  return <WorkspaceAction id="appearance" label={label} icon={<Icon size={16} />} onClick={toggle} />
+}
 
 const Bar = createContext<{
   expanded: boolean

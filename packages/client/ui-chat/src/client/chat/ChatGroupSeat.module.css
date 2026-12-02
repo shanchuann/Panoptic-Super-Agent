@@ -10,6 +10,11 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
+:global([data-pcs-frame]) :global([data-project-history]) .root {
+  border: 0;
+  padding: 0;
+}
+
 :global([data-pcs-frame]) .root .title { color: var(--dsw-alias-label-secondary); }
 
 .title {

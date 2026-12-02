@@ -30,7 +30,7 @@ import type {
   SidebarPanelActionsOwnerProps, SidebarPanelMetadata, SidebarRootComponentProps, SidebarRootInjected, SidebarSectionOwnerProps,
 } from './contract/slots.ts'
 import { FIXED_PANEL_ID } from './panel-pins.ts'
-import { WorkspaceAction, WorkspaceActionBar } from './WorkspaceActionBar.tsx'
+import { WorkspaceAction, WorkspaceActionBar, WorkspaceThemeAction } from './WorkspaceActionBar.tsx'
 import css from './SidebarRoot.module.css'
 
 /** Wide-content unmount delay; matches the 150ms wide-content fade-out. */
@@ -146,11 +146,13 @@ export function SidebarRoot({
   startSession,
   projectPanelId,
   toggleSidebar,
+  setWorkspaceTheme,
   selectPanel,
   setPinned,
   trackEntryClick,
   useRemoteAccess,
   usePanels,
+  useWorkspaceTheme,
   useEntryPins,
   useEntryActions,
   useShortcuts,
@@ -159,6 +161,7 @@ export function SidebarRoot({
   renderSlot,
 }: SidebarRootComponentProps) {
   const panels = usePanels(snapshot => snapshot)
+  const workspaceTheme = useWorkspaceTheme(scheme => scheme)
   const unpinned = useEntryPins(ids => ids)
   const activePanelId = usePanelInfo(info => info.activePanelId)
   const hasEntryActions = useEntryActions(registered => registered)
@@ -320,6 +323,8 @@ export function SidebarRoot({
         {panelActions}
         {renderSlot('sidebar.footer.action', { wide: true })}
         {renderSlot('sidebar.settings', { wide: true, renderTrigger: action => <WorkspaceAction id="settings" {...action} /> })}
+        <WorkspaceThemeAction scheme={workspaceTheme} onChange={setWorkspaceTheme}
+          label={t(workspaceTheme === 'dark' ? 'theme.light' : 'theme.dark')} />
       </WorkspaceActionBar>
       <Button variant="outline" className={css.drawerTrigger} aria-expanded={!collapsed}
         aria-keyshortcuts={shortcut?.aria} aria-controls="pcs-left-sidebar" data-pcs-open-left onClick={toggleSidebar}>
@@ -422,6 +427,8 @@ export function SidebarRoot({
         })()}
         {!darwinDesktop && !projectHome && toggle}
       </div>
+
+      {projectHome && renderSlot('sidebar.project.search', { wide })}
 
       {/* The label fades before the hover/focus shortcut, including on translucent backgrounds. */}
       {canStartSession && (

@@ -28,13 +28,11 @@ import { MorphPopover, MorphPopoverContent, MorphPopoverTrigger } from "./popove
 import { useHoverCapable } from "../../lib/hooks/use-hover-capable.ts";
 import { EASE_OUT, SPRING_LAYOUT } from "../../lib/ease.ts";
 import { useMessages } from "../../lib/i18n.tsx";
+import { breadcrumbMessages } from "../../lib/locales.ts";
 import { cn } from "../../lib/utils.ts";
 
 /** English defaults. Override per instance with `labels`, or app-wide with `LocaleProvider`. */
-export const breadcrumbMessages = {
-  label: "Breadcrumb",
-  showHidden: "Show hidden paths",
-};
+export { breadcrumbMessages };
 
 export type BreadcrumbMessages = typeof breadcrumbMessages;
 

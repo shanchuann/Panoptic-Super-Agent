@@ -41,6 +41,7 @@
 }
 
 .band label, .swatch.swatch { width: 100%; height: 100%; }
+.swatch.swatch, .swatch.swatch > span { border-radius: 50%; corner-shape: round; }
 .swatch.swatch { border: 0; }
 
 .customRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }

@@ -25,13 +25,13 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-In PCS, General → Appearance opens the accent picker in a dialog. Drag, scroll or use the arrow keys to browse solid swatches on the looping beUI Cylinder Carousel. Choose a swatch or apply a custom hex color in the beUI Color Picker to save it in this browser. The default navy swatch and Reset to default both restore the shipped palette. Light and dark changes use the blinds transition when the browser supports it and reduced motion is off.
+In PCS, switch between light and dark using the sun or moon action beside Settings in the workspace toolbar. It saves the chosen scheme and uses the blinds transition when the browser supports it and reduced motion is off. General → Appearance opens the accent picker. General → Appearance also offers System to follow OS changes. Drag, scroll or use the arrow keys to browse solid swatches on the looping beUI Cylinder Carousel. Choose a swatch or apply a custom hex color in the beUI Color Picker to save it in this browser. The default navy swatch and Reset to default both restore the shipped palette.
 
 The Panoptic palette uses deep blue, mist blue, glacier blue, silver white, and a peach accent. Shared surface and label tokens adapt to light and dark mode.
 
 PCS publishes accent roles on the document body so primary controls, links, focus rings, selection, chat bubbles and project highlights update together, including in portaled dialogs. Accent ink adapts to light and dark mode, while neutral surfaces and semantic status colors retain their theme roles.
 
-Users switch the color scheme, font sizes, and fonts from rows in Settings (General section); the choices persist across restarts in every authenticated browser. Feature plugins consume the current snapshot through `ctx.theme` and read the `--dsw-*` tokens in CSS; they do not manage theme state themselves.
+Font sizes and fonts are available in General settings. Other profiles can also choose their color scheme there. These choices persist across restarts in every authenticated browser. Feature plugins consume the current snapshot through `ctx.theme` and read the `--dsw-*` tokens in CSS.
 
 ### Appearance and font size
 

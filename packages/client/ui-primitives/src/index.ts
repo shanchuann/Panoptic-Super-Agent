@@ -149,3 +149,10 @@ export { ChromaticTextReveal } from './beui/components/motion/chromatic-text-rev
 export { Collapsible, CollapsibleContent, CollapsibleIndicator, CollapsibleTrigger } from './beui/components/motion/collapsible.tsx'
 export { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbSeparator } from './beui/components/motion/breadcrumb.tsx'
 export { CardFolder } from './beui/components/motion/card-folder.tsx'
+
+export { CommandPalette, CommandPaletteTrigger } from './beui/components/motion/command-palette.tsx'
+export { BouncyAccordion } from './beui/components/motion/bouncy-accordion.tsx'
+export { ProjectFolder } from './beui/components/motion/project-folder.tsx'
+export { AgentDisclosure as BeUiAgentDisclosure } from './beui/components/agents/agent-disclosure.tsx'
+export { StreamingResponse as BeUiStreamingResponse } from './beui/components/agents/streaming-response.tsx'
+export { WalletCard } from './beui/components/motion/wallet-card/index.tsx'
