@@ -4,14 +4,15 @@ import { fileURLToPath } from 'node:url'
 import { defineConfig } from 'vite'
 import type { Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
 import { clientBuildEnvironmentDefines } from '../../scripts/client-build-environment.ts'
 import { productWebBundleIsolation } from './product-isolation.ts'
 import { katexWoff2Fonts } from './katex-fonts.ts'
 
 const src = (rel: string): string => fileURLToPath(new URL(rel, import.meta.url))
 const STANDALONE_ERROR = 'apps/web is not a standalone application: bare Vite cannot inject window.__DSH_BOOT__. '
-  + 'From a repository checkout, run `pnpm dsh web`; an installed package uses `dsh web`. '
-  + 'For client-plugin HMR, run `pnpm run dev:web`, which starts `dsh web` and the rebuild watchers together.'
+  + 'From a repository checkout, run `pnpm pcs web`; the installed desktop command is `pcs web`. '
+  + 'For client-plugin HMR, run `pnpm run dev:web`, which starts PCS Web and the rebuild watchers together.'
 const DEFAULT_CLIENT_TITLE = 'Panoptic Super'
 
 /** Escape build-time text before placing it in the HTML title element. */
@@ -30,16 +31,29 @@ function clientDocumentTitle(): Plugin {
   }
 }
 
-/** Keep the redistribution license beside the bundled brand font. */
-function brandFontLicense(): Plugin {
+/** Retain licenses and notices supplied by the files bundled into the Web UI. */
+function clientAssetLicenses(): Plugin {
   return {
-    name: 'dsh-brand-font-license',
+    name: 'dsh-client-asset-licenses',
     async generateBundle() {
+      this.emitFile({
+        type: 'asset',
+        fileName: 'assets/licenses/beui/LICENSE.txt',
+        source: await readFile(src('../../packages/client/ui-primitives/src/beui/LICENSE')),
+      })
       this.emitFile({
         type: 'asset',
         fileName: 'assets/fonts/Montserrat-OFL.txt',
         source: await readFile(src('../../packages/client/ui-theme/src/styles/Montserrat-OFL.txt')),
       })
+      const shaderPackage = src('../../packages/client/ui-settings-general/node_modules/@paper-design/shaders-react')
+      for (const name of ['LICENSE', 'NOTICE']) {
+        this.emitFile({
+          type: 'asset',
+          fileName: `assets/licenses/paper-shaders/${name}.txt`,
+          source: await readFile(resolve(shaderPackage, name)),
+        })
+      }
     },
   }
 }
@@ -171,7 +185,7 @@ export default defineConfig({
   // directory, and the served index resolves identically from the site root.
   base: './',
   plugins: [
-    rejectStandaloneServe(), clientDocumentTitle(), brandFontLicense(), katexWoff2Fonts(), react(), emitPreviewPage(),
+    rejectStandaloneServe(), clientDocumentTitle(), clientAssetLicenses(), katexWoff2Fonts(), react(), tailwindcss(), emitPreviewPage(),
     productWebBundleIsolation(src('../..'), src('.')),
   ],
   build: {

@@ -17,7 +17,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
-  ConnectionIndicator, Tooltip, useModalLayer,
+  BouncyAccordion, ConnectionIndicator, Toast, Tooltip, useModalLayer,
   IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
   IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -30,6 +30,7 @@ const RECOVERY_CONFIRMATION_MS = 2_000
 
 /** Minimum visible time for the connecting pill; shorter attempts read as flicker. */
 const CONNECTING_MIN_VISIBLE_MS = 800
+const KEEP_CONNECTION_NOTICE = (): void => {}
 
 /** Nav glyph by section id; unknown ids fall back to the settings gear. */
 function navIcon(id: string) {
@@ -42,6 +43,7 @@ function navIcon(id: string) {
 }
 
 type PanelProps = {
+  t: SettingsRootComponentProps['t']
   rows: readonly SettingsSectionRow[]
   renderSlot: SettingsRootComponentProps['renderSlot']
   activeId: string | undefined
@@ -54,10 +56,16 @@ type PanelProps = {
  * header button, a mask click, and document-level Escape (mounted only while
  * open, so the listener lifetime is the panel's).
  */
-function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelProps) {
+function SettingsPanel({ t, rows, renderSlot, activeId, onSelect, onClose }: PanelProps) {
   // Entries can unmount underneath the requested id, so the render-time
   // projection falls back to the first row when the id is gone.
   const active = rows.find(r => r.id === activeId)?.id ?? rows[0]?.id
+  const home = rows.find(row => row.id === 'pcs-settings-home')
+  const legacy = rows.find(row => row.id === 'project-account')
+  const accountGroup = rows.find(row => row.id === 'pcs-account-balances')
+  const groups = rows.filter(row => row !== home && (accountGroup === undefined || row !== legacy))
+  const activeGroup = active === home?.id ? null : active === legacy?.id && accountGroup !== undefined ? accountGroup.id : active
+  const [expandedGroup, setExpandedGroup] = useState(activeGroup ?? null)
   const titleId = useId()
 
   const panel = useRef<HTMLDivElement>(null)
@@ -70,7 +78,9 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
   return createPortal((
     <div className={css.overlay} role="presentation">
       <div className={css.mask} aria-hidden="true" onClick={onClose} />
-      <div ref={panel} tabIndex={-1} data-shortcut-modal="settings" className={css.panel} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+      <div ref={panel} tabIndex={-1} data-shortcut-modal="settings" data-pcs-settings-panel={
+        (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true || undefined
+      } className={css.panel} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         {/* The four seats stay direct children of the panel and take their
             places from its grid: title and header share the first row, the
             navigation and the active section the second. */}
@@ -78,7 +88,26 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
           data-modal-autofocus={active === undefined ? '' : undefined}>{renderSlot('settings.header', {})}</div>
         <nav className={css.nav}>
           <div className={css.navList}>
-            {rows.map(row => (
+            {home !== undefined ? <>
+              <button type="button" data-modal-autofocus={active === home.id ? '' : undefined}
+                className={clsx(css.navCell, active === home.id && css.active)}
+                aria-current={active === home.id ? 'page' : undefined}
+                onClick={() => { onSelect(home.id); setExpandedGroup(null) }}>
+                {navIcon(home.id)}<span className={css.navLabel}>{home.label}</span>
+              </button>
+              <BouncyAccordion value={expandedGroup} onValueChange={setExpandedGroup}
+                classNames={{ trigger: css.accordionTrigger ?? '', description: css.accordionItems ?? '' }}
+                items={groups.map(row => ({
+                  id: row.id, title: row.label, icon: navIcon(row.id),
+                  description: (row === accountGroup && legacy !== undefined ? [row, legacy] : [row]).map(child => (
+                    <button key={child.id} type="button" aria-current={child.id === active ? 'page' : undefined}
+                      data-modal-autofocus={child.id === active ? '' : undefined}
+                      className={clsx(css.navCell, css.childCell, child.id === active && css.active)}
+                      onClick={() => { onSelect(child.id) }}>
+                      <span className={css.navLabel}>{child === row ? t('section.open') : child.label}</span>
+                    </button>)),
+                }))} />
+            </> : rows.map(row => (
               <button
                 key={row.id}
                 type="button"
@@ -93,9 +122,9 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
               </button>
             ))}
           </div>
+          <div className={css.actions}>{renderSlot('settings.action', {})}</div>
         </nav>
         <div className={css.header}>
-          <div className={css.actions}>{renderSlot('settings.action', {})}</div>
           <button type="button" className={css.close} onClick={onClose}>
             <IconCloseOutlineRegular size={14} />
             <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
@@ -116,10 +145,11 @@ function SettingsPanel({ rows, renderSlot, activeId, onSelect, onClose }: PanelP
  */
 export function SettingsRoot(props: SettingsRootComponentProps) {
   const {
-    wide, reconnect, useConnectionState, useSections, useOnboardingSteps, useSessions, renderSlot, t,
+    wide, renderTrigger, reconnect, useConnectionState, useSections, useOnboardingSteps, useSessions, renderSlot, t,
     useDesktopUpdate, openDesktopUpdate, useStore, actions, useShortcuts,
   } = props
   const { open, activeId } = useStore(state => state)
+  const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
   const shortcut = useShortcuts(rows => rows.find(row => row.id === 'settings.open'))
   const { close, openSection } = actions
   const [requestedOnboarding, setRequestedOnboarding] = useState<string | undefined>()
@@ -215,15 +245,39 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
   } else if (showRecovery) {
     connectionIndicator = 'recovered'
   }
+  const connectionFeedback = (
+    <ConnectionIndicator
+      state={(projectHome || wide) && desktopUpdate.presentation?.phase !== 'installing' ? connectionIndicator : undefined}
+      disconnectedLabel={t('connection.error')}
+      connectingLabel={t('connection.connecting')}
+      recoveredLabel={t('connection.connected')}
+      reconnectActionLabel={t('connection.reconnect')}
+      restartActionLabel={t('connection.restart')}
+      onReconnect={reconnect}
+    />
+  )
+  const pcsConnection = projectHome && desktopUpdate.presentation?.phase !== 'installing' ? connectionIndicator : undefined
+  const connectionToast = pcsConnection === undefined ? null : <Toast
+    text={t(pcsConnection === 'recovered' ? 'connection.connected'
+      : pcsConnection === 'connecting' ? 'connection.connecting' : 'connection.error')}
+    tone={pcsConnection === 'recovered' ? 'success' : pcsConnection === 'connecting' ? 'loading' : 'error'}
+    holdMs={0} dismissible={false} onDone={KEEP_CONNECTION_NOTICE}
+    {...pcsConnection === 'recovered' ? {} : { actions: [{
+      label: t(pcsConnection === 'connecting' ? 'connection.restart' : 'connection.reconnect'), onClick: reconnect,
+    }] }} />
 
   return (
     <>
-      <div className={clsx(css.triggerRow, !wide && css.railRow)}>
+      <div className={clsx(renderTrigger === undefined && css.triggerRow, !wide && css.railRow)}>
         {renderSlot('settings.launcher', {
           wide, settingsOpen: open, openSettings: actions.open,
           ...(shortcut?.keys.length ? { settingsShortcut: { keys: shortcut.keys, aria: shortcut.aria } } : {}),
           openOnboarding: (id) => { close(); setRequestedOnboarding(id) },
-        }, { fallback: <Tooltip disabled={open} label={t('trigger')} shortcutKeys={shortcut?.keys}>
+        }, { fallback: renderTrigger?.({ label: t('trigger'), icon: <IconSettingsOutlineMedium size={16} />,
+          'aria-haspopup': 'dialog', 'aria-expanded': open,
+          ...shortcut === undefined ? {} : { 'aria-keyshortcuts': shortcut.aria },
+          onClick: () => { actions.open() },
+        }) ?? <Tooltip disabled={open} label={t('trigger')} shortcutKeys={shortcut?.keys}>
           <button
             type="button"
             className={clsx(css.trigger, !wide && css.rail)}
@@ -236,20 +290,14 @@ export function SettingsRoot(props: SettingsRootComponentProps) {
             {renderSlot('settings.trigger', { wide })}
           </button>
         </Tooltip> })}
-        <ConnectionIndicator
-          state={wide && desktopUpdate.presentation?.phase !== 'installing' ? connectionIndicator : undefined}
-          disconnectedLabel={t('connection.error')}
-          connectingLabel={t('connection.connecting')}
-          recoveredLabel={t('connection.connected')}
-          reconnectActionLabel={t('connection.reconnect')}
-          restartActionLabel={t('connection.restart')}
-          onReconnect={reconnect}
-        />
+        {!projectHome && connectionFeedback}
         <DesktopUpdateIndicator wide={wide} hidden={connectionIndicator !== undefined && desktopUpdate.presentation?.phase !== 'installing'}
           t={t} view={desktopUpdate} onOpen={openDesktopUpdate} />
       </div>
+      {connectionToast}
       {open && (
         <SettingsPanel
+          t={t}
           rows={rows}
           renderSlot={renderSlot}
           activeId={activeId}

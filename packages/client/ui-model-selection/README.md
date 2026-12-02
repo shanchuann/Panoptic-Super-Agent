@@ -27,7 +27,11 @@ The Web GUI lets users switch the model and reasoning effort for an existing ses
 <a id="use-this-package"></a>
 ## Use this package
 
+PCS opens the searchable model list directly. The list scrolls with its scrollbar hidden. Hover a model with reasoning controls to reveal its effort choices in a compact picker alongside the list. Choosing an effort applies the model and the effort together.
+
 DeepSeek account and API-key routes appear as separate provider groups, each exposing the same configured model catalog.
+
+When a model is selected, the composer control opens a menu with separate **Model** and **Effort** entries. The effort list shows the current model's advertised levels.
 
 When no model is selected or the saved selection is absent from the catalog, the composer shows “Select model” in regular weight and hides the reasoning effort caption. Clicking it opens the model list directly; Escape and Shift+Tab close it. An empty catalog displays “No models available.”
 
@@ -73,7 +77,7 @@ Menus use the shared `MenuSurface` material, including the macOS backing for bac
 
 The composer `ModelSelect` and `/model` option builder share [provider ordering](src/client/provider-order.ts), while both searches use `rankByName` within each provider. The command supplies optional groups and `searchMode: 'fuzzy-label'` through the [popupSelect API](../ui-commands/README.md#use-this-package); both entries use `MenuGroup` and rebuild its sticky observer when the rendered groups change. The command popup fills the composer overlay, while the button retains its compact menu.
 
-Two entries over ONE per-session directory owned by `ModelDirectoryResolver` (`ctx.modelDirectories`): the `/model` popupSelect contribution (registered through `ctx.commandUi`) and the composer's named `conversation.input.model` seat both load the session's available directory through `session.models` and submit through `session.selectModel` via the same `ModelDirectory` instance, so a switch made in either entry is what the other shows next. Directory loads and selections share a generation counter so an older response never overwrites a newer one. The directory publishes the latest submitted selection as `pending` until it settles or a connection reset invalidates it; a connection reset drops every resident projection and repulls the Host-restored selection before display. Directories are per-session, resolved lazily, and disposed with the session scope; addressed subagent sessions expose neither entry. Every resident directory refetches directly on forwarded `llm/adapters-updated`, `settings/document-updated`, and credential update events.
+The `/model` contribution and the `conversation.input.model` seat share a `ModelDirectory` for each session. The directory combines the Host catalog with the session's projected selection and submits changes through `session.selectModel`. It discards pending selections on a connection reset and disposes with the session scope. Addressed subagent sessions expose neither entry. Adapter, credential, and settings updates invalidate the shared catalog. A change to the default-model settings updates only the default selection when those settings are available.
 
 </details>
 

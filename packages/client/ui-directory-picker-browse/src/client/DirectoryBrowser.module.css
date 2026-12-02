@@ -111,6 +111,15 @@
   min-width: 0;
 }
 
+.registryCrumbs {
+  flex-wrap: nowrap;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.registryCrumbs button[aria-current] { background: var(--pcs-control-hover); }
+
 .crumb {
   border: none;
   background: transparent;
@@ -141,6 +150,29 @@
 .crumbChevron {
   flex: none;
   color: var(--dsw-alias-label-tertiary);
+}
+
+.crumbTrail[data-pcs-breadcrumb] .crumb {
+  min-height: 26px;
+  padding-inline: 8px;
+  border-radius: 999px;
+  corner-shape: round;
+  transition: background-color 160ms ease-out, color 160ms ease-out;
+}
+
+.crumbTrail[data-pcs-breadcrumb] .crumb[aria-current] {
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .crumbTrail[data-pcs-breadcrumb] .crumbSeat {
+    animation: crumb-in 190ms cubic-bezier(.22, 1, .36, 1);
+  }
+}
+
+@keyframes crumb-in {
+  from { opacity: 0; transform: translateX(4px); }
 }
 
 /* The empty remainder of the bar: a real click target that flips the bar into

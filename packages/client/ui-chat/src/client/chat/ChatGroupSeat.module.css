@@ -2,6 +2,21 @@
   min-width: 0;
 }
 
+:global([data-pcs-frame]) .root {
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg);
+  padding: 6px 10px;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+:global([data-pcs-frame]) :global([data-project-history]) .root {
+  border: 0;
+  padding: 0;
+}
+
+:global([data-pcs-frame]) .root .title { color: var(--dsw-alias-label-secondary); }
+
 .title {
   display: flex;
   max-width: 100%;

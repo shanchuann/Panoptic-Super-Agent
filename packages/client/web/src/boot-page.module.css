@@ -28,6 +28,12 @@
   gap: 16px;
 }
 
+.brand {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+}
+
 .wordmark {
   font-size: 16px;
   line-height: 24px;
@@ -40,6 +46,52 @@
   font-size: 12px;
   line-height: 18px;
   color: var(--dsw-alias-label-tertiary, var(--dsh-boot-label-tertiary));
+}
+
+.wordmark[data-pcs-boot-wordmark] {
+  display: flex;
+  align-items: baseline;
+  gap: .24em;
+  font-family: Montserrat, system-ui, sans-serif;
+  font-size: clamp(28px, 4vw, 52px);
+  font-weight: 500;
+  letter-spacing: -.055em;
+  line-height: 1.2;
+}
+
+.wordmark[data-pcs-boot-wordmark] span:last-child {
+  color: var(--dsw-alias-brand-primary, var(--dsh-boot-brand));
+}
+
+.slogan {
+  padding-inline-start: .2em;
+  color: var(--dsw-alias-label-secondary, var(--dsh-boot-label-secondary));
+  font-size: clamp(12px, 1.5vw, 16px);
+  line-height: 1.5;
+  letter-spacing: .2em;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .wordmark[data-pcs-boot-wordmark] span {
+    animation: pcs-word-reveal 1050ms cubic-bezier(.16, 1, .3, 1) both;
+  }
+
+  .wordmark[data-pcs-boot-wordmark] span:last-child {
+    animation-delay: 160ms;
+  }
+
+  .slogan {
+    animation: pcs-word-reveal 900ms cubic-bezier(.16, 1, .3, 1) 620ms both;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}
+
+@keyframes pcs-word-reveal {
+  from { opacity: 0; transform: translateY(40%); filter: blur(9px); }
+  to { opacity: 1; transform: none; filter: none; }
 }
 
 .spinner {

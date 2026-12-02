@@ -39,6 +39,7 @@ interface CardPosition {
  * @param props.inline - keep the anchor in prose; show a contained preview on hover or keyboard focus.
  * Its hover region connects the anchor and preview across the visual gap.
  * @param props.fitContent - size an inline card to its content within the usual width cap.
+ * @param props.surface - use `bare` if the content supplies its own card surface.
  * @param props.disabled - suppress opening; turning true dismisses an open card.
  * @param props.grouped - share first-display dwell across the surrounding list and active portal.
  * Group replacement removes the previous card immediately, including a fading preview.
@@ -51,11 +52,13 @@ interface CardPosition {
 export function HoverCard({
   anchor, content, openDelayMs = 500, disabled = false, grouped = false,
   copyText, copyLabel, copiedLabel, variant = 'compact', widthAnchorRef, inline = false, fitContent = false,
+  surface,
 }: {
   anchor: ReactNode
   /** Inline media preview using the shared menu material and keyboard focus. */
   inline?: boolean
   fitContent?: boolean
+  surface?: 'bare'
   content: ReactNode
   openDelayMs?: number
   disabled?: boolean
@@ -270,7 +273,8 @@ export function HoverCard({
   const card = open && pos !== null && (
     <div
       ref={cardRef}
-      className={clsx(css.card, variant === 'preview' && css.preview, inline && css.media, inline && fitContent && css.fitContent, copyable && css.copyable, copied && css.feedback)}
+      className={clsx(css.card, variant === 'preview' && css.preview, inline && css.media, inline && fitContent && css.fitContent,
+        surface === 'bare' && css.bare, copyable && css.copyable, copied && css.feedback)}
       data-closing={closing || undefined}
       style={{
         left: pos.left, top: pos.top, width: pos.width, maxWidth: pos.maxWidth, maxHeight: pos.maxHeight,

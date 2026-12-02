@@ -566,7 +566,10 @@ function loadCompilerOptions(scanRoot: string): ts.CompilerOptions {
  */
 export function collectExportJsdocViolations(scanRoot: string = root): string[] {
   const violations: string[] = []
-  const rels = globSync('packages/*/*/src/**/*.ts', { cwd: scanRoot })
+  const rels = globSync('packages/*/*/src/**/*.ts', {
+    cwd: scanRoot,
+    exclude: ['packages/client/ui-primitives/src/beui/{components,lib}/**'],
+  })
     .map(path => path.split(sep).join('/'))
     .sort()
   const program = ts.createProgram(rels.map(rel => resolve(scanRoot, rel)), loadCompilerOptions(scanRoot))

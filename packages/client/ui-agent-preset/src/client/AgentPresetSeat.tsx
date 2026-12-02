@@ -206,6 +206,7 @@ export function AgentPresetSeat({
         <Toast
           key={toast.seq}
           text={t('switchRefused', { name: presetDisplayText(toast.error.preset, t).name, reason: toast.error.reason })}
+          tone="error"
           icon={<IconWarningOutlineRegular />}
           holdMs={REFUSAL_HOLD_MS}
           // The composer card, which is the content column this chip sits

@@ -83,6 +83,8 @@ Workspace registration does not establish ownership of its directory. A future d
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
+PCS can reserve a primary Session for a workspace. The project registry persists either the eligible Session supplied by the first caller or a new identity. Concurrent opens of the same workspace share the reservation.
+
 <details>
 <summary>Implementation internals — click to expand</summary>
 

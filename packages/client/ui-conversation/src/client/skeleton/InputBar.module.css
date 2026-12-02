@@ -76,6 +76,44 @@
   --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
+.card[data-pcs-prompt] {
+  --pcs-prompt-end: max(0px, calc((100% - var(--dsh-composer-card-max-width)) / 2));
+  width: min(var(--pcs-prompt-width, 100%), calc(100% - var(--pcs-prompt-end)));
+  margin-inline-start: auto;
+  margin-inline-end: var(--pcs-prompt-end);
+  gap: 8px;
+  padding-top: 10px;
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-bg-base);
+  box-shadow: none;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.card[data-pcs-prompt] .scroll { min-height: var(--pcs-prompt-text-height, 52px); }
+
+.sizeGrip {
+  position: absolute;
+  z-index: 2;
+  inset: -0.5px auto auto -0.5px;
+  width: calc(var(--dsw-radius-xl) + 1px);
+  height: calc(var(--dsw-radius-xl) + 1px);
+  border: 0;
+  border-radius: var(--dsw-radius-xl) 0 0;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: nwse-resize;
+  touch-action: none;
+}
+.sizeGrip::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-top: 1.5px solid currentColor;
+  border-left: 1.5px solid currentColor;
+  border-top-left-radius: inherit;
+  corner-shape: inherit;
+}
+
 @media (pointer: coarse) {
   .card {
     font-size: max(16px, var(--dsh-content-font-size, 14px));
@@ -416,6 +454,17 @@
 .primary:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.card[data-pcs-prompt] .primary {
+  background: var(--pcs-accent-ink, var(--dsw-alias-button-info-fill));
+  color: var(--pcs-send-foreground, #fff);
+}
+
+@media (hover: hover) {
+  .card[data-pcs-prompt] .primary:hover:not(:disabled) {
+    background: var(--pcs-accent-hover, var(--dsw-alias-button-info-hover));
+  }
 }
 
 .retry {

@@ -1,0 +1,25 @@
+/* Generate only registry utilities. PCS still supplies reset, type and theme. */
+@layer theme, utilities;
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities) source(none);
+@source '../../../packages/client/ui-primitives/src/beui/components';
+@custom-variant dark (&:where(body[data-ds-dark-theme], body[data-ds-dark-theme] *));
+
+@theme inline {
+  --color-background: var(--dsw-alias-bg-base);
+  --color-card: var(--dsw-alias-bg-layer-2);
+  --color-foreground: var(--dsw-alias-label-primary);
+  --color-muted: var(--dsw-alias-bg-layer-3);
+  --color-muted-foreground: var(--dsw-alias-label-secondary);
+  --color-border: var(--dsw-alias-border-l2);
+  --color-primary: var(--dsw-alias-brand-primary);
+  --color-primary-foreground: var(--dsw-alias-label-primary-foreground);
+  --color-destructive: var(--dsw-alias-state-error-primary);
+  --color-ring: var(--dsw-focus-ring-color, var(--dsw-alias-brand-primary));
+}
+
+body[data-pcs-beui] {
+  --background: var(--dsw-alias-bg-base);
+  --foreground: var(--dsw-alias-label-primary);
+  --color-success: var(--dsw-alias-state-success-primary);
+}

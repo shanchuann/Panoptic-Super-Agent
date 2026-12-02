@@ -28,6 +28,8 @@
   line-height: 18px;
 }
 
+:global([data-pcs-frame]) .card { background: var(--dsw-alias-bg-base); box-shadow: none; }
+
 .body {
   display: flex;
   flex-direction: column;

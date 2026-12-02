@@ -75,3 +75,5 @@
     transition: none;
   }
 }
+.registryTabs { min-width: 0; }
+.registryTabs button { border: 0; background: none; }

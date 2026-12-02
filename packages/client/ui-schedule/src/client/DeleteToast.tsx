@@ -96,7 +96,7 @@ export function ScheduleDeleteToast({ useToast, dismiss, t }: ScheduleDeleteToas
     case 'deleted':
       return <Toast key={key} text={t('toast.deleted')} tone="success" onDone={dismiss} />
     case 'deleteFailed':
-      return <Toast key={key} text={t('toast.deleteFailed')} icon={<IconWarningOutlineRegular />} onDone={dismiss} />
+      return <Toast key={key} text={t('toast.deleteFailed')} tone="error" icon={<IconWarningOutlineRegular />} onDone={dismiss} />
     case 'cleared':
       // A removal that found nothing states that instead of a zero count, and
       // without the success tone: the ended rows can leave between the
@@ -110,7 +110,7 @@ export function ScheduleDeleteToast({ useToast, dismiss, t }: ScheduleDeleteToas
           onDone={dismiss}
         />
     case 'clearFailed':
-      return <Toast key={key} text={t('toast.clearFailed')} icon={<IconWarningOutlineRegular />} onDone={dismiss} />
+      return <Toast key={key} text={t('toast.clearFailed')} tone="error" icon={<IconWarningOutlineRegular />} onDone={dismiss} />
     /* v8 ignore next -- the store publishes only the union's members, so the default holds no reachable statement. */
     default:
       return assertNever(toast)

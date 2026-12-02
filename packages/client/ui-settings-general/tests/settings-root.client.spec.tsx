@@ -12,7 +12,7 @@ import type { SettingsRootComponentProps } from '../src/client/shell-contract.ts
 import { SettingsRoot } from '../src/client/SettingsRoot.tsx'
 import { en, zh } from '../src/client/locales.ts'
 import type { DesktopUpdateView } from '../src/types.ts'
-import { Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Modal, PcsToastProvider } from '@deepseek-ai/dsh-client-ui-primitives'
 
 // Every fixture carries the resource hook the resources plugin merges into GlobalStandardProps.
 const useResource = (() => ({ status: 'none' as const, value: undefined, failure: undefined, reload: () => {} })) as GlobalStandardProps['useResource']
@@ -32,6 +32,7 @@ afterEach(() => {
   if (scrollIntoViewDescriptor === undefined) Reflect.deleteProperty(Element.prototype, 'scrollIntoView')
   else Object.defineProperty(Element.prototype, 'scrollIntoView', scrollIntoViewDescriptor)
   vi.useRealTimers()
+  vi.unstubAllGlobals()
 })
 
 type Row = { id: string; order: number; label: string }
@@ -142,7 +143,12 @@ function mount({
     },
     renderSlot,
   }
-  const view = render(<SettingsRoot {...props} />)
+  const settings = () => {
+    const root = <SettingsRoot {...props} />
+    return (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
+      ? <PcsToastProvider>{root}</PcsToastProvider> : root
+  }
+  const view = render(settings())
   const bump = (next: Row[]) => {
     act(() => {
       current = next
@@ -157,18 +163,18 @@ function mount({
   }
   const setDesktopUpdate = (next: DesktopUpdateView) => {
     desktopUpdate = next
-    view.rerender(<SettingsRoot {...props} />)
+    view.rerender(settings())
   }
   const setShortcuts = (next: readonly ShortcutCatalogEntry[]) => {
     shortcuts = next
-    view.rerender(<SettingsRoot {...props} />)
+    view.rerender(settings())
   }
   /** Turn the mounted Session blank, which is what makes an onboarding step appear. */
   const setOnboardingActive = (next: boolean) => {
     const session = sessions.byId[activeId]
     if (session === undefined) throw new Error('expected the mounted Session')
     act(() => { sessions.byId[activeId] = { ...session, blank: next } })
-    view.rerender(<SettingsRoot {...props} />)
+    view.rerender(settings())
   }
   return { view, renderSlot, bump, listeners, reconnect, setConnectionState, setDesktopUpdate, setShortcuts, setOnboardingActive }
 }
@@ -282,6 +288,20 @@ describe('SettingsRoot trigger', () => {
   it('keeps the reconnect indicator out of the collapsed rail', () => {
     mount({ wide: false, connectionState: 'disconnected' })
     expect(screen.queryByRole('button', { name: 'Disconnected, reconnect now' })).toBeNull()
+  })
+
+  it('shows PCS connection feedback outside the Settings row with the sidebar collapsed', () => {
+    vi.stubGlobal('__PANOPTIC_PROJECT_HOME__', true)
+    const mounted = mount({ wide: false })
+    mounted.setConnectionState('disconnected')
+    const retry = screen.getByRole('button', { name: 'Disconnected, reconnect now' })
+    expect(mounted.view.container.contains(retry)).toBe(false)
+    expect(retry.closest('section')?.querySelector('[data-toast-status="error"]')).not.toBeNull()
+    fireEvent.click(retry)
+    expect(mounted.reconnect).toHaveBeenCalledOnce()
+    mounted.setConnectionState('connected')
+    const recovered = screen.getByRole('region', { name: 'Notifications' })
+    expect(recovered.querySelector('[data-toast-status="success"]')).not.toBeNull()
   })
 })
 

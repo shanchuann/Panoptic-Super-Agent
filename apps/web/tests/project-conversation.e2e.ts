@@ -1,0 +1,1089 @@
+/** Keyless project conversation and task evidence through the shipped Web composition. */
+import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { chromium, type Locator, type Page } from 'playwright'
+import { expect, it, onTestFinished, vi } from 'vitest'
+import { LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import {
+  assertFixtureInventory, captureStableAria, compareOrRefreshGolden, launchWebScaffold,
+  seedSession, selectedSessionFixture, webSnapshotMode, type WebScaffold,
+} from './scaffold.ts'
+import { connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, pinBrowserClock, writeComposerDraft } from './support.ts'
+
+const PROVIDER = 'panoptic-project-test'
+const MODEL = 'scripted'
+const NOTE = 'Panoptic keeps one conversation per project.\n'
+
+const turns = [
+  'I can answer this in the project conversation.',
+  { name: 'write', args: { file_path: 'project-note.txt', content: NOTE } },
+  'The project note is saved.',
+  { name: 'project_plan', args: {
+    goal: 'Review project notes', constraints: ['Keep the note unchanged'],
+    steps: [
+      { title: 'Read the note', acceptance: 'Confirm the introduction' },
+      { title: 'Summarize the note', acceptance: 'Report its scope' },
+    ],
+  } },
+  { name: 'read', args: { file_path: 'project-note.txt' } },
+  { name: 'project_verify', args: { revision: 1, step: 0 } },
+  'The first task has inspection evidence. The summary is still open.',
+  { name: 'write', args: { file_path: 'project-note.txt', content: NOTE } },
+  'The reopened project still has the same plan.',
+  'I can continue from that project node.',
+  { error: new LlmError('Fixture provider credential diagnostic', 'MISSING_CREDENTIAL') },
+] as const
+
+/** Scripted model transport; every response goes through the ordinary Agent loop. */
+class ProjectAdapter extends LlmAdapter {
+  readonly requests: GenerateOptions[] = []
+
+  override async listModels(provider: string) {
+    return [
+      { provider, id: MODEL, name: MODEL },
+      { provider, id: 'alternate', name: 'Alternate model' },
+      ...Array.from({ length: 20 }, (_, index) => ({ provider, id: `${MODEL}-${index}`, name: `${MODEL} ${index}` })),
+    ]
+  }
+
+  override async resolveModel(provider: string, model: string) {
+    if (model !== MODEL) return super.resolveModel(provider, model)
+    return {
+      provider, id: model, name: model,
+      reasoning: {
+        defaultEffort: ReasoningEffortId('low'),
+        efforts: [{ id: ReasoningEffortId('low'), name: 'Low' }, { id: ReasoningEffortId('high'), name: 'High' }],
+      },
+    }
+  }
+
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    this.requests.push(options)
+    const next = turns[this.requests.length - 1]
+    if (next === undefined) throw new Error('unexpected model request in project scenario')
+    if (typeof next !== 'string' && 'error' in next) throw next.error
+    if (typeof next === 'string') {
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: next } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
+    const id = ToolCallId(`project-${String(this.requests.length)}`)
+    const args = JSON.stringify(next.args)
+    yield { type: 'block-start', index: 0, blockType: 'tool-call' }
+    yield { type: 'tool-call-delta', index: 0, id, name: next.name, argumentsDelta: args }
+    yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: next.name, arguments: args } }
+    yield { type: 'finish', reason: { kind: 'tool-calls' } }
+  }
+}
+
+async function submit(page: Page, scaffold: WebScaffold, text: string) {
+  const input = page.locator('[data-composer-input][contenteditable="true"]').first()
+  const settled = scaffold.whenTurnSettled()
+  await writeComposerDraft(page, input, text)
+  await input.press('Enter')
+  return await settled
+}
+
+async function openProject(page: Page): Promise<void> {
+  const row = page.getByRole('treeitem').filter({ hasText: 'project-one' }).first()
+  await row.hover()
+  await row.getByRole('button', { name: 'Workspace actions for project-one' }).click()
+  await page.getByRole('menuitem', { name: 'Open project conversation', exact: true }).click()
+}
+
+async function graphNodePoint(node: Locator): Promise<{ x: number; y: number }> {
+  const core = node.locator('circle').last()
+  await core.waitFor()
+  const bounds = await core.boundingBox()
+  if (bounds === null) throw new Error('expected a graph node inside the viewport')
+  return { x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 }
+}
+
+async function selectSettingsSection(dialog: Locator, group: string, item = 'View settings'): Promise<void> {
+  const trigger = dialog.getByRole('button', { name: group, exact: true })
+  if (await trigger.getAttribute('aria-expanded') === 'false') await trigger.click()
+  const contentId = await trigger.getAttribute('aria-controls')
+  if (contentId === null) throw new Error(`missing controls for settings group ${group}`)
+  await dialog.locator(`[id="${contentId}"]`).getByRole('button', { name: item, exact: true }).click()
+}
+
+const snapshotMode = webSnapshotMode()
+
+it.skipIf(snapshotMode === 'record')('renders a recorded project conversation in the read-only node', async () => {
+  const scaffold = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => scaffold.close())
+  const workspace = await scaffold.ctx.workspaceRegistry.create(scaffold.workspaceCwd, 'Legacy project')
+  const fixture = await selectedSessionFixture(fileURLToPath(new URL(
+    '../../../snapshots/web/live-interactions/session.v4.jsonl', import.meta.url,
+  )), false)
+  const sessionId = await seedSession(scaffold, await readFile(fixture, 'utf8'), 'legacy-project-session', 'standard')
+  await workspace.attachSession(sessionId)
+  const blank = await scaffold.ctx.sessionController.create({ workspaceId: workspace.id })
+  expect(workspace.sessionIds).toEqual([blank.sessionId, sessionId])
+  expect(scaffold.ctx.workspaceRegistry.projects.ownerOf(sessionId)).toBeUndefined()
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 820)
+  await pinBrowserClock(page)
+  await page.goto(scaffold.authenticatedUrl)
+  await (await revealWorkspaceNavigation(page)).getByRole('button', { name: 'Projects', exact: true }).click()
+  const shelf = page.getByRole('main', { name: 'Projects', exact: true })
+  const book = shelf.getByRole('button', { name: 'Legacy project', exact: true })
+  if (await book.getAttribute('aria-pressed') !== 'true') await book.click()
+  await shelf.getByRole('button', { name: 'Open project', exact: true }).click()
+  const node = page.getByRole('main', { name: 'Project graph', exact: true }).getByRole('button', { name: /^Project · / })
+  await expect.poll(() => scaffold.ctx.workspaceRegistry.projects.ownerOf(sessionId)).toBe(workspace.id)
+  const point = await graphNodePoint(node)
+  await page.mouse.click(point.x, point.y)
+  const history = page.locator('[data-project-history]')
+  await history.locator('[data-state="complete"]').getByText(/^Event sourcing is a pattern/).waitFor()
+  const think = history.locator('[data-variant="think"] button[aria-controls]').first()
+  await expandOwningTurnProcess(page, think)
+  await think.click()
+  await history.locator('p').getByText(/^The user is asking for a one-sentence description/).waitFor()
+  const snapshotDir = fileURLToPath(new URL('../../../snapshots/web/project-node-chat', import.meta.url))
+  await compareOrRefreshGolden(join(snapshotDir, 'ui.expected.md'),
+    await captureStableAria(page, '[data-project-history]', scaffold.workspaceCwd), snapshotMode)
+  await assertFixtureInventory(snapshotDir, ['ui.expected.md'])
+}, 120_000)
+
+it('renders node chat with beUI, preserves the transcript, and keeps the alert close action visible', async () => {
+  const scaffold = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => scaffold.close())
+  const folder = join(scaffold.workspaceCwd, 'node-chat-project')
+  await mkdir(folder)
+  await scaffold.ctx.workspaceRegistry.create(folder)
+  const reply = '**Review complete.** See `README.md`.'
+  const reasoning = 'I compared the project files.'
+  const diagnostic = 'x'.repeat(240)
+  class NodeChatAdapter extends ProjectAdapter {
+    private attempts = 0
+
+    override async *stream(): AsyncIterable<StreamChunk> {
+      if (this.attempts++ > 0) throw new LlmError(diagnostic, 'MODEL_NOT_FOUND')
+      yield { type: 'block-start', index: 0, blockType: 'reasoning' }
+      yield { type: 'reasoning-delta', index: 0, text: reasoning }
+      yield { type: 'block-end', index: 0, block: { type: 'reasoning', text: reasoning } }
+      yield { type: 'block-start', index: 1, blockType: 'text' }
+      yield { type: 'block-end', index: 1, block: { type: 'text', text: reply } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+    }
+  }
+  scaffold.ctx.effect(() => scaffold.ctx.llm.registerAdapter([PROVIDER], new NodeChatAdapter()))
+  await scaffold.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
+  const browser = await chromium.launch()
+  try {
+    const page = await newEnglishPage(browser, 820)
+    await page.goto(scaffold.authenticatedUrl)
+    const graph = page.getByRole('main', { name: 'Project graph', exact: true })
+    const node = graph.getByRole('button', { name: 'Project · node-chat-project', exact: true })
+    const history = page.locator('[data-project-history]')
+    const composer = page.locator('[data-composer-input]').first()
+    const openNode = async () => {
+      const point = await graphNodePoint(node)
+      await page.mouse.click(point.x, point.y)
+      await history.waitFor()
+    }
+
+    const sessionId = await submit(page, scaffold, 'Review the project.')
+    await openNode()
+    const response = history.locator('[data-state="complete"][aria-busy="false"]').filter({ hasText: 'Review complete.' })
+    await response.locator('strong').getByText('Review complete.', { exact: true }).waitFor()
+    await response.locator('code').getByText('README.md', { exact: true }).waitFor()
+    await history.locator('[data-slot="message-bubble-content"]').getByText('Review the project.', { exact: true }).waitFor()
+    const think = history.locator('[data-variant="think"] button[aria-controls]').first()
+    await expandOwningTurnProcess(page, think)
+    await think.click()
+    const reasoningId = await think.getAttribute('aria-controls')
+    expect(reasoningId).not.toBeNull()
+    const reasoningPanel = history.locator(`[id="${reasoningId}"]`)
+    await reasoningPanel.getByText(reasoning, { exact: true }).waitFor()
+    await think.click()
+    expect(await reasoningPanel.getAttribute('aria-hidden')).toBe('true')
+    expect(await composer.isVisible()).toBe(false)
+    await page.getByRole('button', { name: 'Reference node', exact: true }).click()
+    await composer.locator('[data-composer-quote]').waitFor()
+    expect(await submit(page, scaffold, 'Check the model.')).toBe(sessionId)
+    await openNode()
+    const details = history.getByRole('button', { name: 'Error details', exact: true })
+    await details.click()
+    const dialog = page.getByRole('dialog', { name: 'Error details', exact: true })
+    await dialog.getByText(diagnostic, { exact: true }).waitFor()
+    const close = dialog.getByRole('button', { name: 'Close error details', exact: true })
+    expect(await close.evaluate((element) => {
+      const button = element.getBoundingClientRect()
+      const card = element.closest('[role="dialog"]')?.getBoundingClientRect()
+      return card !== undefined && button.right <= card.right && button.left >= card.left
+    })).toBe(true)
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    expect(await details.evaluate(element => document.activeElement === element)).toBe(true)
+  } finally {
+    await browser.close()
+  }
+}, 120_000)
+
+it('reuses the project conversation across Host boots and reconciles a missing write receipt', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'panoptic-project-recovery-'))
+  onTestFinished(() => rm(directory, { recursive: true, force: true }))
+  const world = { workspaceCwd: join(directory, 'workspace'), persistenceRoot: join(directory, 'sessions') }
+  await mkdir(world.workspaceCwd)
+  await mkdir(world.persistenceRoot)
+  const adapter = new ProjectAdapter()
+  const boot = async (): Promise<WebScaffold> => {
+    const host = await launchWebScaffold({ world })
+    host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
+    await host.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
+    return host
+  }
+  const scaffold = await boot()
+  let closed = false
+  try {
+    const browser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(browser)
+      await page.goto(scaffold.authenticatedUrl)
+      await connectFreshWorkspace(page, scaffold.workspaceCwd, 'project-one')
+      const workspace = await scaffold.ctx.workspaceRegistry.resolveByPath(join(scaffold.workspaceCwd, 'project-one'))
+      if (workspace === undefined) throw new Error('project workspace was not registered')
+      await openProject(page)
+      await expect.poll(() => scaffold.ctx.agents.list().find(agent =>
+        scaffold.ctx.workspaceRegistry.projects.ownerOf(agent.id) === workspace.id)?.id).toBeDefined()
+      const request = { workspaceId: workspace.id, projectConversation: true } as const
+      const [first, duplicate] = await Promise.all([
+        scaffold.ctx.sessionController.create(request), scaffold.ctx.sessionController.create(request),
+      ])
+      expect(duplicate.sessionId).toBe(first.sessionId)
+
+      expect(await submit(page, scaffold, 'What can I do here?')).toBe(first.sessionId)
+      expect(scaffold.ctx.workspaceRegistry.projects.context(workspace.id).plan).toBeUndefined()
+      expect(JSON.stringify(adapter.requests[0]?.messages)).toContain('Use the lightest route')
+
+      expect(await submit(page, scaffold, 'Add a one-line project note.')).toBe(first.sessionId)
+      expect(await readFile(join(workspace.path, 'project-note.txt'), 'utf8')).toBe(NOTE)
+      expect(scaffold.ctx.workspaceRegistry.projects.context(workspace.id).plan).toBeUndefined()
+
+      expect(await submit(page, scaffold, 'Plan a review of the note, then read its introduction.')).toBe(first.sessionId)
+      const plan = scaffold.ctx.workspaceRegistry.projects.context(workspace.id).plan
+      expect(plan).toMatchObject({ revision: 1, goal: 'Review project notes', steps: [{ evidence: { tool: 'read' } }, {}] })
+
+      const sha256 = createHash('sha256').update(NOTE).digest('hex')
+      const filePath = join(workspace.path, 'project-note.txt')
+      const writtenAt = (await stat(filePath)).mtimeMs
+      await scaffold.ctx.workspaceRegistry.projects.begin(workspace.id, {
+        id: 'interrupted-before-receipt', tool: 'write', argsHash: sha256,
+        expectedFile: { path: filePath, sha256, bytes: Buffer.byteLength(NOTE) },
+      })
+      closed = true
+      await scaffold.close()
+      const restarted = await boot()
+      try {
+        await page.goto(restarted.authenticatedUrl)
+        await openProject(page)
+        await expect.poll(() => restarted.ctx.agents.get(first.sessionId)?.id).toBe(first.sessionId)
+        expect(await submit(page, restarted, 'What is still open?')).toBe(first.sessionId)
+        expect(restarted.ctx.workspaceRegistry.projects.pending(workspace.id)).toEqual([])
+        expect(await readFile(filePath, 'utf8')).toBe(NOTE)
+        expect((await stat(filePath)).mtimeMs).toBe(writtenAt)
+        using observation = await restarted.ctx.sessionQuery.observeSession(first.sessionId)
+        expect(observation.events.some(event => event.type === 'tool/result'
+          && event.data.error?.code === 'PROJECT_WRITE_ALREADY_VERIFIED')).toBe(true)
+        expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('Keep the note unchanged')
+        expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('verified-file')
+        expect(restarted.ctx.workspaceRegistry.projects.context(workspace.id).plan).toEqual(plan)
+      } finally {
+        await restarted.close()
+      }
+    } finally {
+      await browser.close()
+    }
+  } finally {
+    if (!closed) await scaffold.close()
+  }
+}, 90_000)
+
+async function revealWorkspaceNavigation(page: Page): Promise<Locator> {
+  const nav = page.getByRole('navigation', { name: 'Global panels', exact: true })
+  await nav.hover()
+  return nav
+}
+
+it('reveals the workspace navigation and saves colors from the appearance dialog', async () => {
+  const scaffold = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => scaffold.close())
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 900)
+  page.setDefaultTimeout(18_000)
+  await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'light' })
+  await page.addInitScript(() => {
+    document.addEventListener('animationend', (event) => {
+      if (event.target instanceof Element && event.target.matches('[data-pcs-boot-slogan]')) {
+        document.documentElement.dataset.revealBeforeWorkspace = String(document.querySelector('[data-pcs-toolbar]') === null)
+        document.documentElement.dataset.revealedSlogan = event.target.textContent ?? ''
+      }
+    })
+  })
+  await page.goto(scaffold.authenticatedUrl)
+  const navHost = page.locator('[data-pcs-nav-host]')
+  const tray = navHost.locator('nav')
+  await tray.waitFor()
+  expect(await page.locator('html').getAttribute('data-reveal-before-workspace')).toBe('true')
+  expect(await page.locator('html').getAttribute('data-revealed-slogan')).toBe('遍观万有，推演万象')
+  const collapsedWidth = (await tray.boundingBox())?.width ?? 0
+  const nav = await revealWorkspaceNavigation(page)
+  const plugins = nav.getByRole('button', { name: 'Plugins', exact: true })
+  await plugins.waitFor()
+  await expect.poll(async () => (await tray.boundingBox())?.width ?? 0).toBeGreaterThan(collapsedWidth + 35)
+  const [toolbarBox, hostBox] = await Promise.all([navHost.locator('[data-pcs-toolbar]').boundingBox(), navHost.boundingBox()])
+  if (toolbarBox === null || hostBox === null) throw new Error('expected the expanded navigation in the workspace')
+  expect(toolbarBox.y + toolbarBox.height).toBeCloseTo(888)
+  expect(Math.abs(toolbarBox.x + toolbarBox.width / 2 - (hostBox.x + hostBox.width / 2))).toBeLessThan(1)
+  const closeLeft = navHost.getByRole('button', { name: 'Close left', exact: true })
+  expect(await closeLeft.evaluate(element => getComputedStyle(element).borderRadius)).toBe('999px')
+  expect(await closeLeft.evaluate(element => element.getBoundingClientRect().height))
+    .toBeCloseTo(await tray.evaluate(element => element.getBoundingClientRect().height))
+  expect(await tray.getByRole('button', { name: 'Project timeline' }).count()).toBe(0)
+  expect(await tray.getByRole('button', { name: 'Plugins' }).evaluate(element => getComputedStyle(element).height)).toBe('32px')
+  const sidebar = page.locator('[data-project-sidebar]')
+  const drawerSurface = page.locator('[data-pcs-drawer-surface]')
+  expect(await drawerSurface.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius]
+  })).toEqual(['0px', '16px', '16px'])
+  expect(await sidebar.getByRole('button', { name: 'New project', exact: true }).count()).toBe(1)
+  expect(await sidebar.getByRole('button', { name: 'Projects', exact: true }).count()).toBe(0)
+  await page.mouse.move(10, 400)
+  await expect.poll(async () => (await tray.boundingBox())?.width ?? 0).toBeCloseTo(collapsedWidth)
+  const resizeSidebar = page.locator('[data-side="sidebar"]').first()
+  const sidebarHandle = await resizeSidebar.boundingBox()
+  if (sidebarHandle !== null) {
+    await page.mouse.move(sidebarHandle.x + sidebarHandle.width / 2, sidebarHandle.y + 100)
+    await page.mouse.down()
+    await page.mouse.move(sidebarHandle.x - 130, sidebarHandle.y + 100, { steps: 6 })
+    await page.mouse.up()
+  }
+  const brand = sidebar.locator('[aria-label="Panoptic Super"]').first()
+  expect(await sidebar.locator('img[alt=""]').first().getAttribute('width')).toBe('48')
+  const [brandBox, sidebarBox] = await Promise.all([brand.boundingBox(), sidebar.boundingBox()])
+  if (brandBox === null || sidebarBox === null) throw new Error('expected the wordmark inside the left sidebar')
+  expect(brandBox.x + brandBox.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width)
+  await revealWorkspaceNavigation(page)
+  const projects = nav.getByRole('button', { name: 'Projects', exact: true })
+  await projects.press('Enter')
+  await expect.poll(() => projects.getAttribute('aria-current')).toBe('page')
+  const shelfBack = page.getByRole('button', { name: 'Back to workspace', exact: true })
+  expect((await shelfBack.boundingBox())?.y).toBeLessThan(toolbarBox.y)
+  expect((await navHost.locator('[data-pcs-toolbar]').boundingBox())?.y).toBeCloseTo(toolbarBox.y)
+  await page.setViewportSize({ width: 820, height: 900 })
+  await expect.poll(async () => {
+    const toolbar = await navHost.locator('[data-pcs-toolbar]').boundingBox()
+    const back = await shelfBack.boundingBox()
+    const track = await tray.evaluate(element => ({
+      scrollbarWidth: getComputedStyle(element).scrollbarWidth,
+      overflow: Math.max(0, element.scrollWidth - element.clientWidth),
+    }))
+    return {
+      clearsBackButton: toolbar !== null && back !== null && back.y + back.height < toolbar.y,
+      keepsBottomInset: toolbar !== null && Math.abs(toolbar.y + toolbar.height - 888) <= 1,
+      ...track,
+    }
+  }).toEqual({ clearsBackButton: true, keepsBottomInset: true, scrollbarWidth: 'none', overflow: 0 })
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await shelfBack.click()
+  const actions = await revealWorkspaceNavigation(page)
+  await actions.getByRole('button', { name: 'Automation tasks', exact: true }).click()
+  await page.locator('[data-main-panel="schedules"]').waitFor()
+  expect((await navHost.locator('[data-pcs-toolbar]').boundingBox())?.y).toBeCloseTo(toolbarBox.y)
+  await (await revealWorkspaceNavigation(page)).getByRole('button', { name: 'Projects', exact: true }).click()
+  await shelfBack.click()
+  const body = page.locator('body')
+  const accentValue = () => body.evaluate(element => element.style.getPropertyValue('--pcs-accent'))
+  const palette = () => body.evaluate((element) => {
+    const probe = document.createElement('span')
+    probe.hidden = true
+    element.append(probe)
+    const resolve = (name: string) => {
+      probe.style.color = `var(${name})`
+      return getComputedStyle(probe).color
+    }
+    const result = {
+      ink: resolve('--dsw-alias-brand-primary'),
+      link: resolve('--dsw-alias-link'),
+      focus: resolve('--dsw-alias-state-business-primary'),
+      bubble: resolve('--dsw-specific-bubble'),
+      selected: resolve('--dsw-specific-sidebar-nav-item-active'),
+      canvas: resolve('--dsw-alias-bg-base'),
+    }
+    probe.remove()
+    return result
+  })
+  const openSettings = async () => {
+    const navigation = await revealWorkspaceNavigation(page)
+    await navigation.getByRole('button', { name: 'Settings', exact: true }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await selectSettingsSection(settings, 'General')
+  }
+  const openAccent = async () => {
+    await page.getByRole('button', { name: 'Accent color', exact: true }).click()
+    return page.getByRole('dialog', { name: 'Accent color', exact: true })
+  }
+
+  await openSettings()
+  const codingView = page.getByRole('switch', { name: 'Show coding view', exact: true })
+  await codingView.waitFor()
+  const initialCodingView = await codingView.getAttribute('aria-checked')
+  const switchDimensions = await codingView.evaluate(element => ({
+    width: element.getBoundingClientRect().width, height: element.getBoundingClientRect().height,
+  }))
+  expect(switchDimensions).toEqual({ width: 48, height: 28 })
+  await codingView.press('Space')
+  await expect.poll(() => codingView.getAttribute('aria-checked')).toBe(initialCodingView === 'true' ? 'false' : 'true')
+  await expect.poll(() => codingView.isEnabled()).toBe(true)
+  await codingView.press('Space')
+  await expect.poll(() => codingView.getAttribute('aria-checked')).toBe(initialCodingView)
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+  for (const name of ['Light', 'Dark']) {
+    expect(await settings.getByRole('button', { name, exact: true }).count()).toBe(0)
+  }
+  expect(await settings.getByRole('button', { name: 'System', exact: true }).count()).toBe(1)
+  await page.keyboard.press('Escape')
+  await settings.waitFor({ state: 'hidden' })
+  const darkTheme = navHost.getByRole('button', { name: 'Switch to dark mode', exact: true })
+  const lightTheme = navHost.getByRole('button', { name: 'Switch to light mode', exact: true })
+  await darkTheme.click()
+  await page.locator('html[data-pcs-theme-blinds]').waitFor()
+  await expect.poll(() => body.getAttribute('data-ds-dark-theme')).not.toBeNull()
+  await page.locator('html[data-pcs-theme-blinds]').waitFor({ state: 'detached' })
+  await lightTheme.press('Space')
+  await expect.poll(() => body.getAttribute('data-ds-dark-theme')).toBeNull()
+  await page.locator('html[data-pcs-theme-blinds]').waitFor({ state: 'detached' })
+  const defaultLight = await palette()
+  await openSettings()
+  const picker = await openAccent()
+
+  const first = picker.getByRole('radio', { name: '#1b2d56', exact: true })
+  await first.waitFor()
+  expect(await first.isChecked()).toBe(true)
+  const fill = await first.evaluate((input) => {
+    const dot = input.nextElementSibling
+    if (dot === null) throw new Error('expected a swatch')
+    const style = getComputedStyle(dot)
+    if (dot.firstElementChild === null) throw new Error('expected the selected swatch ring')
+    return { fill: style.backgroundColor, ring: getComputedStyle(dot.firstElementChild).borderColor, image: style.backgroundImage }
+  })
+  expect(fill).toEqual({ fill: 'rgb(27, 45, 86)', ring: 'rgb(27, 45, 86)', image: 'none' })
+  const carousel = picker.locator('[data-pcs-accent-carousel]')
+  const cylinder = carousel.getByRole('application')
+  await cylinder.press('ArrowLeft')
+  await expect.poll(() => carousel.getAttribute('data-center-color')).toBe('#7056ab')
+  await cylinder.press('ArrowRight')
+  await expect.poll(() => carousel.getAttribute('data-center-color')).toBe('#1b2d56')
+  expect(await accentValue()).toBe('')
+  await first.press('ArrowRight')
+  await expect.poll(accentValue).toBe('#2867a9')
+  await picker.getByRole('button', { name: 'Custom color', exact: true }).click()
+  await picker.getByRole('slider', { name: 'Hue', exact: true }).waitFor()
+  const hex = picker.getByRole('textbox', { name: 'Hex color', exact: true })
+  const apply = picker.getByRole('button', { name: 'Apply', exact: true })
+  await hex.fill('#x')
+  expect(await apply.isDisabled()).toBe(true)
+  await hex.fill('#b64')
+  await apply.click()
+  await expect.poll(accentValue).toBe('#bb6644')
+  await expect.poll(() => picker.getByRole('radio', { name: '#bb6644', exact: true }).isChecked()).toBe(true)
+  const customLight = await palette()
+  expect(customLight).toMatchObject({ link: customLight.ink, focus: customLight.ink,
+    bubble: customLight.selected, canvas: defaultLight.canvas })
+  expect(customLight.ink).not.toBe(defaultLight.ink)
+  expect(customLight.bubble).not.toBe(defaultLight.bubble)
+  const customTrigger = picker.getByRole('button', { name: 'Custom color', exact: true })
+  await customTrigger.click()
+  expect(await picker.evaluate((element) => {
+    const editor = element.querySelector('[role="dialog"]')
+    return editor === null || getComputedStyle(editor).display === 'none'
+  })).toBe(true)
+  await page.keyboard.press('Escape')
+  await picker.waitFor({ state: 'hidden' })
+  expect(await page.getByRole('dialog', { name: 'Settings', exact: true }).evaluate((element) => {
+    return getComputedStyle(element).opacity === '1'
+      && document.activeElement?.closest('[data-pcs-settings-panel]') === element
+  })).toBe(true)
+  await page.keyboard.press('Escape')
+  await settings.waitFor({ state: 'hidden' })
+  await darkTheme.click()
+  await page.locator('html[data-pcs-theme-blinds]').waitFor({ state: 'detached' })
+  const customDark = await palette()
+  expect(customDark).toMatchObject({ link: customDark.ink, focus: customDark.ink, bubble: customDark.selected })
+  expect(customDark.ink).not.toBe(customLight.ink)
+  const profileButton = sidebar.getByRole('button', { name: 'Profile', exact: true })
+  const selectProfile = () => profileButton.click()
+  await selectProfile()
+  const displayName = page.getByRole('textbox', { name: 'Display name', exact: true })
+  const bio = page.getByRole('textbox', { name: 'Bio', exact: true })
+  expect(await bio.evaluate((element) => {
+    const field = element.parentElement ?? element
+    return element.tagName === 'INPUT'
+      && Number.parseFloat(getComputedStyle(field).borderRadius) >= field.getBoundingClientRect().height / 2
+  })).toBe(true)
+  await displayName.fill('Panoptic Builder')
+  await expect.poll(() => displayName.evaluate((input) => {
+    const field = input.parentElement
+    if (field === null) return undefined
+    const style = getComputedStyle(field)
+    return {
+      height: style.height,
+      rounded: Number.parseFloat(style.borderRadius) >= field.getBoundingClientRect().height / 2,
+      boxShadow: style.boxShadow,
+    }
+  })).toMatchObject({ height: '44px', rounded: true, boxShadow: expect.not.stringMatching(/^none$/) })
+  await bio.fill('Project notes and experiments')
+  const ember = page.getByRole('radio', { name: 'Ember', exact: true })
+  await ember.press('Space')
+  expect(await ember.isChecked()).toBe(true)
+  const saveProfile = page.getByRole('button', { name: 'Save profile', exact: true })
+  expect(await saveProfile.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return {
+      rounded: Number.parseFloat(style.borderRadius) >= element.getBoundingClientRect().height / 2,
+      height: style.height,
+      background: style.backgroundColor,
+    }
+  })).toMatchObject({ rounded: true, height: '32px', background: expect.not.stringMatching(/^(transparent|rgba\(0, 0, 0, 0\))$/) })
+  await saveProfile.click()
+  await page.getByText('Profile saved', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await profileButton.hover()
+  const profilePreview = page.locator('[data-profile-preview]')
+  await profilePreview.getByText('Panoptic Builder', { exact: true }).waitFor()
+  expect(await profilePreview.locator('[data-cover="ember"]').count()).toBe(1)
+  expect(await profilePreview.evaluate((element) => {
+    const overlay = element.parentElement?.parentElement
+    if (overlay === null || overlay === undefined) return null
+    const style = getComputedStyle(overlay)
+    return [style.backgroundColor, style.borderWidth, style.padding, style.boxShadow]
+  })).toEqual(['rgba(0, 0, 0, 0)', '0px', '0px', 'none'])
+
+  await page.reload()
+  await expect.poll(accentValue).toBe('#bb6644')
+  await lightTheme.waitFor()
+  expect(await body.getAttribute('data-ds-dark-theme')).not.toBeNull()
+  await lightTheme.click()
+  await page.locator('html[data-pcs-theme-blinds]').waitFor({ state: 'detached' })
+  await selectProfile()
+  expect(await displayName.inputValue()).toBe('Panoptic Builder')
+  expect(await bio.inputValue()).toBe('Project notes and experiments')
+  expect(await ember.isChecked()).toBe(true)
+  await page.keyboard.press('Escape')
+  await openSettings()
+  const reopened = await openAccent()
+  await reopened.getByRole('button', { name: 'Reset to default', exact: true }).click()
+  await expect.poll(accentValue).toBe('')
+  expect(await reopened.getByRole('radio', { name: '#1b2d56', exact: true }).isChecked()).toBe(true)
+  expect(await palette()).toEqual(defaultLight)
+  await page.keyboard.press('Escape')
+  await reopened.waitFor({ state: 'hidden' })
+  await page.keyboard.press('Escape')
+
+  await revealWorkspaceNavigation(page)
+  await nav.getByRole('button', { name: 'More', exact: true }).click()
+  const group = page.getByRole('menuitem', { name: 'Plugins', exact: true })
+  const createPlugin = page.getByRole('menuitem', { name: 'Create your plugin', exact: true })
+  await createPlugin.waitFor()
+  await group.press('Enter')
+  await createPlugin.waitFor({ state: 'hidden' })
+  expect(await group.getAttribute('aria-expanded')).toBe('false')
+  await page.keyboard.press('Escape')
+
+  const deepPath = join(scaffold.workspaceCwd, 'ancestor-one', 'ancestor-two', 'ancestor-three', 'ancestor-four', 'leaf')
+  await mkdir(deepPath, { recursive: true })
+  await page.getByRole('button', { name: 'New project', exact: true }).click()
+  const directory = page.getByRole('dialog', { name: 'Select Workspace Directory', exact: true })
+  await directory.getByRole('button', { name: 'Edit path', exact: true }).click()
+  const pathInput = directory.getByRole('textbox', { name: 'Edit path', exact: true })
+  await pathInput.fill(deepPath)
+  await pathInput.press('Enter')
+  const currentFolder = directory.locator('[aria-current="location"]')
+  await currentFolder.filter({ hasText: /^leaf$/ }).waitFor()
+  const parents = directory.getByRole('button', { name: 'More parent folders', exact: true })
+  await parents.click()
+  await page.getByRole('menuitem', { name: 'ancestor-three', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  expect(await directory.isVisible()).toBe(true)
+  await parents.click()
+  await page.getByRole('menuitem', { name: 'ancestor-three', exact: true }).click()
+  await currentFolder.filter({ hasText: /^ancestor-three$/ }).waitFor()
+}, 90_000)
+
+it('previews a project node, opens its read-only history, and sends a reference from the main composer', async () => {
+  const scaffold = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => scaffold.close())
+  const projectDir = join(scaffold.workspaceCwd, 'sample-project')
+  await mkdir(projectDir)
+  const workspace = await scaffold.ctx.workspaceRegistry.create(projectDir)
+  const projects = scaffold.ctx.workspaceRegistry.projects
+  const adapter = new ProjectAdapter()
+  scaffold.ctx.effect(() => scaffold.ctx.llm.registerAdapter([PROVIDER], adapter))
+  await scaffold.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
+  const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
+  try {
+    const page = await newEnglishPage(browser, 820)
+    page.setDefaultTimeout(18_000)
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    let catalogRequests = 0
+    page.on('request', (request) => {
+      if (new URL(request.url()).pathname === '/api/session/modelCatalog') catalogRequests++
+    })
+    const failures: string[] = []
+    page.on('console', (message) => { if (message.type() === 'warning' || message.type() === 'error') failures.push(message.text().split('\n')[0] ?? '') })
+    page.on('pageerror', (error) => { failures.push(error.message) })
+    await page.goto(scaffold.authenticatedUrl)
+    await page.getByRole('main', { name: 'Project graph', exact: true }).waitFor()
+    const panel = page.locator('[data-project-home]')
+    const history = panel.locator('[data-project-history]')
+    const composer = panel.locator('[data-composer-input]').first()
+    await composer.waitFor()
+    const logo = page.locator('img[src*="panoptic-logo"]').first()
+    expect((await logo.boundingBox())?.width).toBeGreaterThan(30)
+    const composerSeat = panel.locator('[data-composer-seat]')
+    const resizeHandle = panel.locator('[data-pcs-composer-resize]')
+    const [seatBox, handleBox] = await Promise.all([composerSeat.boundingBox(), resizeHandle.boundingBox()])
+    if (seatBox === null || handleBox === null) throw new Error('expected a composer and its width handle')
+    expect(handleBox.y).toBeGreaterThanOrEqual(seatBox.y)
+    expect(handleBox.y + handleBox.height).toBeLessThanOrEqual(seatBox.y + seatBox.height)
+    const promptCard = panel.locator('[data-pcs-prompt]')
+    const originalCard = await promptCard.boundingBox()
+    if (originalCard === null) throw new Error('expected a prompt card')
+    expect(await resizeHandle.evaluate(element => getComputedStyle(element, '::after').borderTopLeftRadius)).toBe('20px')
+    await resizeHandle.press('ArrowRight')
+    await resizeHandle.press('ArrowRight')
+    const narrowerCard = await promptCard.boundingBox()
+    if (narrowerCard === null) throw new Error('expected a resized prompt card')
+    expect(narrowerCard.width).toBeCloseTo(originalCard.width - 32)
+    expect(narrowerCard.x + narrowerCard.width).toBeCloseTo(originalCard.x + originalCard.width)
+    expect(narrowerCard.y + narrowerCard.height).toBeCloseTo(originalCard.y + originalCard.height)
+    const grip = await resizeHandle.boundingBox()
+    if (grip === null) throw new Error('expected a visible prompt resize grip')
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(grip.x + grip.width / 2 - 64, grip.y + grip.height / 2 - 24)
+    await page.mouse.up()
+    const dragged = await promptCard.boundingBox()
+    if (dragged === null) throw new Error('expected a prompt card after pointer resizing')
+    expect(dragged.width).toBeCloseTo(originalCard.width)
+    expect(dragged.height - originalCard.height).toBeCloseTo(24)
+    expect(dragged.x + dragged.width).toBeCloseTo(originalCard.x + originalCard.width)
+    expect(dragged.y + dragged.height).toBeCloseTo(originalCard.y + originalCard.height)
+    await resizeHandle.press('ArrowDown')
+    await resizeHandle.press('ArrowDown')
+    expect(await history.isVisible()).toBe(false)
+    const modelPicker = panel.getByRole('button', { name: /^Select model, current/ })
+    expect(await modelPicker.getAttribute('aria-haspopup')).toBe('menu')
+    expect(await modelPicker.evaluate(element => getComputedStyle(element).fontWeight)).toBe('400')
+    const modelPane = page.getByRole('group', { name: 'Model and reasoning effort', exact: true })
+    const modelList = modelPane.getByRole('menu', { name: 'Model', exact: true })
+    const modelSearch = modelPane.getByRole('searchbox')
+    await modelPicker.click()
+    const modelRow = modelList.getByRole('menuitemradio', { name: MODEL, exact: true, checked: true })
+    await modelRow.waitFor()
+    expect(await modelRow.getAttribute('title')).toBe(MODEL)
+    expect(await modelList.evaluate(element => getComputedStyle(element).scrollbarWidth)).toBe('none')
+    await modelList.hover({ position: { x: 16, y: 130 } })
+    await page.mouse.wheel(0, 250)
+    await expect.poll(() => modelList.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+    await modelSearch.fill('Alternate')
+    await modelList.getByRole('menuitemradio', { name: 'Alternate model', exact: true }).click()
+    await modelPane.waitFor({ state: 'hidden' })
+    await panel.getByRole('button', { name: /current.*Alternate model/ }).waitFor()
+
+    await modelPicker.click()
+    await modelSearch.fill(MODEL)
+    await modelList.getByRole('menuitemradio', { name: MODEL, exact: true }).click()
+    await modelPane.waitFor({ state: 'hidden' })
+    await panel.getByRole('button', { name: /current.*Low/ }).waitFor()
+
+    await modelPicker.click()
+    await modelRow.hover()
+    const effortArc = modelPane.locator('[data-pcs-effort-arc]')
+    const lowEffort = effortArc.getByRole('menuitemradio', { name: 'Low', exact: true, checked: true })
+    const highEffort = effortArc.getByRole('menuitemradio', { name: 'High', exact: true })
+    await lowEffort.waitFor()
+    const arcBounds = await effortArc.boundingBox()
+    expect(arcBounds?.width).toBe(116)
+    expect(arcBounds?.height).toBeLessThan(140)
+    const [lowBounds, highBounds] = await Promise.all([lowEffort.boundingBox(), highEffort.boundingBox()])
+    if (lowBounds === null || highBounds === null) throw new Error('expected two visible effort levels')
+    expect(highBounds.y).toBeGreaterThan(lowBounds.y)
+    expect(highBounds.x).toBeLessThan(lowBounds.x)
+    expect(catalogRequests).toBeGreaterThan(0)
+    const loadedCatalogs = catalogRequests
+    await highEffort.click()
+    await modelPane.waitFor({ state: 'hidden' })
+    await panel.getByRole('button', { name: /current.*High/ }).waitFor()
+    await expect.poll(() => scaffold.ctx.agentDefaultModel.currentSelection().reasoningEffort).toBe('high')
+    expect(catalogRequests).toBe(loadedCatalogs)
+    await expect.poll(() => modelPicker.evaluate(element => element === document.activeElement)).toBe(true)
+
+    await modelPicker.click()
+    await modelRow.hover()
+    await effortArc.getByRole('menuitemradio', { name: 'High', exact: true, checked: true }).waitFor()
+    await page.keyboard.press('Escape')
+    await modelPane.waitFor({ state: 'hidden' })
+    await panel.getByRole('button', { name: 'Record voice note', exact: true }).click()
+    await panel.locator('[data-pcs-voice-note]').getByText(/^\d:\d{2}$/u).filter({ hasNotText: '0:00' }).waitFor()
+    await panel.getByRole('button', { name: 'Attach recording', exact: true }).click()
+    const removeVoice = panel.getByRole('button', { name: /^Remove file voice-/ })
+    await removeVoice.waitFor()
+    await removeVoice.click()
+    await removeVoice.waitFor({ state: 'hidden' })
+    const openRightbar = page.getByRole('button', { name: 'Open right sidebar', exact: true })
+    await openRightbar.click()
+    const rightDock = page.locator('[data-sidebar-right-open] :is([data-dockkit-host="dock"], [data-dockkit-empty])').first()
+    await rightDock.waitFor()
+    expect(await rightDock.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { property: style.transitionProperty, duration: style.transitionDuration,
+        leftSidebarTiming: element.closest('[data-sidebar-animating]') !== null }
+    })).toEqual({ property: 'transform', duration: '0.3s', leftSidebarTiming: false })
+    await page.getByRole('button', { name: 'Collapse right sidebar', exact: true }).click()
+    await openRightbar.waitFor()
+    const sessionId = await submit(page, scaffold, 'What can I do here?')
+    expect(projects.ownerOf(sessionId)).toBe(workspace.id)
+    expect(await submit(page, scaffold, 'Add a one-line project note.')).toBe(sessionId)
+    expect(await submit(page, scaffold, 'Plan a review of the note, then read its introduction.')).toBe(sessionId)
+    expect(await submit(page, scaffold, `What is still open? ${'Keep this note in the project conversation. '.repeat(55)}`)).toBe(sessionId)
+    expect(await panel.getByRole('button', { name: 'Conversation history', exact: true }).count()).toBe(0)
+    try {
+      await expect.poll(() => page.locator('svg [data-graph-node="task"]').count(), { timeout: 10_000 }).toBe(2)
+    } catch (error) {
+      throw new Error(`${await panel.innerText()}\n${failures.join('\n')}`, { cause: error })
+    }
+    const chart = page.locator('svg[aria-label="Project graph with pan and zoom controls"]')
+    const nodeGraph = panel.getByRole('main', { name: 'Project graph', exact: true })
+    const workspaceHeader = page.locator('[data-pcs-workspace-header]')
+    const expectHeaderAlignment = async (buttons: readonly Locator[]) => {
+      await expect.poll(async () => {
+        const header = await workspaceHeader.boundingBox()
+        const toolbar = await page.locator('[data-pcs-toolbar]').boundingBox()
+        const positions = await Promise.all(buttons.map(button => button.boundingBox()))
+        return header !== null && toolbar !== null && Math.abs(toolbar.y + toolbar.height - 808) <= 1
+          && positions.every(position => position !== null && Math.abs(position.y - header.y) <= 1
+            && Math.abs(position.height - toolbar.height) <= 1)
+      }).toBe(true)
+    }
+    const timelineButton = page.locator('[data-project-sidebar]').getByRole('button', { name: 'Project timeline', exact: true })
+    expect(await panel.getByRole('button', { name: 'Project timeline', exact: true }).count()).toBe(0)
+    await timelineButton.click()
+    const timeline = page.getByRole('main', { name: 'Project timeline', exact: true })
+    const cards = timeline.getByRole('region', { name: 'Project record cards', exact: true })
+    const created = cards.getByRole('button', { name: /Project created$/ })
+    await created.waitFor()
+    expect(await cards.evaluate((stage) => {
+      const area = stage.parentElement
+      if (area === null) return false
+      const track = stage.getBoundingClientRect()
+      const available = area.getBoundingClientRect()
+      area.scrollTop = 80
+      return area.scrollTop === 0
+        && Math.abs(track.y + track.height / 2 - (available.y + available.height / 2)) <= 1
+    })).toBe(true)
+    expect(await created.getAttribute('aria-current')).toBe('step')
+    await created.press('ArrowRight')
+    await timeline.getByRole('button', { name: 'View original record', exact: true }).waitFor()
+    expect(await created.getAttribute('aria-current')).toBeNull()
+    await cards.locator('button[aria-current="step"]').press('Home')
+    await expect.poll(() => created.getAttribute('aria-current')).toBe('step')
+    const stageBox = await cards.boundingBox()
+    if (stageBox === null) throw new Error('expected a visible project timeline')
+    const stagePointer = { x: stageBox.x + stageBox.width * .55, y: stageBox.y + stageBox.height * .75 }
+    await page.mouse.move(stagePointer.x, stagePointer.y)
+    await page.mouse.down()
+    await page.mouse.move(stagePointer.x - stageBox.width * .33, stagePointer.y, { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(() => created.getAttribute('aria-current')).toBeNull()
+    expect(await timeline.getByRole('button', { name: /^Project account balance/ }).count()).toBe(0)
+    await page.evaluate(id => localStorage.setItem(`pcs.project.balance:${id}`, JSON.stringify({ amount: '24.00', currency: 'CNY' })), workspace.id)
+    const openBalance = async () => {
+      const nav = await revealWorkspaceNavigation(page)
+      await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+      const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+      await selectSettingsSection(settings, 'Account balances', 'Legacy project balance')
+      return settings.getByRole('region', { name: 'Project account balance', exact: true })
+    }
+    const account = await openBalance()
+    await account.getByRole('button', { name: /24\.00/ }).click()
+    const balance = account.getByRole('textbox', { name: 'Enter balance manually', exact: true })
+    await balance.fill('-1')
+    expect(await balance.getAttribute('aria-invalid')).toBe('true')
+    expect(await account.getByRole('button', { name: 'Save balance', exact: true }).isDisabled()).toBe(true)
+    await balance.fill('125.50')
+    expect(await balance.getAttribute('aria-invalid')).toBe('false')
+    await account.getByRole('button', { name: 'Save balance', exact: true }).click()
+    await account.getByRole('button', { name: /125\.50/ }).waitFor()
+    await page.keyboard.press('Escape')
+    const reopenedAccount = await openBalance()
+    await reopenedAccount.getByRole('button', { name: /125\.50/ }).waitFor()
+    await page.keyboard.press('Escape')
+    const timelineBack = workspaceHeader.getByRole('button', { name: 'Back to graph', exact: true })
+    await expectHeaderAlignment([timelineBack])
+    await timelineBack.click()
+    const task = chart.getByRole('button', { name: 'Task · Read the note' })
+    const taskPoint = await graphNodePoint(task)
+    await page.mouse.move(taskPoint.x, taskPoint.y)
+    const preview = panel.getByRole('tooltip')
+    await preview.getByText('Confirm the introduction', { exact: true }).waitFor()
+    await preview.getByText('Evidence recorded', { exact: true }).waitFor()
+    expect(await history.isVisible()).toBe(false)
+    await page.mouse.click(taskPoint.x, taskPoint.y)
+    await history.getByText('The first task has inspection evidence. The summary is still open.', { exact: true }).waitFor()
+    expect(await composer.isVisible()).toBe(false)
+    const nodeTitle = workspaceHeader.locator('[data-pcs-header-leading] strong')
+    await expect.poll(() => nodeTitle.textContent({ timeout: 1500 })).toBe('Read the note')
+    expect(await nodeTitle.isVisible()).toBe(true)
+    const nodeBack = workspaceHeader.getByRole('button', { name: 'Back to graph', exact: true })
+    const referenceNode = workspaceHeader.getByRole('button', { name: 'Reference node', exact: true })
+    await expectHeaderAlignment([nodeBack, referenceNode])
+    const [sessionInfo, nodeBackBox] = await Promise.all([
+      panel.locator('[data-slot="conversation.header"] > header').boundingBox(), nodeBack.boundingBox(),
+    ])
+    if (sessionInfo === null || nodeBackBox === null) throw new Error('expected session details above the node actions')
+    expect(sessionInfo.y + sessionInfo.height).toBeLessThanOrEqual(nodeBackBox.y)
+    const toolbarStyles = await nodeBack.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return [style.border, style.borderRadius, style.padding, style.height]
+    })
+    const openShelf = async () => {
+      const nav = await revealWorkspaceNavigation(page)
+      await nav.getByRole('button', { name: 'Projects', exact: true }).click()
+    }
+    await openShelf()
+    const shelfBack = page.getByRole('button', { name: 'Back to workspace', exact: true })
+    await expect.poll(() => shelfBack.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return [style.border, style.borderRadius, style.padding, style.height]
+    })).toEqual(toolbarStyles)
+    await shelfBack.click()
+    await expect.poll(() => nodeTitle.textContent({ timeout: 1500 })).toBe('Read the note')
+    expect(await nodeTitle.isVisible()).toBe(true)
+    await expectHeaderAlignment([nodeBack, referenceNode])
+    await history.getByText('The first task has inspection evidence. The summary is still open.', { exact: true }).waitFor()
+    const dismissHistory = nodeBack
+    const turnThree = history.getByRole('button', { name: 'Jump to turn 3', exact: true })
+    await expect.poll(() => turnThree.getAttribute('aria-current')).toBe('true')
+    const turnFour = history.getByRole('button', { name: 'Jump to turn 4', exact: true })
+    await turnFour.click()
+    await expect.poll(() => turnFour.getAttribute('aria-current')).toBe('true')
+    await dismissHistory.click()
+    const evidence = chart.getByRole('button', { name: 'Evidence · Evidence' })
+    const evidencePoint = await graphNodePoint(evidence)
+    await page.mouse.move(evidencePoint.x, evidencePoint.y)
+    await preview.getByText(/^Conversation record #\d+$/).waitFor()
+    await page.mouse.click(evidencePoint.x, evidencePoint.y)
+    await expect.poll(() => turnThree.getAttribute('aria-current')).toBe('true')
+    await dismissHistory.click()
+    await writeComposerDraft(page, composer, 'Tell me what to do next.')
+    await page.mouse.click(taskPoint.x, taskPoint.y)
+    await referenceNode.click()
+    expect(await workspaceHeader.locator('[data-pcs-project-leading], [data-pcs-project-trailing]').count()).toBe(0)
+    await composer.locator('[data-composer-quote]').getByText('Project graph node · Task · Read the note', { exact: false }).waitFor()
+    expect(await composer.innerText()).toContain('Tell me what to do next.')
+    const quoted = scaffold.whenTurnSettled()
+    await composer.press('Enter')
+    expect(await quoted).toBe(sessionId)
+    expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('Project graph node · Task · Read the note')
+    const zoom = page.locator('[data-project-zoom]').getByRole('group', { name: 'Graph zoom', exact: true })
+    await zoom.getByRole('button', { name: 'Zoom in' }).click()
+    await zoom.getByRole('button', { name: 'Reset view' }).filter({ hasText: '120%' }).waitFor()
+    await page.getByRole('button', { name: 'Close left', exact: true }).click()
+    await zoom.waitFor({ state: 'hidden' })
+    await expect.poll(() => page.locator('[data-pcs-drawer-surface]').evaluate(element => element.getBoundingClientRect().width)).toBe(0)
+    const workspaceNav = page.locator('[data-pcs-nav-host]')
+    const compactBrand = workspaceNav.locator('[data-pcs-toolbar-brand]')
+    const [compactBrandBox, actionBarBox] = await Promise.all([compactBrand.boundingBox(), workspaceNav.locator('nav').boundingBox()])
+    if (compactBrandBox === null || actionBarBox === null) throw new Error('expected the collapsed brand alongside the toolbar')
+    expect(compactBrandBox.x + compactBrandBox.width).toBeLessThan(actionBarBox.x)
+    expect(compactBrandBox.y + compactBrandBox.height / 2).toBeCloseTo(actionBarBox.y + actionBarBox.height / 2)
+    await page.getByRole('button', { name: 'Open left', exact: true }).click()
+    await compactBrand.waitFor({ state: 'detached' })
+    await zoom.getByRole('button', { name: 'Reset view' }).filter({ hasText: '120%' }).waitFor()
+    await page.locator('[data-animating]').waitFor({ state: 'hidden' })
+    const ambient = page.locator('[class*="centerCol"]').first()
+    expect(await ambient.evaluate(element => getComputedStyle(element, '::before').content)).toBe('none')
+    expect(await ambient.evaluate(element => getComputedStyle(element).backgroundColor)).toBe('rgb(255, 255, 255)')
+    expect(await ambient.evaluate(element => getComputedStyle(element).marginTop)).toBe('0px')
+    await chart.focus()
+    expect(await chart.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('none')
+    await expect.poll(() => scaffold.ctx.agents.get(sessionId)?.id).toBe(sessionId)
+    const [mainBounds, canvasBounds, composerBounds] = await Promise.all([panel.boundingBox(), chart.boundingBox(), composer.boundingBox()])
+    if (mainBounds === null || canvasBounds === null || composerBounds === null) throw new Error('expected all main-region geometry')
+    expect(canvasBounds.width).toBeGreaterThan(mainBounds.width - 18)
+    expect(composerBounds.y).toBeLessThan(canvasBounds.y + canvasBounds.height - 20)
+    const composerCard = await promptCard.boundingBox()
+    const footer = await workspaceNav.locator('[data-pcs-toolbar]').boundingBox()
+    if (composerCard === null || footer === null) throw new Error('expected the prompt card and footer toolbar')
+    expect(footer.y).toBeGreaterThan(composerCard.y + composerCard.height)
+    expect(footer.y + footer.height).toBeCloseTo(808)
+    expect(await composerSeat.evaluate((element) => {
+      const style = getComputedStyle(element)
+      return { background: style.backgroundImage, hitTarget: style.pointerEvents }
+    })).toEqual({ background: 'none', hitTarget: 'none' })
+    expect(composerBounds.width).toBeGreaterThan(660)
+    expect(Math.abs(composerBounds.x + composerBounds.width / 2 - (mainBounds.x + mainBounds.width / 2))).toBeLessThan(10)
+    const ripple = panel.locator('[data-project-ripple]')
+    const hoverX = canvasBounds.x + canvasBounds.width * 0.35
+    const hoverY = canvasBounds.y + canvasBounds.height * 0.45
+    await page.mouse.move(hoverX, hoverY)
+    await expect.poll(() => ripple.getAttribute('data-ripple-active'), { timeout: 8000 }).toBe('true')
+    expect(await chart.evaluate(element => getComputedStyle(element).opacity)).toBe('0')
+    await page.mouse.move(2, 2)
+    await expect.poll(() => ripple.getAttribute('data-ripple-active')).toBeNull()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.mouse.move(hoverX, hoverY)
+    expect(await ripple.getAttribute('data-ripple-active')).toBeNull()
+    expect(await chart.evaluate(element => getComputedStyle(element).opacity)).toBe('1')
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    expect(await submit(page, scaffold, 'Check the configured model.')).toBe(sessionId)
+    const rootPoint = await graphNodePoint(chart.getByRole('button', { name: 'Project · sample-project', exact: true }))
+    await page.mouse.click(rootPoint.x, rootPoint.y)
+    await history.getByText('The selected model has no API key.', { exact: true }).waitFor()
+    await history.getByText(/Configure the provider under Settings → Models/).waitFor()
+    const errorDialog = page.getByRole('dialog', { name: 'Error details', exact: true })
+    expect(await errorDialog.isVisible()).toBe(false)
+    await history.getByRole('button', { name: 'Error details', exact: true }).click()
+    await errorDialog.getByText('MISSING_CREDENTIAL', { exact: true }).waitFor()
+    expect(await page.getByText('Fixture provider credential diagnostic', { exact: true }).count()).toBe(0)
+    await errorDialog.getByRole('button', { name: 'Close error details', exact: true }).click()
+    await errorDialog.waitFor({ state: 'hidden' })
+    await dismissHistory.click()
+
+    const graphRead = vi.spyOn(projects, 'context').mockImplementationOnce(() => {
+      throw new Error('Fixture graph read failure')
+    })
+    try {
+      const graphStatus = nodeGraph.getByRole('status').filter({ hasText: 'Showing the last loaded state.' })
+      await graphStatus.waitFor({ timeout: 10_000 })
+      await chart.getByRole('button', { name: 'Task · Read the note', exact: true }).waitFor()
+      await graphStatus.getByRole('button', { name: 'Retry', exact: true }).click()
+      await graphStatus.waitFor({ state: 'hidden' })
+    } finally {
+      graphRead.mockRestore()
+    }
+    const navigation = await revealWorkspaceNavigation(page)
+    const shelfEntry = navigation.getByRole('button', { name: 'Projects', exact: true })
+    expect(await shelfEntry.count()).toBe(1)
+    const moreEntry = navigation.getByRole('button', { name: 'More', exact: true })
+    const [morePosition, projectPosition] = await Promise.all([moreEntry.boundingBox(), shelfEntry.boundingBox()])
+    if (morePosition === null || projectPosition === null) throw new Error('expected both navigation options to be visible')
+    expect(projectPosition.x).toBeGreaterThan(morePosition.x + morePosition.width)
+    expect(projectPosition.y).toBeCloseTo(morePosition.y)
+    await openShelf()
+    const shelf = page.getByRole('main', { name: 'Projects', exact: true })
+    await expectHeaderAlignment([shelfBack, workspaceHeader.getByRole('button', { name: 'New project', exact: true })])
+    expect(await ambient.evaluate(element => getComputedStyle(element).marginTop)).toBe('0px')
+    const projectBook = shelf.getByRole('button', { name: 'sample-project', exact: true })
+    await projectBook.waitFor()
+    expect(await projectBook.getAttribute('aria-pressed')).toBe('true')
+    const [bookBox, openProjectBox] = await Promise.all([
+      projectBook.boundingBox(), shelf.getByRole('button', { name: 'Open project', exact: true }).boundingBox(),
+    ])
+    if (bookBox === null || openProjectBox === null) throw new Error('expected a selected book and open project action')
+    expect(openProjectBox.y).toBeGreaterThan(bookBox.y + bookBox.height)
+    const shelfBox = await shelf.boundingBox()
+    if (shelfBox === null) throw new Error('expected the bookshelf page')
+    expect(Math.abs(openProjectBox.x + openProjectBox.width / 2 - (shelfBox.x + shelfBox.width / 2))).toBeLessThan(3)
+    await expect.poll(() => projectBook.evaluate((element) => {
+      const book = element.getBoundingClientRect()
+      const frame = element.closest('[data-project-bookshelf]')?.getBoundingClientRect()
+      const page = element.closest('main')?.getBoundingClientRect()
+      if (frame === undefined || page === undefined) return null
+      return {
+        largeCover: book.height >= 350,
+        centeredCover: Math.abs(book.x + book.width / 2 - (frame.x + frame.width / 2)) < 2,
+        centeredShelf: Math.abs(frame.y + frame.height / 2 - (page.y + page.height / 2)) < 2,
+      }
+    })).toEqual({ largeCover: true, centeredCover: true, centeredShelf: true })
+    await projectBook.press('Escape')
+    expect(await projectBook.getAttribute('aria-pressed')).toBe('false')
+    await shelfBack.click()
+    await chart.waitFor()
+    const secondDir = join(scaffold.workspaceCwd, 'second-project')
+    await mkdir(secondDir)
+    await page.getByRole('button', { name: 'New project', exact: true }).click()
+    const picker = page.getByRole('dialog', { name: 'Select Workspace Directory' })
+    await picker.getByRole('button', { name: 'Edit path' }).click()
+    const pickerPath = picker.getByRole('textbox', { name: 'Edit path' })
+    await pickerPath.fill(secondDir)
+    await pickerPath.press('Enter')
+    await picker.getByRole('button', { name: 'Open', exact: true }).click()
+    await chart.getByRole('button', { name: 'Project · second-project', exact: true }).waitFor()
+    const second = await scaffold.ctx.workspaceRegistry.resolveByPath(secondDir)
+    if (second === undefined) throw new Error('new project was not registered')
+    await expect.poll(() => scaffold.ctx.agents.list().find(agent => projects.ownerOf(agent.id) === second.id)?.id).toBeDefined()
+    expect(await history.isVisible()).toBe(false)
+    await openShelf()
+    await projectBook.focus()
+    await projectBook.press('Escape')
+    await projectBook.focus()
+    await projectBook.press('ArrowLeft')
+    expect(await shelf.getByRole('button', { name: 'second-project', exact: true }).evaluate(element => element === document.activeElement)).toBe(true)
+    await projectBook.click()
+    await shelf.getByRole('button', { name: 'Open project', exact: true }).click()
+    await chart.getByRole('button', { name: 'Project · sample-project', exact: true }).waitFor()
+    const summaryPoint = await graphNodePoint(chart.getByRole('button', { name: 'Task · Summarize the note' }))
+    await page.mouse.move(summaryPoint.x, summaryPoint.y)
+    await preview.getByText('Report its scope', { exact: true }).waitFor()
+    await expect.poll(() => panel.locator('[data-conversation-session]').getAttribute('data-conversation-session')).toBe(sessionId)
+    await composer.waitFor()
+    for (let index = 1; index <= 14; index += 1) {
+      const folder = join(scaffold.workspaceCwd, `extra-project-${String(index)}`)
+      await mkdir(folder)
+      await scaffold.ctx.workspaceRegistry.create(folder)
+    }
+    await page.setViewportSize({ width: 860, height: 820 })
+    await openShelf()
+    const booksViewport = shelf.locator('[data-project-bookshelf]')
+    const firstBook = booksViewport.getByRole('button').first()
+    await expect.poll(() => booksViewport.getByRole('button').count()).toBe(16)
+    await booksViewport.hover()
+    await page.mouse.wheel(0, -2000)
+    await expect.poll(() => firstBook.evaluate((element) => {
+      const frame = element.closest('[data-project-bookshelf]')
+      return Math.abs(element.getBoundingClientRect().x - (frame?.getBoundingClientRect().x ?? 0))
+    })).toBeLessThan(2)
+    const initialX = await firstBook.evaluate(element => element.getBoundingClientRect().x)
+    await page.mouse.wheel(0, 440)
+    await expect.poll(() => firstBook.evaluate(element => element.getBoundingClientRect().x)).toBeLessThan(initialX - 24)
+    await revealWorkspaceNavigation(page)
+    await navigation.getByRole('button', { name: 'Plugins', exact: true }).click()
+    const plugins = page.locator('[data-main-panel="plugins"]')
+    await plugins.waitFor()
+    await expect.poll(async () => {
+      const toolbar = await plugins.locator('[data-pcs-toolbar]').boundingBox()
+      return toolbar === null ? null : toolbar.y + toolbar.height
+    }).toBeCloseTo(808)
+    expect(await plugins.evaluate((element) => {
+      const { marginTop, borderTopWidth } = getComputedStyle(element)
+      return { marginTop, borderTopWidth }
+    })).toEqual({ marginTop: '8px', borderTopWidth: '1px' })
+    await page.context().setOffline(true)
+    const disconnected = page.getByRole('button', { name: 'Disconnected, reconnect now', exact: true })
+    await disconnected.waitFor()
+    const noticeStack = page.locator('[data-pcs-toast-stack] section')
+    await noticeStack.locator('[data-toast-status="error"]').waitFor()
+    await expect.poll(() => noticeStack.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      return element.closest('[data-project-sidebar]') === null
+        && box.right > window.innerWidth - 32 && box.bottom > window.innerHeight - 40
+    })).toBe(true)
+    await page.context().setOffline(false)
+    const recovered = noticeStack.locator('[data-toast-status="success"]')
+    await recovered.waitFor()
+    await recovered.waitFor({ state: 'hidden', timeout: 6_000 })
+  } finally {
+    await browser.close()
+  }
+}, 150_000)

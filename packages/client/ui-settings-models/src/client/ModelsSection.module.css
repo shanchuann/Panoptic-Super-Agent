@@ -414,6 +414,8 @@
   padding-top: 10px;
 }
 
+.registryDisclosure { border: 0; background: transparent; color: inherit; }
+
 /* Native disclosure marker replaced by a rotating chevron: the built-in
    triangle differs per engine and cannot take the label color. */
 .customizedSummary {

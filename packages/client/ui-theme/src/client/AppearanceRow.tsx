@@ -7,19 +7,22 @@
  */
 import clsx from 'clsx'
 import {
-  IconDarkOutlineMedium, IconFollowsystemOutlineMedium, IconLightOutlineMedium,
+  Button, IconDarkOutlineMedium, IconFollowsystemOutlineMedium, IconLightOutlineMedium,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ThemePreference } from '../theme-settings.ts'
 import type { ThemeKey } from './locales.ts'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import type { createAppearanceRowStore } from './settings-store.ts'
+import { AccentPicker } from './AccentPicker.tsx'
 import css from './AppearanceRow.module.css'
 
 /** Injected business face: the preference write (t rides the standard locale seat). */
 export interface AppearanceRowInjected {
   /** Switch the theme preference. */
   setTheme: (id: ThemePreference) => void
+  /** Apply the active browser's PCS accent or clear it. */
+  setAccent?: (color: string) => void
 }
 
 /** Full component props: runtime share + store share + locale seat + injected face. */
@@ -39,25 +42,33 @@ const CUBES: readonly { id: ThemePreference; labelKey: ThemeKey; Icon: typeof Ic
  * @param props - composed slot props.
  * @returns the row element tree.
  */
-export function AppearanceRow({ t, setTheme, useStore }: AppearanceRowComponentProps) {
+export function AppearanceRow({ t, setTheme, setAccent, useStore }: AppearanceRowComponentProps) {
   const preference = useStore(s => s.preference)
+  const accent = useStore(s => s.accent)
   return (
     <div className={css.group}>
       <div className={css.title}>{t('appearance.title')}</div>
-      <div className={css.cubeRow}>
+      {setAccent === undefined && <div className={css.cubeRow}>
         {CUBES.map(({ id, labelKey, Icon }) => (
           <button
             key={id}
             type="button"
             className={clsx(css.themeCube, preference === id && css.selected)}
             aria-pressed={preference === id}
-            onClick={() => { setTheme(id) }}
+            onClick={() => { if (id !== preference) setTheme(id) }}
           >
             <Icon />
             {t(labelKey)}
           </button>
         ))}
-      </div>
+      </div>}
+      {setAccent !== undefined && <>
+        <AccentPicker accent={accent} onChange={setAccent} t={t} />
+        <Button size="sm" className={css.followSystem} icon={<IconFollowsystemOutlineMedium />}
+          aria-pressed={preference === 'system'} onClick={() => { if (preference !== 'system') setTheme('system') }}>
+          {t('appearance.system')}
+        </Button>
+      </>}
     </div>
   )
 }

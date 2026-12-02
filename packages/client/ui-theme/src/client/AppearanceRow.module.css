@@ -58,6 +58,9 @@
   border-color: var(--dsw-static-neutral-bluish-400);
 }
 
+.followSystem { align-self: flex-start; }
+.followSystem[aria-pressed='true'] { background: var(--dsw-alias-bg-module-platform); }
+
 /* Narrow settings panel: all three cubes share one row instead of wrapping to
    two. The equal basis and the tighter horizontal padding keep a four-glyph
    label ("跟随系统") on one line at a 390px viewport. */

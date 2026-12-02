@@ -1,7 +1,8 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { IconCheckCircleOutlineRegular } from './icons/index.tsx'
+import { PcsToastContext } from './PcsToastProvider.tsx'
 import css from './Toast.module.css'
 
 /** Full-opacity hold before the fade starts, when the owner names none. */
@@ -28,30 +29,53 @@ const FADE_MS = 1000
  * @param props.text - resolved banner copy; the owner passes localized text.
  * @param props.icon - optional leading glyph (e.g. a warning icon); ignored
  * under `tone="success"`, which brings its own glyph.
- * @param props.tone - 'success' renders the design's circled green check as
- * the leading glyph; omitted, the icon seat keeps its warning tint.
+ * @param props.tone - Status for the PCS stack. Success takes the green check
+ * in the standalone banner.
  * @param props.actions - optional inline actions continuing the sentence:
  * each renders its plain-text `prefix` (a connective like 或) followed by its
  * localized `label` as blue clickable text, flowing after `text` as one
  * sentence. Each press is the owner's to handle (e.g. undo the reported
- * change, then unmount the toast). The banner surface stays click-through —
- * only the action text takes the pointer.
- * @param props.holdMs - full-opacity hold before the fade; defaults to 3000.
- * @param props.anchor - optional element whose horizontal center the banner
- * follows (e.g. the composer card, so the banner centers over the chat column
- * rather than the whole window); omitted, it centers on the viewport.
+ * change, then unmount the toast). The PCS stack expands under the pointer.
+ * Individual banners receive pointer input only on their actions.
+ * @param props.holdMs - Time before dismissal. Defaults to 3000. Zero stays open in the PCS stack.
+ * @param props.dismissible - Whether the PCS stack can close or swipe this notification away.
+ * @param props.anchor - optional element whose center an individual banner follows.
+ * The PCS stack uses the viewport center.
  * @param props.onDone - called once the fade completes; unmount the toast here.
  * @returns the floating banner.
  */
-export function Toast({ text, icon, tone, anchor, holdMs = HOLD_MS, actions, onDone }: {
+export function Toast(props: ToastProps) {
+  const stack = useContext(PcsToastContext)
+  const id = useId()
+  const { text, icon, tone, holdMs = HOLD_MS, actions, dismissible, onDone } = props
+  const latestOnDone = useRef(onDone)
+  useLayoutEffect(() => { latestOnDone.current = onDone }, [onDone])
+  useLayoutEffect(() => () => { stack?.remove(id) }, [stack, id])
+  useLayoutEffect(() => {
+    stack?.publish(id, {
+      title: text,
+      status: tone ?? (icon === undefined ? 'neutral' : 'info'),
+      icon: tone === undefined ? icon : undefined,
+      duration: holdMs,
+      dismissible,
+      actions: actions?.map(action => ({ label: `${action.prefix ?? ''}${action.label}`, onClick: action.onClick })),
+    }, () => { latestOnDone.current() })
+  }, [stack, id, text, icon, tone, holdMs, actions, dismissible])
+  return stack === null ? <LegacyToast {...props} /> : null
+}
+
+interface ToastProps {
   text: string
   icon?: ReactNode
-  tone?: 'success'
+  tone?: 'success' | 'error' | 'loading' | 'info'
   anchor?: HTMLElement | null
   holdMs?: number
+  dismissible?: boolean
   actions?: readonly { label: string; prefix?: string; onClick: () => void }[]
   onDone: () => void
-}) {
+}
+
+function LegacyToast({ text, icon, tone, anchor, holdMs = HOLD_MS, actions, onDone }: ToastProps) {
   const latestOnDone = useRef(onDone)
   useLayoutEffect(() => { latestOnDone.current = onDone }, [onDone])
   useEffect(() => {

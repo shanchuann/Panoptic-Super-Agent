@@ -35,6 +35,8 @@ kind: "package-reference"
 <a id="the-tree"></a>
 ## 树
 
+在 PCS 文件树中，上下方向键在可见条目间移动，向右键展开文件夹或聚焦首个子条目，向左键收起文件夹或聚焦父目录。Home 和 End 键跳到第一个和最后一个可见条目。
+
 根是会话的工作目录，读自 `useSessions().byId[sessionId].cwd`。`/` 和 Windows 盘根等文件系统根路径均可作为树的根。每一层以绝对路径为键；子路径是父路径以 `/` 拼上条目名。一层在首次展开时经 `@deepseek-ai/dsh-api-workspace-files` 命名空间的 `remote.workspaceFiles.list(sessionId, absolutePath)` 列出；适配器保留列表的条目与截断标志，丢弃其工作区相对路径。行序为目录优先，其后按自然序、不分大小写的名称排列；dotfiles 与其他条目一样显示。
 
 | 条目类型 | 行 |

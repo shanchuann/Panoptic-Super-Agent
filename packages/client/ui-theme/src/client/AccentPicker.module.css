@@ -1,0 +1,54 @@
+.launcher {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 38px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: var(--dsw-alias-label-primary);
+  text-align: start;
+  font: inherit;
+  cursor: pointer;
+}
+
+.launcher > :first-child { margin-inline-end: auto; }
+
+@media (hover: hover) {
+  .launcher:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+
+.preview {
+  width: 17px;
+  height: 17px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: 50%;
+  corner-shape: round;
+}
+
+.dialog.dialog { width: min(510px, 100%); max-height: 100%; }
+.choices { display: grid; gap: 12px; }
+.group { margin: 0; }
+
+.band {
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 60%, transparent);
+  border-radius: 24px;
+  corner-shape: round;
+  background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) 20%, var(--dsw-alias-bg-base));
+  clip-path: inset(0 round 24px);
+}
+
+.band label, .swatch.swatch { width: 100%; height: 100%; }
+.swatch.swatch, .swatch.swatch > span { border-radius: 50%; corner-shape: round; }
+.swatch.swatch { border: 0; }
+
+.customRow { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
+.customRow > button { align-self: start; margin-block-start: 4px; }
+.custom.custom { width: 100%; max-width: none; margin: 0; }
+.editor.editor { position: relative; inset: auto; box-sizing: border-box; width: 100%; margin-block: 0 8px; }
+.editor[inert] { display: none; }
+.editorActions { display: flex; align-items: center; gap: 8px; }
+.editorActions input { box-sizing: border-box; }
+.editorActions > button { flex: none; }

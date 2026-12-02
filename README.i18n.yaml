@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write README.md
+/panoptic-super-pcs:
+  en: 20d141a7cd7ccd8e
+  zh: d4faf70515520639
+/panoptic-super-pcs/design-revision-v1-2:
+  en: 38ab56cec73da93b
+  zh: 9d24b60a7809e787
+/panoptic-super-pcs/architecture:
+  en: 46e4b0b8bc00ceed
+  zh: 1542bceb93e079c8
+/panoptic-super-pcs/lifecycle-and-memory:
+  en: 65921075f9a64521
+  zh: f1d4fabe7e45a720
+/panoptic-super-pcs/first-phase-workflow:
+  en: eb70cbd7af0413e3
+  zh: ffc0ba3402ac2d74
+/panoptic-super-pcs/current-features:
+  en: 29df4803b0902b30
+  zh: 70271e6a8e08e865
+/panoptic-super-pcs/desktop-and-web-interface:
+  en: 757b91d1597c11b0
+  zh: c5e7bfbf6847d800
+/panoptic-super-pcs/repository-structure:
+  en: 59ed906da6e4823e
+  zh: 2fbf4af01948f595
+/panoptic-super-pcs/documentation:
+  en: ecc2af9d6ada5cac
+  zh: 4036e9481bdf7703
+/panoptic-super-pcs/run-locally:
+  en: 17149f561cac61a6
+  zh: a18855a80f3662e6
+/panoptic-super-pcs/license:
+  en: 0d185cdd9380a227
+  zh: 4f235478a56d5d46

@@ -251,6 +251,28 @@
   transform: rotate(45deg);
 }
 
+/* beUI Collapsible reveal on the native disclosure, including its keyboard behavior. */
+@supports selector(::details-content) {
+  @media (prefers-reduced-motion: no-preference) {
+    .retryRow[data-pcs-disclosure] {
+      interpolate-size: allow-keywords;
+    }
+
+    .retryRow[data-pcs-disclosure]::details-content {
+      height: 0;
+      opacity: 0;
+      overflow: clip;
+      transition: height 240ms cubic-bezier(.22, 1, .36, 1), opacity 170ms ease-out,
+        content-visibility 240ms allow-discrete;
+    }
+
+    .retryRow[data-pcs-disclosure][open]::details-content {
+      height: auto;
+      opacity: 1;
+    }
+  }
+}
+
 .retryDetails {
   display: grid;
   gap: 2px;
@@ -298,6 +320,38 @@
   color: var(--dsw-alias-label-tertiary);
   font: var(--dsw-font-markdown-code-block-small);
 }
+
+.projectError {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+  font-size: var(--dsh-content-font-size-secondary, 13px);
+  line-height: 1.5;
+}
+
+.projectErrorCopy {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  color: var(--dsw-alias-label-secondary);
+  overflow-wrap: anywhere;
+}
+
+.projectErrorCopy strong { color: var(--dsw-alias-state-error-primary); font-weight: 500; }
+.projectError > button { flex: none; align-self: center; }
+.projectErrorDiagnostic {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  max-height: 50vh;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.projectErrorDiagnostic p { margin: 8px 0 0; white-space: pre-wrap; }
 
 .maxTokensTitle {
   margin-right: 6px;

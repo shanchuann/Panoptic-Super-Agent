@@ -10,6 +10,8 @@ import { DEFAULT_FONT_SIZES, type FontFamilies, type FontSizes, type ThemePrefer
 export interface AppearanceRowState {
   /** Persisted preference (selection state reads this, never the resolved active theme). */
   preference: ThemePreference
+  /** Browser-local RGB override, empty when the shipped accent is active. */
+  accent: string
   /** Service revision; -1 until first sync so revision 0 lands as a change. */
   revision: number
 }
@@ -17,6 +19,7 @@ export interface AppearanceRowState {
 /** Declared action shape giving the exported factory a stable return type. */
 type AppearanceRowActions = {
   sync: (draft: AppearanceRowState, preference: ThemePreference, revision: number) => void
+  setAccent: (draft: AppearanceRowState, color: string) => void
 }
 
 /**
@@ -25,13 +28,14 @@ type AppearanceRowActions = {
  */
 export function createAppearanceRowStore(): EngineStoreHandle<AppearanceRowState, AppearanceRowActions> {
   return defineStore({
-    init: (): AppearanceRowState => ({ preference: 'system', revision: -1 }),
+    init: (): AppearanceRowState => ({ preference: 'system', accent: '', revision: -1 }),
     actions: {
       sync: (d, preference: ThemePreference, revision: number) => {
         if (revision <= d.revision) return
         d.preference = preference
         d.revision = revision
       },
+      setAccent: (d, color: string) => { d.accent = color },
     },
   })
 }

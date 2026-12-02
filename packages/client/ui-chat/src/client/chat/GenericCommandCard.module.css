@@ -3,6 +3,11 @@
   flex-direction: column;
 }
 
+:global([data-pcs-frame]) .root {
+  padding-inline-start: 8px;
+  border-inline-start: 0.5px solid var(--dsw-alias-border-l2);
+}
+
 .leading {
   flex-shrink: 0;
 }

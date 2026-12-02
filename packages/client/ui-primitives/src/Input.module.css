@@ -36,3 +36,69 @@
 .input::placeholder {
   color: var(--dsw-alias-label-dimmed);
 }
+
+.registryField {
+  display: block;
+  box-sizing: border-box;
+  min-width: 0;
+  background: var(--pcs-control-surface);
+}
+
+.registryInput { border: 0; font: inherit; }
+.registryInput:focus { outline: none; }
+
+@media (forced-colors: active) {
+  .registryField:focus-within { outline: 2px solid Highlight; }
+}
+
+/* Multiline fields use the same palette and validation outline. */
+:global(body[data-pcs-beui]) .wrap {
+  box-sizing: border-box;
+  min-width: 0;
+  height: 44px;
+  padding-inline: 14px;
+  border-color: var(--pcs-control-stroke);
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--pcs-control-surface);
+}
+
+:global(body[data-pcs-beui]) .wrap:focus-within {
+  border-color: var(--pcs-control-accent);
+  box-shadow: 0 0 0 2px var(--pcs-control-ring);
+}
+
+:global(body[data-pcs-beui]) .wrap:has(.input[aria-invalid='true']) {
+  border-color: var(--dsw-alias-state-error-primary);
+}
+
+:global(body[data-pcs-beui]) .wrap:has(.input[aria-invalid='true']:focus) {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-error-primary) 25%, transparent);
+}
+
+:global(body[data-pcs-beui]) .wrap:has(.input:disabled) { opacity: .6; }
+:global(body[data-pcs-beui]) .input::placeholder { color: var(--pcs-control-muted); }
+
+@media (prefers-reduced-motion: no-preference) {
+  :global(body[data-pcs-beui]) .wrap { transition: border-color 200ms ease-out, box-shadow 200ms ease-out; }
+}
+
+@media (forced-colors: active) {
+  :global(body[data-pcs-beui]) .wrap:focus-within { outline: 2px solid Highlight; }
+}
+
+.wrap.multiline {
+  height: auto;
+  padding-block: 10px;
+  align-items: stretch;
+}
+
+.multiline .input {
+  box-sizing: border-box;
+  padding: 0;
+  resize: vertical;
+}
+
+:global(body[data-pcs-beui]) .wrap.multiline {
+  border-radius: var(--dsw-radius-xl);
+}

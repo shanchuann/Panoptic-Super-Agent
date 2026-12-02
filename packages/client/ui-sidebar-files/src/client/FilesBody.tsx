@@ -8,15 +8,16 @@
  * anything else is shown but refuses to open. The header uses the shared
  * PathLabel for the root, followed by reload and workspace directory actions.
  */
-import { useEffect, useLayoutEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { KeyboardEvent, ReactNode } from 'react'
 import clsx from 'clsx'
 import type { RemoteFailure } from '@deepseek-ai/dsh-api-remotes/client'
 import type {
   PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore, TranslateNS,
 } from '@deepseek-ai/dsh-client-ui-slots'
 import {
-  FileTypeIcon, IconFolderCloseRegular, IconFolderOpenRegular, IconRefreshOutlineRegular, Tooltip, classifyFileType,
+  FileTypeIcon, IconChevronRightOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
+  IconRefreshOutlineRegular, Tooltip, classifyFileType,
   IconPauseOutlineRegular, IconPlayOutlineRegular, PathLabel,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { fileAddressFor } from '@deepseek-ai/dsh-util-workspace-path'
@@ -26,6 +27,8 @@ import type { FilesInjected } from './face.ts'
 import type {} from './locales.ts'
 import type { FilesTabState, createFilesStore } from './store.ts'
 import css from './FilesBody.module.css'
+
+const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
 
 /** The body's composed props: the tab it draws, its store, its face, and its copy. */
 export type FilesBodyProps =
@@ -72,6 +75,7 @@ export function failureLine(t: TranslateNS<'sidebarFiles'>, failure: RemoteFailu
 /** What every level shares: the tab's tree and the two gestures. */
 interface TreeContext {
   readonly state: FilesTabState
+  readonly activeFile?: string | undefined
   readonly onToggle: (parent: string, path: string) => void
   readonly onOpen: (path: string) => void
   readonly t: TranslateNS<'sidebarFiles'>
@@ -84,7 +88,9 @@ function Entry({ parent, entry, tree }: { parent: string; entry: WorkspaceDirect
     const expanded = tree.state.expanded.includes(path)
     return (
       <li className={css.item} data-files-entry="directory" data-files-path={path}>
-        <button type="button" className={css.row} aria-expanded={expanded} onClick={() => { tree.onToggle(parent, path) }}>
+        <button type="button" className={css.row} data-files-node aria-expanded={expanded}
+          onClick={() => { tree.onToggle(parent, path) }}>
+          {projectHome && <IconChevronRightOutlineRegular className={css.chevron} size={14} aria-hidden="true" />}
           {expanded ? <IconFolderOpenRegular className={css.icon} /> : <IconFolderCloseRegular className={css.icon} />}
           <span className={css.name}>{entry.name}</span>
         </button>
@@ -95,7 +101,8 @@ function Entry({ parent, entry, tree }: { parent: string; entry: WorkspaceDirect
   if (entry.type === 'file') {
     return (
       <li className={css.item} data-files-entry="file" data-files-path={path}>
-        <button type="button" className={css.row} onClick={() => { tree.onOpen(path) }}>
+        <button type="button" className={css.row} data-files-node aria-current={tree.activeFile === path ? 'true' : undefined}
+          onClick={() => { tree.onOpen(path) }}>
           <FileTypeIcon kind={classifyFileType(entry.name)} size={16} className={css.fileIcon} />
           <span className={css.name}>{entry.name}</span>
         </button>
@@ -109,6 +116,35 @@ function Entry({ parent, entry, tree }: { parent: string; entry: WorkspaceDirect
       </span>
     </li>
   )
+}
+
+/** Arrow navigation through the loaded rows, in visible depth-first order. */
+function navigateTree(event: KeyboardEvent<HTMLDivElement>): void {
+  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (!(event.target instanceof HTMLButtonElement) || !event.target.matches('[data-files-node]')) return
+  const row = event.target
+  const folder = row.getAttribute('aria-expanded')
+  if (event.key === 'ArrowRight') {
+    if (folder === null) return
+    event.preventDefault()
+    if (folder === 'false') row.click()
+    else row.parentElement?.querySelector<HTMLButtonElement>('ul button[data-files-node]')?.focus()
+    return
+  }
+  if (event.key === 'ArrowLeft') {
+    event.preventDefault()
+    if (folder === 'true') row.click()
+    else row.closest('ul')?.parentElement?.closest('li')?.querySelector<HTMLButtonElement>('button[data-files-node]')?.focus()
+    return
+  }
+  if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return
+  const rows = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('button[data-files-node]')]
+  const index = rows.indexOf(row)
+  let next = index + (event.key === 'ArrowUp' ? -1 : 1)
+  if (event.key === 'Home') next = 0
+  if (event.key === 'End') next = rows.length - 1
+  event.preventDefault()
+  rows[next]?.focus()
 }
 
 /** One directory's rows: its state while listing, its entries once listed. */
@@ -147,6 +183,7 @@ export function FilesBody({
   const cwd = useSessions(sessions => sessions.byId[sessionId]?.cwd)
   const state = useStore(store => store.byTab[tab.id])
   const bodyRef = useRef<HTMLDivElement>(null)
+  const [activeFile, setActiveFile] = useState<string>()
   const scrollTopRef = useRef(0)
   // Come back where the reader was: loaded levels outlive the body in the
   // store, so a remounted tree lays out at its full height before this runs
@@ -182,9 +219,13 @@ export function FilesBody({
   if (state === undefined) return null
   const tree: TreeContext = {
     state,
+    activeFile: projectHome ? activeFile : undefined,
     onToggle: (parent, path) => { toggle(tab.id, parent, path, state.expanded, signal) },
     // Every row is under the tree's root, so its address is session-relative.
-    onOpen: (path) => { tabActions.openResource(fileAddressFor(sessionId, state.root, path)) },
+    onOpen: (path) => {
+      if (projectHome) setActiveFile(path)
+      tabActions.openResource(fileAddressFor(sessionId, state.root, path))
+    },
     t,
   }
   const reload = (): void => {
@@ -222,6 +263,8 @@ export function FilesBody({
         ref={bodyRef}
         className={css.body}
         data-files-body
+        data-pcs-file-tree={projectHome || undefined}
+        onKeyDown={projectHome ? navigateTree : undefined}
         onScroll={(event) => { scrollTopRef.current = event.currentTarget.scrollTop }}
       >
         <ul className={css.level}><Level path={state.root} tree={tree} /></ul>

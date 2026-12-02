@@ -16,6 +16,17 @@
   transition: grid-template-columns var(--ds-transition-duration-slow) var(--ds-ease-in-out);
 }
 
+@media (prefers-reduced-motion: no-preference) {
+  .frame[data-sidebar-animating]:has([data-project-sidebar]) {
+    transition-duration: 450ms;
+    transition-timing-function: cubic-bezier(.32, .72, 0, 1);
+  }
+
+  .frame[data-sidebar-animating][data-sidebar-collapsed]:has([data-project-sidebar]) {
+    transition-duration: 300ms;
+  }
+}
+
 /* Dragging writes widths at pointer cadence; easing them would detach the
    column from the handle. */
 .frame[data-dragging] {
@@ -67,6 +78,65 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.centerCol:has(> .workspaceHeader) {
+  --pcs-workspace-top-gap: 48px;
+  --pcs-workspace-bottom-gap: 12px;
+  --pcs-workspace-chrome: 0px;
+  --pcs-workspace-panel-offset: 0px;
+  --pcs-workspace-bar-top: calc(var(--pcs-workspace-top-gap) + var(--pcs-workspace-chrome) - var(--pcs-workspace-panel-offset));
+  --pcs-workspace-bar-height: 46px;
+  position: relative;
+}
+
+:global([data-platform='darwin']) .centerCol:has(> .workspaceHeader) {
+  --pcs-workspace-chrome: var(--dsh-frame-top-clearance, 0px);
+}
+
+.workspaceHeader {
+  flex: none;
+  position: relative;
+  margin-block-start: var(--pcs-workspace-bar-top);
+  margin-block-end: 8px;
+  z-index: 19;
+  -webkit-app-region: no-drag;
+}
+
+.workspaceHeaderRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 16px;
+  padding-inline: 24px;
+}
+
+.workspaceHeader:is(:has([data-pcs-project-leading]), :has([data-pcs-project-trailing])) .workspaceHeaderRow {
+  min-height: var(--pcs-workspace-bar-height);
+}
+
+.workspaceHeaderLeading,
+.workspaceHeaderTrailing { min-width: 0; }
+
+.workspacePanel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.workspaceNavHost {
+  container-type: inline-size;
+  display: grid;
+  flex: none;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  margin-block-end: calc(var(--pcs-workspace-bottom-gap) - var(--pcs-workspace-panel-offset));
+  margin-inline-end: calc(0px - var(--pcs-workspace-panel-offset));
+  padding: 4px 12px 0;
+  z-index: 19;
+  -webkit-app-region: no-drag;
 }
 
 /* macOS desktop: the frame goes transparent so window vibrancy reaches the
@@ -287,4 +357,55 @@
 
 .overlayLayer > * {
   pointer-events: auto;
+}
+
+.centerCol,
+:global([data-windows-titlebar]) .centerCol,
+:global([data-platform='darwin']) .centerCol {
+  background: var(--panoptic-canvas);
+}
+
+.frame:has([data-project-sidebar]) {
+  --panoptic-sidebar-surface: color-mix(in srgb, var(--dsw-specific-sidebar-fill), var(--dsw-alias-bg-layer-3) 65%);
+}
+
+:global(body:not([data-ds-dark-theme])) .frame[data-pcs-frame] {
+  --panoptic-canvas: #fff;
+  --panoptic-sidebar-surface: #fff;
+}
+
+:global([data-windows-titlebar]) .frame:has([data-project-sidebar])::before {
+  background: var(--panoptic-sidebar-surface, var(--dsw-specific-sidebar-fill));
+}
+
+.frame:has([data-project-sidebar]):has(> .centerCol[data-main-panel]:not([data-main-panel='panoptic-project-shelf'])) {
+  background: var(--panoptic-sidebar-surface);
+}
+
+/* Project views keep using the entire center track. Other panels use an inset. */
+.frame:has([data-project-sidebar]) > .centerCol[data-main-panel]:not([data-main-panel='panoptic-project-shelf']) {
+  --pcs-panel-margin: 8px;
+  --pcs-panel-stroke: 1px;
+  --pcs-workspace-panel-offset: calc(var(--pcs-panel-margin) + var(--pcs-panel-stroke));
+  min-height: 0;
+  margin: var(--pcs-panel-margin) var(--pcs-panel-margin) var(--pcs-panel-margin) 0;
+  border: var(--pcs-panel-stroke) solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-bg-base);
+  corner-shape: round;
+}
+
+.frame .sidebarCol[data-pcs-drawer-surface] {
+  z-index: 2;
+  border-inline-end: .5px solid var(--dsw-alias-border-l3);
+  border-start-end-radius: 16px;
+  border-end-end-radius: 16px;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-base);
+  box-shadow: 0 8px 24px -8px rgb(0 0 0 / .16);
+}
+
+.frame[data-sidebar-collapsed]:not([data-sidebar-animating]) .sidebarCol[data-pcs-drawer-surface] {
+  border-inline-end-width: 0;
+  box-shadow: none;
 }

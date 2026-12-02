@@ -17,7 +17,7 @@ export function useOpenFailureToast(): { toast: ReactNode; show: (text: string) 
   return {
     toast: banner === null
       ? null
-      : <Toast key={banner.seq} text={banner.text} icon={<IconWarningOutlineRegular />} onDone={dismiss} />,
+      : <Toast key={banner.seq} text={banner.text} tone="error" icon={<IconWarningOutlineRegular />} onDone={dismiss} />,
     show: (text) => {
       seq.current += 1
       setBanner({ seq: seq.current, text })

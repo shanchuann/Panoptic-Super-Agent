@@ -13,6 +13,7 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/clie
 import type { ShortcutCatalogEntry } from '@deepseek-ai/dsh-client-shortcuts/client'
 import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { ProductEventMap } from '@deepseek-ai/dsh-client-product-analytics/client'
+import type { AriaAttributes, ReactNode } from 'react'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface SlotMap {
@@ -54,6 +55,17 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      * package's 'sidebar' entry; each action receives only the column state.
      */
     'sidebar.footer.action': { kind: 'list'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
+    /** PCS profile launcher at the sidebar foot. */
+    'sidebar.profile': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps }
+    /** Search the authorized projects from the top of the PCS sidebar. */
+    'sidebar.project.search': { kind: 'single'; scope: 'root'; owner: { wide: boolean } }
+    /**
+     * Register the selected project's timeline launcher. It receives the column
+     * state and row class. The sidebar omits the row without a registration.
+     */
+    'sidebar.project.timeline': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps & { className: string } }
+    /** Optional compact controls beside the Settings button. */
+    'sidebar.settings.trailing': { kind: 'single'; scope: 'root' }
   }
 }
 
@@ -136,6 +148,15 @@ export interface SidebarSectionOwnerProps {
 export interface SidebarSettingsOwnerProps {
   /** Whether the sidebar renders wide content (false = 56px rail). */
   wide: boolean
+  /** Workspace toolbar presentation for the settings launcher, when used outside the column. */
+  renderTrigger?: (action: WorkspaceActionOptions) => ReactNode
+}
+
+/** Localized contents and disclosure state of a workspace toolbar action. */
+export interface WorkspaceActionOptions extends Pick<AriaAttributes, 'aria-current' | 'aria-expanded' | 'aria-haspopup' | 'aria-keyshortcuts'> {
+  label: string
+  icon: ReactNode
+  onClick: () => void
 }
 
 /** Owner share of an action rendered beside Settings at the sidebar foot. */
@@ -155,8 +176,12 @@ export type SidebarRootInjected = {
    * recent Workspace, or clear into the New Session pure view when none exist.
    */
   startSession: (workspaceId?: WorkspaceId) => void
+  /** Main panel key for the Projects launcher below More. */
+  projectPanelId?: MainPanelId | undefined
   /** Toggle the sidebar column through the layout service. */
   toggleSidebar: () => void
+  /** Set the workspace color scheme. */
+  setWorkspaceTheme: (scheme: 'light' | 'dark') => void
   /** Select the global panel addressed by a sidebar row. */
   selectPanel: (id: MainPanelId) => void
   /**
@@ -169,6 +194,8 @@ export type SidebarRootInjected = {
   trackEntryClick: (attributes: ProductEventMap['sidebar_menu_click']) => void
   /** Private reactive sources bound to framework selector hooks. */
   hooks: {
+    /** Resolved scheme, including the current system scheme when following it. */
+    workspaceTheme: ObservableSnapshot<'light' | 'dark'>
     panels: ObservableSnapshot<readonly SidebarPanelMetadata[]>
     shortcuts: ObservableSnapshot<readonly ShortcutCatalogEntry[]>
     /** Ids of unpinned panel launchers held in memory until plugin reload. */
@@ -194,5 +221,9 @@ export type SidebarRootComponentProps =
     | 'sidebar.workspaces'
     | 'sidebar.settings'
     | 'sidebar.footer.action'
+    | 'sidebar.profile'
+    | 'sidebar.project.timeline'
+    | 'sidebar.project.search'
+    | 'sidebar.settings.trailing'
   >
   & InjectFace<SidebarRootInjected> & PropsLocale<'sidebar'>

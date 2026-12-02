@@ -23,7 +23,7 @@ export function TriggerContent({ wide, t }: TriggerContentProps) {
   return (
     <>
       <IconSettingsOutlineMedium size={wide ? 16 : 18} />
-      {wide && <span className={css.triggerLabel}>{t('trigger')}</span>}
+      {wide && <span className={css.triggerLabel} data-pcs-settings-label>{t('trigger')}</span>}
     </>
   )
 }

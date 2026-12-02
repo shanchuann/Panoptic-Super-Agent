@@ -14,8 +14,9 @@
  * track but hides the outer resize handle. Everything arrives through the framework
  * shares — zero cordis or framework imports, zero self-made hooks.
  */
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { PcsToastProvider } from '@deepseek-ai/dsh-client-ui-primitives'
 import type {
   PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore,
 } from '@deepseek-ai/dsh-client-ui-slots'
@@ -24,6 +25,8 @@ import { DocumentTitle } from './DocumentTitle.tsx'
 import type { createLayoutStore } from './stores.ts'
 import css from './AppFrame.module.css'
 
+const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
+
 /** Full composed props: runtime share + child-slot render share + store share. */
 export type AppFrameProps =
   & PropsRuntime<'root'>
@@ -31,15 +34,20 @@ export type AppFrameProps =
   & PropsStore<ReturnType<typeof createLayoutStore>>
   & PropsLocale<'common'>
 
-/** Center column grid item (session-body building block). */
-function CenterColumn(props: { children?: ReactNode }) {
-  return <div className={css.centerCol}>{props.children}</div>
-}
-
-/** Subscribe to the main key without subscribing the column frame to each panel id. */
+/** Mount the selected view in the center track without subscribing the frame to its key. */
 function MainPanel({ usePanelInfo, renderSlot }: Pick<PropsRuntime<'root'>, 'usePanelInfo'> & PropsRenderSlots<'main'>) {
   const panelId = usePanelInfo(info => info.activePanelId)
-  return renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })
+  const panel = renderSlot('main', {}, { entryKey: panelId ?? 'conversation' })
+  return <div className={css.centerCol} data-main-panel={panelId ?? undefined}>
+    {projectHome && <header className={css.workspaceHeader} data-pcs-workspace-header>
+      <div className={css.workspaceHeaderRow}>
+        <div className={css.workspaceHeaderLeading} data-pcs-header-leading />
+        <div className={css.workspaceHeaderTrailing} data-pcs-header-trailing />
+      </div>
+    </header>}
+    {projectHome ? <div className={css.workspacePanel}>{panel}</div> : panel}
+    {projectHome && <footer className={css.workspaceNavHost} data-pcs-nav-host />}
+  </div>
 }
 
 /**
@@ -166,7 +174,7 @@ export function AppFrame({
   // Desktop reopen controls occupy the frame's shell.leading seat (macOS) or
   // the Windows caption row; neither platform keeps an icon rail.
   const darwin = document.documentElement.dataset.platform === 'darwin'
-  const collapsedWidth = darwin
+  const collapsedWidth = projectHome || darwin
     || document.documentElement.hasAttribute('data-windows-titlebar') ? 0 : SIDEBAR_COLLAPSED
   // Opening on a narrow frame collapses the left sidebar. Eligibility must
   // include that space before the occupant's first shown report arrives.
@@ -191,26 +199,27 @@ export function AppFrame({
   // Steady-state viewport updates stay instant (AppFrame.module.css), and so
   // does a toggle arriving together with a viewport change — that is the
   // responsive auto-collapse firing mid window-resize, where easing would
-  // chase the live window edge. The counter restarts the settle window when a
-  // re-toggle interrupts a running transition.
-  const [animating, setAnimating] = useState(0)
-  const trackToggle = `${sidebarCollapsed}:${layoutInfo.rightbarTrack}`
-  const previousToggle = useRef(trackToggle)
+  // chase the live window edge. A right-track change always uses shell timing.
+  const [animation, setAnimation] = useState<{ sidebarOnly: boolean } | null>(null)
+  const rightbarTrack = layoutInfo.rightbarTrack
+  const previousToggle = useRef({ sidebarCollapsed, rightbarTrack })
   const previousViewport = useRef(viewport)
   useLayoutEffect(() => {
     const viewportChanged = previousViewport.current !== viewport
     previousViewport.current = viewport
-    if (previousToggle.current === trackToggle) return
-    previousToggle.current = trackToggle
-    if (viewportChanged) return
-    setAnimating(token => token + 1)
-  }, [trackToggle, viewport])
+    const previous = previousToggle.current
+    const sidebarChanged = previous.sidebarCollapsed !== sidebarCollapsed
+    const rightbarChanged = previous.rightbarTrack !== rightbarTrack
+    previousToggle.current = { sidebarCollapsed, rightbarTrack }
+    if (viewportChanged || (!sidebarChanged && !rightbarChanged)) return
+    setAnimation({ sidebarOnly: sidebarChanged && !rightbarChanged })
+  }, [sidebarCollapsed, rightbarTrack, viewport])
   useEffect(() => {
-    if (animating === 0) return
+    if (animation === null) return
     const frame = frameRef.current
     /* v8 ignore next -- the ref is always attached by effect time: the frame div renders unconditionally. */
     if (frame === null) return
-    const settle = () => { setAnimating(0) }
+    const settle = () => { setAnimation(null) }
     const onTransitionEnd = (event: TransitionEvent) => {
       if (event.target === frame && event.propertyName === 'grid-template-columns') settle()
     }
@@ -220,7 +229,7 @@ export function AppFrame({
       frame.removeEventListener('transitionend', onTransitionEnd)
       clearTimeout(timer)
     }
-  }, [animating])
+  }, [animation])
   const onDragEnd = useCallback(() => { setDragging(false) }, [])
   const onSidebarStart = useCallback(() => { sidebarBase.current = colsRef.current.sidebar; setDragging(true) }, [])
   const onSidebarDrag = useCallback((dx: number) => {
@@ -254,11 +263,13 @@ export function AppFrame({
   // --dsh-frame-leading-clearance under the same collapsed condition.
   const leading = useMemo(() => renderSlot('shell.leading', {}), [renderSlot])
   const leadingMounted = darwin && sidebarCollapsed
+  const Shell = projectHome ? PcsToastProvider : Fragment
 
   return (
-    <div
+    <Shell><div
       ref={frameRef}
       className={css.frame}
+      data-pcs-frame={projectHome || undefined}
       style={{
         ...(document.documentElement.hasAttribute('data-windows-titlebar')
           ? { '--dsh-windows-sidebar-width': `${cols.sidebar}px` } : {}),
@@ -270,18 +281,20 @@ export function AppFrame({
       data-rightbar-fullscreen={layoutInfo.rightbarFullscreen || undefined}
       data-rightbar-instant={layoutInfo.rightbarInstant || undefined}
       data-dragging={dragging || undefined}
-      data-animating={animating > 0 || undefined}
+      data-animating={animation !== null || undefined}
+      data-sidebar-animating={animation?.sidebarOnly || undefined}
     >
       <DocumentTitle
         productTitle={productTitle}
         useSessions={useSessions}
         usePanelInfo={usePanelInfo}
       />
-      <div className={css.sidebarCol}>
+      <div className={css.sidebarCol} data-pcs-drawer-surface={projectHome || undefined}
+        inert={projectHome && sidebarCollapsed}>
         {sidebar}
       </div>
       <>
-        <CenterColumn>{main}</CenterColumn>
+        {main}
         <RightbarColumn>
           {renderSlot('rightbar', { width: normal.rightbar, viewportWidth: viewport, canShow: normal.rightbar > 0 })}
         </RightbarColumn>
@@ -302,6 +315,6 @@ export function AppFrame({
       {layoutInfo.rightbarShown && !layoutInfo.rightbarFullscreen && normal.rightbar > 0 && (
         <DragHandle side="rightbar" left={viewport - normal.rightbar} onStart={onRightbarStart} onDrag={onRightbarDrag} onEnd={onDragEnd} />
       )}
-    </div>
+    </div></Shell>
   )
 }

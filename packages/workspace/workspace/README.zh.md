@@ -83,6 +83,8 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
+PCS 可以为工作区登记主会话。项目登记处会保存首次调用提供的合格会话，或分配一个新标识。同一工作区的并发打开共用一次登记。
+
 <details>
 <summary>实现细节——点击展开</summary>
 

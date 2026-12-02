@@ -32,7 +32,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      */
     'settings.header': { kind: 'single'; scope: 'root'; owner: SettingsHeaderOwnerProps }
     /**
-     * Optional actions rendered in the content-column header before Close.
+     * Optional actions rendered at the foot of the settings navigation.
      * Registrants own visibility, behavior, copy, and failure presentation;
      * the shell supplies only the ordered render site.
      */

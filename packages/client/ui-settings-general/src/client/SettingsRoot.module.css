@@ -117,6 +117,21 @@
   outline: none;
 }
 
+.panel[data-pcs-settings-panel] {
+  gap: 0;
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-bg-base);
+}
+
+.panel[data-pcs-settings-panel] :is(.navTitle, .nav) {
+  background: var(--dsw-alias-bg-layer-2);
+  border-inline-end: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.panel[data-pcs-settings-panel] .navCell {
+  border-radius: var(--dsw-radius-lg);
+}
+
 /* Nav rail (figma .Setting-nav 501:29958): the 188px track's cells, pad
    (12,0), no own fill — the panel white shows through. */
 .nav {
@@ -335,3 +350,12 @@
    ui-web base.css's `body > :not(#root)` subtraction covers it wherever it
    overlaps a chrome row's drag — including above every column, which an in-root
    overlay could not promise once a chrome row declares drag itself. */
+
+/* Keep local configuration actions at the foot of the navigation rail. */
+.nav { display: flex; flex-direction: column; min-height: 0; }
+.nav .navList { flex: 1; min-height: 0; }
+.nav .actions { flex: none; justify-content: flex-start; padding: 8px 4px; }
+.header { justify-content: flex-end; }
+.accordionTrigger { font-family: inherit; }
+.accordionItems { display: grid; gap: 2px; }
+.navCell.childCell { height: 32px; padding-inline: 10px; font-size: 12px; }

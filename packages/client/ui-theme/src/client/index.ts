@@ -21,6 +21,7 @@ import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { AppearanceRowInjected } from './AppearanceRow.tsx'
 import { AppearanceRow } from './AppearanceRow.tsx'
+import { applyAccent, normalizeAccent, persistAccent, readAccent } from './accent-preference.ts'
 import type { FontSettingsInjected } from './FontSettingsGroup.tsx'
 import { FontSettingsGroup } from './FontSettingsGroup.tsx'
 import { createAppearanceRowStore, createFontRowStore } from './settings-store.ts'
@@ -603,6 +604,25 @@ export function apply(ctx: ClientContext): void {
 
   const store = createAppearanceRowStore()
   let bound: BoundActions<typeof store> | undefined
+  const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
+  let accent = projectHome ? readAccent() : ''
+  if (projectHome) ctx.effect(() => {
+    const body = document.body
+    body.setAttribute('data-pcs-beui', '')
+    applyAccent(accent)
+    return () => {
+      body.removeAttribute('data-pcs-beui')
+      applyAccent('')
+    }
+  }, 'ui-theme: PCS controls and accent')
+  const setAccent = (value: string): void => {
+    const color = value === '' ? '' : normalizeAccent(value)
+    if (color === undefined || color === accent) return
+    accent = color
+    applyAccent(color)
+    persistAccent(color)
+    bound?.setAccent(color)
+  }
   const fontStore = createFontRowStore()
   let fontBound: BoundActions<typeof fontStore> | undefined
   const sync = (snapshot: ThemeSnapshot): void => {
@@ -612,11 +632,13 @@ export function apply(ctx: ClientContext): void {
   ctx.on('theme/change', sync)
   const injected = (actions: BoundActions<typeof store>): AppearanceRowInjected => {
     bound = actions
+    actions.setAccent(accent)
     // Re-sync from the getter so no event is lost between registration and
     // first render (the store's revision guard drops stale duplicates).
     sync(theme.getTheme())
     return {
       setTheme: (id) => { theme.setTheme(id) },
+      ...projectHome ? { setAccent } : {},
     }
   }
   ctx.slots.inject('settings.general.item', () => ctx.slots.register({

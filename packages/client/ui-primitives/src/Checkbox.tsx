@@ -25,6 +25,12 @@ export function Checkbox({ checked, onChange, label, disabled = false, title, cl
     <label className={clsx(css.checkbox, className)} title={title}>
       <input type="checkbox" checked={checked} disabled={disabled}
         onChange={(event) => { onChange(event.target.checked) }} />
+      <span className={css.mark} aria-hidden="true">
+        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3"
+          strokeLinecap="round" strokeLinejoin="round">
+          <path d="M5 13l4 4L19 7" pathLength="1" />
+        </svg>
+      </span>
       <span>{label}</span>
     </label>
   )

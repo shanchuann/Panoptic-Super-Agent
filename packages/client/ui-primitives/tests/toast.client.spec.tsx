@@ -3,10 +3,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { Toast } from '../src/Toast.tsx'
+import { PcsToastProvider } from '../src/PcsToastProvider.tsx'
 
 afterEach(cleanup)
 
 describe('Toast', () => {
+  it('announces concurrent PCS notices and opens the latest status in the viewport stack', () => {
+    const stack = document.createElement('div')
+    stack.dataset.pcsToastStack = ''
+    document.body.appendChild(stack)
+    try {
+      render(<PcsToastProvider>
+        <Toast text="First notice" tone="success" onDone={vi.fn()} />
+        <Toast text="Second notice" tone="error" onDone={vi.fn()} />
+      </PcsToastProvider>)
+      const notices = [...stack.querySelectorAll<HTMLElement>('[aria-live] p')]
+      expect(notices.map(notice => notice.textContent)).toEqual(['First notice', 'Second notice'])
+      expect(stack.querySelector('section [data-toast-status="error"]')).not.toBeNull()
+    } finally {
+      cleanup()
+      stack.remove()
+    }
+  })
+
   it('announces its text and reports done after the hold-and-fade lifetime', () => {
     vi.useFakeTimers()
     try {

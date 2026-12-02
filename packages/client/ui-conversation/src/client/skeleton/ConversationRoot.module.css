@@ -4,7 +4,7 @@
   flex-direction: column;
   height: 100%;
   min-width: 0;
-  background: var(--dsw-alias-bg-base);
+  background: transparent;
 }
 
 /* 76px with its rule: the height of the Sidebar's tab strip and header row
@@ -475,6 +475,79 @@
   margin: 2px;
 }
 
+.root[data-project-home] .tabs {
+  display: none;
+}
+
+:global([data-pcs-frame]) .root[data-project-home] {
+  position: static;
+}
+
+.root[data-project-home] .header {
+  min-height: 0;
+  border: 0;
+  padding-block-end: 0;
+}
+
+:global([data-pcs-frame]) .root[data-project-home] .header {
+  position: absolute;
+  inset-block-start: var(--pcs-workspace-chrome, 0px);
+  inset-inline: 0;
+  z-index: 1;
+}
+
+.root[data-project-home]:not(:has([data-project-node-view])) :is(.titleCluster, .headerUtilities) {
+  display: none;
+}
+
+.root[data-project-home]:not(:has([data-project-node-view])) .headerCorner { margin-inline-start: auto; }
+.root[data-project-home]:has([data-project-node-view]) .headerUtilities { gap: 10px; }
+.root[data-project-home]:has([data-project-node-view]) .headerCorner { margin-inline-start: 10px; }
+
+.body[data-project-graph-mode] > .scrollBody {
+  position: relative;
+  overflow: hidden;
+}
+
+.body[data-project-graph-mode] > .widthHandle {
+  top: auto;
+  bottom: 4px;
+  z-index: 2;
+  height: max(0px, calc(var(--dsh-composer-height, 0px) - 8px));
+}
+
+.body[data-project-graph-mode] > .widthHandle[data-dragging] { z-index: 8; }
+
+.root[data-project-home] .widthHandle { display: none; }
+
+.projectCanvas {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.body[data-project-node-view] .projectCanvas { flex: none; }
+
+.body[data-project-node-view] .composerSeat { display: none; }
+
+.projectHistory:not([hidden]) {
+  --dsh-composer-height: 0px;
+  --dsh-conversation-viewport-height: 100cqh;
+
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: size;
+  scrollbar-width: none;
+}
+
+.projectHistory :global([data-actions-reveal]),
+.projectHistory :global([data-text-interaction-surface]) { display: none; }
+
 .root[data-phase='active'] .viewArea,
 .embeddedBody[data-content-phase='active'] .viewArea {
   flex: 1 0 auto;
@@ -504,6 +577,18 @@
     color-mix(in srgb, var(--dsw-alias-bg-base) 0%, transparent) 0px,
     var(--dsw-alias-bg-base) 36px
   );
+}
+
+.root[data-project-home] .body[data-project-graph-mode]:not([data-project-node-view]) > .scrollBody > .composerSeat {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 7;
+  background: none;
+  pointer-events: none;
+}
+
+.root[data-project-home] .composerSeat :global(:is([data-pcs-prompt], [data-conversation-composer-overlay], [data-slot='conversation.input.dock'])) {
+  pointer-events: auto;
 }
 
 /* An open @/slash menu (data-trigger-menu, ui-input-trigger) renders inside
