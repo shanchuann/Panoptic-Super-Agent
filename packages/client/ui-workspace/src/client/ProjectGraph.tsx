@@ -43,7 +43,15 @@ type GraphProps = PropsLocale<'projectGraph'> & InjectFace<Omit<GraphFace, 'hook
   & PropsHooks<GraphFace['hooks']> & Pick<PropsRuntime<'conversation.projectGraph'>, 'inputActions' | 'usePanelInfo' | 'sessionId'>
   & { useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot> }
 type Translate = GraphProps['t']
-type GraphNode = ProjectHistoryNode & { id: string; x: number; y: number; checked?: boolean }
+type GraphNode = ProjectHistoryNode & {
+  id: string
+  x: number
+  y: number
+  checked?: boolean
+  taskStatus?: NonNullable<WorkspaceProjectGraph['tasks'][number]['status']>
+  evidenceCount?: number
+  artifactCount?: number
+}
 type GraphEdge = { from: GraphNode; to: GraphNode; dependency?: boolean }
 /** Camera shared with the sidebar zoom controls. Translation is in graph coordinates. */
 export interface GraphCamera { readonly x: number; readonly y: number; readonly scale: number }
@@ -90,14 +98,20 @@ function ring(index: number, count: number, radius: number): Pick<GraphNode, 'x'
   return { x: Math.cos(angle) * radius, y: Math.sin(angle) * radius * 0.8 }
 }
 
-function layout(project: WorkspaceView, state: WorkspaceProjectGraph | undefined, t: Translate) {
+function layout(
+  project: WorkspaceView, state: WorkspaceProjectGraph | undefined, board: ReturnType<typeof buildProjectBoard>, t: Translate,
+) {
   const center: GraphNode = { id: 'project', kind: 'project', label: project.title, x: 0, y: 0,
     ...(state?.goal === undefined ? {} : { detail: state.goal }),
     ...(state?.sourceSeq === undefined ? {} : { seq: state.sourceSeq }) }
   const tasks: GraphNode[] = (state?.tasks ?? []).map((task, index, list) => {
     const seq = task.evidence?.seq ?? state?.sourceSeq
+    const card = task.id === undefined ? undefined : board.byTask.get(task.id)
     return {
       id: `task:${index}`, kind: 'task', label: task.title, detail: task.acceptance, checked: task.evidence !== undefined,
+      ...(card === undefined ? {} : {
+        taskStatus: card.task.status, evidenceCount: card.evidenceCount, artifactCount: card.artifacts.length,
+      }),
       ...(seq === undefined ? {} : { seq }), ...ring(index, list.length, list.length > 7 ? 215 : 166),
     }
   })
@@ -202,8 +216,10 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
             className={css.edge} data-link={from.id === focused || to.id === focused ? 'highlight' : dependency === true ? 'dependency' : 'relation'} />)}
           {nodes.map((node) => {
             const size = node.kind === 'project' ? 14 : node.kind === 'task' ? 8 : 5
-            return <g key={node.id} role="button" tabIndex={0} aria-label={`${t(node.kind)} · ${node.label}`}
-              aria-describedby={node.id === focused ? previewId : undefined} data-graph-node={node.kind}
+            const status = node.taskStatus === undefined ? undefined : t(`taskStatus.${node.taskStatus}`)
+            const label = [t(node.kind), node.label, status].filter(part => part !== undefined).join(' · ')
+            return <g key={node.id} role="button" tabIndex={0} aria-label={label}
+              aria-describedby={node.id === focused ? previewId : undefined} data-graph-node={node.kind} data-task-state={node.taskStatus}
               data-muted={hover !== undefined && !linked.has(node.id)}
               data-checked={node.checked} className={css.node} transform={`translate(${node.x} ${node.y})`}
               onPointerEnter={(event) => { preview(node.id, event.currentTarget) }} onPointerLeave={() => { setHover(undefined) }}
@@ -216,6 +232,9 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
               <circle className={css.orbit} r={size + 4} />
               <circle className={css.core} r={size} />
               <text y={size + 21} textAnchor="middle" className={css.nodeLabel}>{node.label.length > 22 ? `${node.label.slice(0, 21)}…` : node.label}</text>
+              {status !== undefined && <text y={size + 37} textAnchor="middle" className={css.nodeStatus} aria-hidden="true">
+                {status}
+              </text>}
             </g>
           })}
         </g>
@@ -226,6 +245,10 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
           <span>{t(previewNode.kind)}</span>
           <strong>{previewNode.label}</strong>
           {previewNode.kind === 'task' && <p>{t(previewNode.checked === true ? 'recorded' : 'waiting')}</p>}
+          {previewNode.taskStatus !== undefined && <p>{t(`taskStatus.${previewNode.taskStatus}`)}</p>}
+          {previewNode.evidenceCount !== undefined && previewNode.artifactCount !== undefined && <p>
+            {t('graphCounts', { evidence: previewNode.evidenceCount, artifacts: previewNode.artifactCount })}
+          </p>}
           {previewNode.detail !== undefined && <p>{previewNode.detail}</p>}
           {previewNode.tool !== undefined && <p>{t('tool')} · {previewNode.tool}</p>}
           {previewNode.seq !== undefined && <p>{t('event', { seq: previewNode.seq })}</p>}
@@ -290,7 +313,7 @@ export function ProjectGraph({
   const snapshot = workspaceId !== undefined && loaded?.id === workspaceId ? loaded : undefined
   const board = useMemo(() => buildProjectBoard(snapshot?.data), [snapshot?.data])
   const { nodes, edges } = useMemo(() => project === undefined ? { nodes: [], edges: [] }
-    : layout(project, snapshot?.data, t), [project, snapshot?.data, t])
+    : layout(project, snapshot?.data, board, t), [project, snapshot?.data, board, t])
   const node = history?.node
   const select = (item: GraphNode): void => {
     if (workspaceId !== undefined) {

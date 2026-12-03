@@ -77,13 +77,19 @@
 [data-graph-node='decision'] { --node-color: var(--graph-decision); }
 [data-graph-node='constraint'] { --node-color: var(--graph-constraint); }
 [data-graph-node='pending'] { --node-color: var(--graph-pending); }
+.node:is([data-task-state='ready'], [data-task-state='assigned'], [data-task-state='running'], [data-task-state='verifying']) {
+  --node-color: var(--dsw-alias-state-business-primary);
+}
+.node[data-task-state='done'] { --node-color: var(--dsw-alias-state-success-primary); }
+.node:is([data-task-state='blocked'], [data-task-state='waiting_input']) { --node-color: var(--dsw-alias-state-warn-label); }
+.node[data-task-state='failed'] { --node-color: var(--dsw-alias-state-error-primary); }
 .node { color: var(--node-color); cursor: pointer; transition: opacity 180ms ease; }
 .node[data-muted='true'] { opacity: 0.42; }
 .core { fill: currentColor; stroke: var(--dsw-alias-bg-base); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .orbit { fill: none; stroke: currentColor; opacity: 0.32; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .node:focus { outline: none; }
 .node:is(:focus-visible, :hover) .core { stroke: var(--graph-accent); stroke-width: 3; }
-.nodeLabel {
+.nodeLabel, .nodeStatus {
   font-size: 13px;
   fill: var(--dsw-alias-label-primary);
   paint-order: stroke;
@@ -91,6 +97,8 @@
   stroke-width: 3;
   stroke-linejoin: round;
 }
+
+.nodeStatus { font-size: 11px; fill: var(--dsw-alias-label-secondary); }
 
 .camera {
   display: flex;
