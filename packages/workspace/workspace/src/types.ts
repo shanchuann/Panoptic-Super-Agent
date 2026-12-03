@@ -35,6 +35,31 @@ export type ProjectRunStatus =
 /** Durable project artifact state. */
 export type ProjectArtifactStatus = 'draft' | 'candidate' | 'verified' | 'delivered' | 'rejected'
 
+/** Owner-only summary of a recoverable project attempt. */
+export interface WorkspaceProjectRecovery {
+  readonly run?: {
+    readonly id: ProjectRunId
+    readonly taskId: ProjectTaskId
+    readonly status: ProjectRunStatus
+    readonly reason: string
+    readonly checkpoint?: {
+      readonly turn: number
+      readonly step: number
+      readonly lastTool?: { readonly callId: string; readonly seq: number }
+    }
+  }
+  readonly outstanding: readonly { readonly id: string; readonly tool: string; readonly state: string }[]
+  readonly review?: {
+    readonly operationId: string
+    readonly approvalId: string
+    readonly findings: string
+    readonly actor: string
+    readonly at: number
+  }
+  readonly next: 'inspect-and-review' | 'resume-task' | 'retry-task-after-inspection' | 'continue-with-reviewed-evidence'
+}
+
+
 declare module '@deepseek-ai/dsh-typert-protocol' {
   interface TypertResourceMap {
     /** One Workspace; the Workspace Controller registers its default `workspaceId` wire field. */

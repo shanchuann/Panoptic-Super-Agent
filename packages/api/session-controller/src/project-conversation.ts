@@ -226,7 +226,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       order: scope.systemPrompt.getContextOrder('WEB_SURFACE'),
       required: true,
       interpolate: false,
-      text: () => `Current project state. Session event numbers identify the source or verification result.\n${JSON.stringify(projects.context(projectId))}`,
+      text: () => {
+        const state = 'Current project state. Session event numbers identify the source or verification result.\n'
+          + JSON.stringify(projects.context(projectId))
+        const recovery = projects.recoverySummary(projectId)
+        return recovery === undefined ? state : state + '\nProject recovery. Inspect unresolved effects before retrying.\n' + JSON.stringify(recovery)
+      },
     }))
 
     scope.on('tools/pre-execute', async (exec, next) => {
@@ -321,7 +326,10 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       } }, render: renderReceipt },
       async execute(args, exec) {
         exec.signal.throwIfAborted()
-        await projects.settle(projectId, args.operation_id, 'reviewed')
+        const approval = await authorizationFor(exec.rootCallId)
+        if (approval === undefined) throw new HarnessError('An approved review is required to clear the effect.', 'PROJECT_REVIEW_APPROVAL_REQUIRED')
+        const { seq: _seq, ...source } = await commandFor(exec.rootCallId)
+        await projectTool(() => projects.reviewOperation(projectId, args.operation_id, args.findings, approval, source))
         return { operation: args.operation_id }
       },
     })))

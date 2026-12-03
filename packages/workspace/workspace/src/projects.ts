@@ -6,7 +6,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import type { ProjectArtifactId, ProjectGoalId, ProjectRunId, ProjectTaskId, WorkspaceId } from './types.ts'
+import type { ProjectArtifactId, ProjectGoalId, ProjectRunId, ProjectTaskId, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
 
 import {
   ARTIFACT_EDGES, RUN_EDGES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
@@ -224,6 +224,67 @@ export class ProjectRegistry {
       })
     })
   }
+
+  /**
+   * Clear a reviewed effect without executing it again.
+   * @param id - Project Workspace identity.
+   * @param operationId - Outstanding operation.
+   * @param findings - Inspection summary presented to the approver.
+   * @param approvalId - Existing allowed-once Session approval for this review.
+   * @param source - Review command attribution.
+   */
+  async reviewOperation(id: WorkspaceId, operationId: string, findings: string, approvalId: string,
+    source: ProjectCommand): Promise<void> {
+    await this.change(id, source, 'operation', operationId, (current) => {
+      const item = current.operations.find(operation => operation.id === operationId)
+      if (item === undefined || !outstandingOperation(item) || item.state === 'executing') {
+        throw new ProjectCommandError(item?.state ?? 'absent', 'reviewed', 'operation-not-reviewable')
+      }
+      const summary = findings.trim()
+      if (!summary || summary.length > 2000 || !approvalId) {
+        throw new ProjectCommandError(item.state, 'reviewed', 'findings-and-approval-required')
+      }
+      const next = replaceOperation(current, { ...item, state: 'reviewed',
+        review: { ...source, approvalId, findings: summary, at: Date.now() },
+      })
+      return [appendAudit(next, source, 'operation.reviewed', item.id, item.state, 'reviewed'), undefined]
+    })
+  }
+
+  /**
+   * Summarize the most recent incomplete attempt and the recovery action required.
+   * @param id - Project Workspace identity.
+   * @returns Bounded references and the latest approved review, or undefined when there is no recovery information.
+   */
+  recoverySummary(id: WorkspaceId): WorkspaceProjectRecovery | undefined {
+    const current = this.visibleRecord(id)
+    if (current === undefined) return undefined
+    const last = current.runs.at(-1)
+    const checkpoint = last?.checkpoint
+    const run = last !== undefined && (last.status === 'paused' || last.reason === 'interrupted')
+      ? {
+        id: last.id, taskId: last.taskId, status: last.status, reason: last.reason ?? 'waiting-input',
+        ...(checkpoint === undefined ? {} : {
+          checkpoint: { turn: checkpoint.turn, step: checkpoint.step,
+            ...(checkpoint.lastTool === undefined ? {} : { lastTool: { ...checkpoint.lastTool } }),
+          },
+        }),
+      } : undefined
+    const outstanding = current.operations.filter(outstandingOperation).slice(0, 3)
+      .map(({ id: operationId, tool, state }) => ({ id: operationId, tool, state }))
+    const reviewed = current.operations.findLast(item => item.review !== undefined)
+    const review = reviewed?.review === undefined ? undefined : { operationId: reviewed.id,
+      approvalId: reviewed.review.approvalId, findings: reviewed.review.findings,
+      actor: reviewed.review.actor, at: reviewed.review.at,
+    }
+    if (run === undefined && outstanding.length === 0 && review === undefined) return undefined
+    return {
+      ...(run === undefined ? {} : { run }), outstanding, ...(review === undefined ? {} : { review }),
+      next: outstanding.length > 0 ? 'inspect-and-review' : run?.status === 'paused' ? 'resume-task'
+        : run === undefined ? 'continue-with-reviewed-evidence' : 'retry-task-after-inspection',
+    }
+  }
+
 
   /**
    * Save the final tool receipt and advance the active attempts' checkpoints.

@@ -8,6 +8,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, SessionActivity, WorkspaceId,
+  WorkspaceProjectRecovery,
 } from '@deepseek-ai/dsh-workspace/types'
 
 export type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
@@ -208,4 +209,5 @@ export interface WorkspaceProjectGraph {
   }[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
   readonly pending: readonly { readonly id: string; readonly tool: string }[]
+  readonly recovery?: WorkspaceProjectRecovery
 }

@@ -109,6 +109,7 @@ export class WorkspaceController extends TypertRemoteService {
     const projects = this.ctx.workspaceRegistry.projects
     const { plan, decisions, pendingOperations } = projects.context(workspaceId)
     const state = projects.readProject(workspaceId)
+    const recovery = projects.recoverySummary(workspaceId)
     const tasks = state?.tasks ?? []
     const byStep = new Map(tasks.filter(task => task.plan?.revision === plan?.revision && task.plan !== undefined)
       .map(task => [task.plan?.step, task]))
@@ -139,6 +140,7 @@ export class WorkspaceController extends TypertRemoteService {
       }),
       decisions: decisions.flatMap(({ key, value, sourceSeq }) => value === null ? [] : [{ key, value, sourceSeq }]),
       pending: pendingOperations,
+      ...(recovery === undefined ? {} : { recovery }),
     }
   }
 
