@@ -93,6 +93,9 @@
   cursor: pointer;
 }
 
-.agentTrigger:hover,
 .agentTrigger:focus-visible { background: var(--dsw-alias-interactive-bg-hover); }
+
+@media (hover: hover) and (pointer: fine) {
+  .agentTrigger:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
 .agentTrigger[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }

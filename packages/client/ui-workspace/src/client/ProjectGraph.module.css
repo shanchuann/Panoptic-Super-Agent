@@ -88,7 +88,11 @@
 .core { fill: currentColor; stroke: var(--dsw-alias-bg-base); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .orbit { fill: none; stroke: currentColor; opacity: 0.32; stroke-width: 1; vector-effect: non-scaling-stroke; }
 .node:focus { outline: none; }
-.node:is(:focus-visible, :hover) .core { stroke: var(--graph-accent); stroke-width: 3; }
+.node:focus-visible .core { stroke: var(--graph-accent); stroke-width: 3; }
+
+@media (hover: hover) and (pointer: fine) {
+  .node:hover .core { stroke: var(--graph-accent); stroke-width: 3; }
+}
 .nodeLabel, .nodeStatus {
   font-size: 13px;
   fill: var(--dsw-alias-label-primary);
@@ -104,7 +108,7 @@
   display: flex;
   flex: none;
   align-items: center;
-  border: 1px solid var(--dsw-alias-border-l3);
+  border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-layer-2);
   font-variant-numeric: tabular-nums;
@@ -113,7 +117,7 @@
   min-height: 30px;
   padding: 0 7px;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -122,7 +126,9 @@
 }
 .camera button:nth-child(2) { min-width: 48px; }
 .camera button:disabled { opacity: 0.45; cursor: default; }
-.camera button:hover:enabled { background: var(--dsw-alias-interactive-bg-hover); }
+@media (hover: hover) and (pointer: fine) {
+  .camera button:hover:enabled { background: var(--dsw-alias-interactive-bg-hover); }
+}
 
 .preview {
   position: absolute;
@@ -156,7 +162,7 @@
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0;
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--dsw-elevation-prominent);

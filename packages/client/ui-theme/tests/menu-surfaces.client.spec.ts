@@ -62,9 +62,11 @@ describe('shared menu material', () => {
     expect(menuViolations('<MenuSurface><div role="listbox" /></MenuSurface>')).toEqual([])
   })
 
-  it('requires shared material outside the schedule-owned menu and clock picker', () => {
+  it('requires shared material outside the documented menu and dialog exceptions', () => {
     expect(sourceFiles().flatMap(file => menuViolations(readFileSync(file, 'utf8'))
       .map(role => `${relative(packages, file).replaceAll('\\', '/')}: ${role}`))).toEqual([
+      // The results list is inside the beUI command palette dialog, which already owns its surface (DEC-34).
+      'client/ui-primitives/src/beui/components/motion/command-palette.tsx: listbox',
       'client/ui-schedule/src/client/ClockPicker.tsx: listbox',
       'client/ui-schedule/src/client/TaskMenu.tsx: menu',
     ])

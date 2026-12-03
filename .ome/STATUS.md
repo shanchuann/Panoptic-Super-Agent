@@ -1,9 +1,13 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
-- 当前阶段为 **U-003 只读项目看板与 U-001 图谱状态**。验证见 [U-003 证据](evidence/U-003/README.md)。
+- 当前完成 **B-006 GUI 基线修复**。下一增量为 U-001b 收件箱。
 - 日期：2026-12-03
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
+
+## 2026-12-03 GUI 基线修复
+
+主分支基线为 52 项失败。B-006 修复后在同一 Windows 主机全量通过 11,879 项，失败为零，7 项跳过与基线相同。核对见 [B-006 验收](evidence/B-006/after.md)。
 
 ## 2026-12-03 只读项目看板
 

@@ -11,6 +11,7 @@ import type { MainPanelId } from '@deepseek-ai/dsh-client-ui-layout/client'
 import type { TrackProductEvent } from '@deepseek-ai/dsh-client-product-analytics/client'
 import { HeaderLeadingControls } from '../src/client/HeaderLeadingControls.tsx'
 import { apply as hostApply } from '../src/index.ts'
+import { provideSidebarTestTheme } from './test-theme.ts'
 
 const owners = new Set<Fiber>()
 afterEach(async () => {
@@ -35,10 +36,9 @@ async function bench(declare = true) {
   await ctx.plugin(SlotRegistry).await()
   const layout = { toggleSidebar: vi.fn(), selectPanel: vi.fn() }
   const uiWorkspace = { startSession: vi.fn() }
-  const setTheme = vi.fn()
   ctx.provide('shortcuts', { catalog: createSnapshotStore([]) } as never)
   ctx.provide('layout', layout)
-  ctx.provide('theme', { getTheme: () => ({ active: { colorScheme: 'light' } }), setTheme } as never)
+  const setTheme = provideSidebarTestTheme(ctx)
   ctx.provide('uiWorkspace', uiWorkspace as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   const slots = ctx.get('slots') as SlotRegistry

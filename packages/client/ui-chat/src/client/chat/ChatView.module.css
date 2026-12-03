@@ -320,6 +320,7 @@
   height: 18px;
   flex: none;
   border-radius: 50%;
+  corner-shape: round;
   background: radial-gradient(circle, currentColor 2px, transparent 3px);
 }
 
