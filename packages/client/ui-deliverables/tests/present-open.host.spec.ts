@@ -132,12 +132,21 @@ describe('Presented workspace file native open route', () => {
   })
 
   it('opens external regular files through absolute and relative paths but refuses final symlinks', async () => {
-    const { root, cwd, file, open, opener } = await fixture()
+    const { root, cwd, ctx, file, open, opener } = await fixture()
     const outside = join(root, 'outside.txt')
     await writeFile(outside, 'outside')
     const source = join(cwd, file.path)
     await unlink(source)
-    await symlink(outside, source)
+    try {
+      await symlink(outside, source, 'file')
+    } catch (error: unknown) {
+      if (process.platform !== 'win32' || !(error instanceof Error) || !('code' in error) || error.code !== 'EPERM') throw error
+      // Windows without file-link privileges can still exercise the real no-follow policy.
+      await writeFile(source, 'link probe target')
+      const entry = await ctx.fs.lstat(file.path, { cwd })
+      if (entry === undefined) throw new Error('Missing Windows link probe target')
+      vi.spyOn(ctx.fs, 'lstat').mockResolvedValueOnce({ ...entry, type: 'symlink' })
+    }
     expect((await open()).status).toBe(404)
     expect(opener).not.toHaveBeenCalled()
     for (const path of ['../outside.txt', outside]) {
