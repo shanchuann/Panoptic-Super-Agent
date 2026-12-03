@@ -64,6 +64,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
      * state and row class. The sidebar omits the row without a registration.
      */
     'sidebar.project.timeline': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps & { className: string } }
+    /** PCS task board action for the current project. */
+    'sidebar.project.board': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps & { className: string } }
     /** Optional compact controls beside the Settings button. */
     'sidebar.settings.trailing': { kind: 'single'; scope: 'root' }
   }
@@ -223,6 +225,7 @@ export type SidebarRootComponentProps =
     | 'sidebar.footer.action'
     | 'sidebar.profile'
     | 'sidebar.project.timeline'
+    | 'sidebar.project.board'
     | 'sidebar.project.search'
     | 'sidebar.settings.trailing'
   >

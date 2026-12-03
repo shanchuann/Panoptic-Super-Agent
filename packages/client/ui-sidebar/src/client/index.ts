@@ -101,6 +101,7 @@ export function apply(ctx: ClientContext): void {
       'sidebar.profile': { kind: 'single', scope: 'root' },
       'sidebar.project.search': { kind: 'single', scope: 'root' },
       'sidebar.project.timeline': { kind: 'single', scope: 'root' },
+      'sidebar.project.board': { kind: 'single', scope: 'root' },
       'sidebar.settings.trailing': { kind: 'single', scope: 'root' },
     },
     inject: injectProps,
