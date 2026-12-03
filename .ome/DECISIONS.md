@@ -53,6 +53,8 @@
 | DEC-31 | 项目任务与 Run 沿用 project v1 单文件存储；工作区删除完成项包含项目清理和不含内容的审计；导入分配新主会话并保留来源引用 | 已确认 | 2026-12-03 | [项目状态契约](contracts/project-state.md) | P-001、P-003 |
 | DEC-32 | 主会话用持久回合结果收口 Run。验证成功为 succeeded，普通未完为 paused，用户停止为 cancelled，模型错误或最后一次副作用失败为 failed。Host 关闭留下运行供重开对账，重开后未结束的尝试记为 interrupted。暂停恢复原 Run，失败或阻塞在约束满足后先 retry。待核对副作用阻塞后续写入，只有已保存回执、已知文件状态或获批人审能解除。每个 Run 保留最新引用式检查点 | 已确认 | 2026-12-03 | [Agent Runtime](contracts/agent-runtime.md) | [P-003](tasks/P-003.md) |
 
+| DEC-33 | U-003 从左栏进入，图谱仍是项目默认视图。图谱、看板、任务详情和项目产物库共用 projectGraph。失败与取消单独归入已结束列，便于区分成功交付。看板只读，状态命令留给 U-003b | 已确认 | 2026-12-03 | [交互设计](design/interaction.md) | [U-003](tasks/U-003.md) |
+
 ## 3. 未决（不计入已确认）
 
 | ID | 问题 | 责任方 | 备注 |

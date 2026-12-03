@@ -115,6 +115,11 @@ export class WorkspaceController extends TypertRemoteService {
       .map(task => [task.plan?.step, task]))
     const taskFields = (task: typeof tasks[number]) => ({
       id: task.id, status: task.status, ...(task.runId === undefined ? {} : { runId: task.runId }),
+      criteria: task.acceptance, blockedBy: task.blockedBy, updatedAt: task.updatedAt,
+      ...(task.role === undefined ? {} : { role: task.role }),
+      ...(task.missing === undefined ? {} : { missing: task.missing }),
+      evidenceCount: task.evidence.length,
+      evidenceItems: task.evidence.filter(item => item.sessionId === state?.sessionId).map(({ seq, tool }) => ({ seq, tool })),
     })
     const steps = (plan?.steps ?? []).map(({ title, acceptance, evidence }, index) => {
       const task = byStep.get(index)
@@ -130,17 +135,23 @@ export class WorkspaceController extends TypertRemoteService {
         ...(evidence === undefined ? {} : { evidence: { seq: evidence.seq, tool: evidence.tool } }),
       }
     })
+    const tasksByRun = new Map(state?.runs.map(run => [run.id, run.taskId]))
+    const standaloneGoal = tasks.length === 0 ? undefined : state?.goals.findLast(goal => goal.status === 'active')?.description
     return {
-      ...(plan === undefined ? {} : { revision: plan.revision, goal: plan.goal, sourceSeq: plan.fromSeq }),
+      ...(plan === undefined ? standaloneGoal === undefined ? {} : { goal: standaloneGoal }
+        : { revision: plan.revision, goal: plan.goal, sourceSeq: plan.fromSeq }),
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
       ...(state === undefined || tasks.length === 0 ? {} : {
-        runs: state.runs.map(({ id, taskId, status, artifactIds }) => ({
-          id, taskId, status, ...(artifactIds === undefined ? {} : { artifactIds }),
+        runs: state.runs.map(({ id, taskId, status, executor, startedAt, endedAt, artifactIds }) => ({
+          id, taskId, status, executor, startedAt, ...(endedAt === undefined ? {} : { endedAt }),
+          ...(artifactIds === undefined ? {} : { artifactIds }),
         })),
-        artifacts: state.artifacts.map(({ id, runId, path, version, sha256, bytes, status }) => ({
-          id, runId, path, version, sha256, status, ...(bytes === undefined ? {} : { bytes }),
-        })),
+        artifacts: state.artifacts.map(({ id, runId, path, version, sha256, bytes, status }) => {
+          const taskId = tasksByRun.get(runId)
+          return { id, runId, path, version, sha256, status, ...(bytes === undefined ? {} : { bytes }),
+            ...(taskId === undefined ? {} : { taskId }) }
+        }),
       }),
       decisions: decisions.flatMap(({ key, value, sourceSeq }) => value === null ? [] : [{ key, value, sourceSeq }]),
       pending: pendingOperations,

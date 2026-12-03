@@ -161,15 +161,26 @@ describe('WorkspaceController commands', () => {
       runId: run.id, path: 'reports/release.md', status: 'draft', sha256: 'a'.repeat(64),
       evidence: { seq: 18, tool: 'read', sha256: 'b'.repeat(64), sessionId },
     }, command)
+    const separate = await projects.createTask(workspaceId, {
+      goalId: task.goalId, title: 'Publish', acceptance: ['Review', 'Send'], role: 'reviewer',
+    }, command)
+    await projects.transitionTask(workspaceId, separate.id, { to: 'blocked', missing: ['Release date'] }, command)
     const state = projects.readProject(workspaceId)
     expect(controller.projectGraph(workspaceId, signal)).toMatchObject({
       revision: 1, sourceSeq: 10, goal: 'Release',
-      tasks: [{ id: task.id, title: 'Read', acceptance: 'Read the notes', status: 'running', runId: run.id },
-        { id: next.id, status: 'backlog' }],
-      runs: [{ id: run.id, taskId: task.id, status: 'running' }],
-      artifacts: [{ id: artifact.id, runId: run.id, path: artifact.path, version: 1, sha256: artifact.sha256, status: 'draft' }],
+      tasks: [{ id: task.id, title: 'Read', acceptance: 'Read the notes', status: 'running', runId: run.id,
+        criteria: ['Read the notes'], updatedAt: expect.any(Number), evidenceCount: 0, blockedBy: [] },
+      { id: next.id, status: 'backlog', blockedBy: [task.id] },
+      { id: separate.id, status: 'blocked', role: 'reviewer', missing: ['Release date'], criteria: ['Review', 'Send'] }],
+      runs: [{ id: run.id, taskId: task.id, status: 'running', executor: sessionId, startedAt: run.startedAt }],
+      artifacts: [{ id: artifact.id, runId: run.id, taskId: task.id, path: artifact.path, version: 1, sha256: artifact.sha256, status: 'draft' }],
     })
     expect(projects.readProject(workspaceId)).toEqual(state)
+    await projects.verify(workspaceId, 1, 0, { seq: 19, tool: 'read', sha256: 'c'.repeat(64) }, command)
+    expect(controller.projectGraph(workspaceId, signal)).toMatchObject({
+      tasks: [{ evidenceCount: 1, evidenceItems: [{ seq: 19, tool: 'read' }] }, {}, {}],
+      runs: [{ status: 'succeeded', endedAt: expect.any(Number) }],
+    })
     expect(() => followerContext(ctx, { kind: 'test-guest', guest: 'untrusted' }).workspaceController
       .projectGraph(workspaceId, signal)).toThrow(expect.objectContaining({ code: 'workspace/not-found' }))
   })

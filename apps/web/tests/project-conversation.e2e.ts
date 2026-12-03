@@ -1223,7 +1223,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
     const timelineBack = workspaceHeader.getByRole('button', { name: 'Back to graph', exact: true })
     await expectHeaderAlignment([timelineBack])
     await timelineBack.click()
-    const task = chart.getByRole('button', { name: 'Task · Read the note' })
+    const task = chart.getByRole('button', { name: 'Task · Read the note · Done' })
     const taskPoint = await graphNodePoint(task)
     await page.mouse.move(taskPoint.x, taskPoint.y)
     const preview = panel.getByRole('tooltip')
@@ -1358,7 +1358,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
     try {
       const graphStatus = nodeGraph.getByRole('status').filter({ hasText: 'Showing the last loaded state.' })
       await graphStatus.waitFor({ timeout: 10_000 })
-      await chart.getByRole('button', { name: 'Task · Read the note', exact: true }).waitFor()
+      await chart.getByRole('button', { name: 'Task · Read the note · Done', exact: true }).waitFor()
       await graphStatus.getByRole('button', { name: 'Retry', exact: true }).click()
       await graphStatus.waitFor({ state: 'hidden' })
     } finally {

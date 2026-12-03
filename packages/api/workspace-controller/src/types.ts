@@ -177,26 +177,41 @@ export type WorkspaceFollowIncrement =
 export type WorkspaceFollowFrame =
   | { readonly type: 'baseline'; readonly value: WorkspaceBaseline }
   | WorkspaceFollowIncrement
+/** A durable task or legacy plan step as shown in the project graph. */
+export interface WorkspaceProjectGraphTask {
+  /** Identity and status are absent on plan steps written before task records existed. */
+  readonly id?: ProjectTaskId
+  readonly status?: ProjectTaskStatus
+  readonly runId?: ProjectRunId
+  readonly title: string
+  readonly acceptance: string
+  /** Individual criteria on a durable task, including multiline text. */
+  readonly criteria?: readonly string[]
+  readonly role?: string
+  readonly blockedBy?: readonly ProjectTaskId[]
+  readonly missing?: readonly string[]
+  readonly updatedAt?: number
+  readonly evidenceCount?: number
+  /** Recorded checks addressable in the current primary conversation. */
+  readonly evidenceItems?: readonly { readonly seq: number; readonly tool: string }[]
+  readonly evidence?: { readonly seq: number; readonly tool: string }
+}
+
 /** Project state projected onto the workspace graph. */
 export interface WorkspaceProjectGraph {
   readonly revision?: number
   readonly sourceSeq?: number
   readonly goal?: string
   readonly constraints: readonly string[]
-  readonly tasks: readonly {
-    /** Identity and status are absent on plan steps written before task records existed. */
-    readonly id?: ProjectTaskId
-    readonly status?: ProjectTaskStatus
-    readonly runId?: ProjectRunId
-    readonly title: string
-    readonly acceptance: string
-    readonly evidence?: { readonly seq: number; readonly tool: string }
-  }[]
+  readonly tasks: readonly WorkspaceProjectGraphTask[]
   /** Present when the project has task records, even if no run has started. */
   readonly runs?: readonly {
     readonly id: ProjectRunId
     readonly taskId: ProjectTaskId
     readonly status: ProjectRunStatus
+    readonly executor?: string
+    readonly startedAt?: number
+    readonly endedAt?: number
     /** Existing versions reused by this Run, in registration order. */
     readonly artifactIds?: readonly ProjectArtifactId[]
   }[]
@@ -204,6 +219,8 @@ export interface WorkspaceProjectGraph {
   readonly artifacts?: readonly {
     readonly id: ProjectArtifactId
     readonly runId: ProjectRunId
+    /** Task that originally recorded the version. */
+    readonly taskId?: ProjectTaskId
     readonly path: string
     readonly version: number
     readonly sha256: string
