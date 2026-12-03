@@ -190,6 +190,15 @@ export interface WorkspaceProjectGraph {
     readonly runId?: ProjectRunId
     readonly title: string
     readonly acceptance: string
+    /** Individual criteria on a durable task, including multiline text. */
+    readonly criteria?: readonly string[]
+    readonly role?: string
+    readonly blockedBy?: readonly ProjectTaskId[]
+    readonly missing?: readonly string[]
+    readonly updatedAt?: number
+    readonly evidenceCount?: number
+    /** Recorded checks addressable in the current primary conversation. */
+    readonly evidenceItems?: readonly { readonly seq: number; readonly tool: string }[]
     readonly evidence?: { readonly seq: number; readonly tool: string }
   }[]
   /** Present when the project has task records, even if no run has started. */
@@ -197,6 +206,9 @@ export interface WorkspaceProjectGraph {
     readonly id: ProjectRunId
     readonly taskId: ProjectTaskId
     readonly status: ProjectRunStatus
+    readonly executor?: string
+    readonly startedAt?: number
+    readonly endedAt?: number
     /** Existing versions reused by this Run, in registration order. */
     readonly artifactIds?: readonly ProjectArtifactId[]
   }[]
@@ -204,6 +216,8 @@ export interface WorkspaceProjectGraph {
   readonly artifacts?: readonly {
     readonly id: ProjectArtifactId
     readonly runId: ProjectRunId
+    /** Task that originally recorded the version. */
+    readonly taskId?: ProjectTaskId
     readonly path: string
     readonly version: number
     readonly sha256: string
