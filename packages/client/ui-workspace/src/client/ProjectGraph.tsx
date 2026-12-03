@@ -13,6 +13,7 @@ import { attachProjectRipple } from './project-ripple.ts'
 import { ProjectTimeline } from './ProjectTimeline.tsx'
 import { ProjectBoard } from './ProjectBoard.tsx'
 import { buildProjectBoard } from './project-board.ts'
+import type { ProjectView } from './stores.ts'
 import css from './ProjectGraph.module.css'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import toolbar from './ProjectToolbar.module.css'
@@ -28,12 +29,10 @@ type GraphFace = {
   hooks: {
     projectGraphSelection: HostObservable<WorkspaceId | undefined>
     projectCamera: HostObservable<GraphCamera>
-    timelineProject: HostObservable<WorkspaceId | undefined>
-    projectBoard: HostObservable<WorkspaceId | undefined>
+    projectView: HostObservable<ProjectView | undefined>
   }
   updateCamera: UpdateCamera
-  closeTimeline: () => void
-  closeBoard: () => void
+  closeProjectView: () => void
   closeHistory: () => void
   openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => void
   readGraph: (id: WorkspaceId, signal: AbortSignal) => Promise<WorkspaceProjectGraph | 'unavailable'>
@@ -71,19 +70,22 @@ function zoomCamera(camera: GraphCamera, amount: number): GraphCamera {
 }
 
 type ZoomProps = PropsLocale<'projectGraph'> & Pick<PropsRuntime<'sidebar.settings.trailing'>, 'usePanelInfo'>
-  & PropsHooks<Pick<GraphFace['hooks'], 'projectCamera' | 'timelineProject' | 'projectBoard'>> & { updateCamera: UpdateCamera }
+  & PropsHooks<Pick<GraphFace['hooks'], 'projectCamera' | 'projectView'>> & {
+    updateCamera: UpdateCamera
+    useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>
+  }
 
 /**
  * Control the current graph from the sidebar settings row.
  * @param props - graph camera, navigation state, and labels.
  * @returns three zoom controls when the graph is visible.
  */
-export function ProjectGraphZoom({ useProjectCamera, useTimelineProject, useProjectBoard, usePanelInfo, updateCamera, t }: ZoomProps) {
+export function ProjectGraphZoom({ useProjectCamera, useProjectView, useWorkspaces, usePanelInfo, updateCamera, t }: ZoomProps) {
   const scale = useProjectCamera(camera => camera.scale)
   const visible = usePanelInfo(info => info.activePanelId === null && info.projectHistory === undefined)
-  const timelineOpen = useTimelineProject(id => id !== undefined)
-  const boardOpen = useProjectBoard(id => id !== undefined)
-  if (!visible || timelineOpen || boardOpen) return null
+  const view = useProjectView(value => value)
+  const viewProjectExists = useWorkspaces(state => state.items.some(item => item.workspaceId === view?.workspaceId))
+  if (!visible || (view !== undefined && view.kind !== 'graph' && viewProjectExists)) return null
   return (
     <div className={css.camera} role="group" aria-label={t('zoom')}>
       <button type="button" aria-label={t('zoomOut')} disabled={scale <= minScale} onClick={() => { updateCamera(camera => zoomCamera(camera, 1 / 1.2)) }}>−</button>
@@ -264,8 +266,8 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  * @returns the main panel.
  */
 export function ProjectGraph({
-  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useTimelineProject, useProjectBoard, updateCamera, usePanelInfo,
-  sessionId, inputActions, closeHistory, closeTimeline, closeBoard, openConversation, readGraph,
+  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, updateCamera, usePanelInfo,
+  sessionId, inputActions, closeHistory, closeProjectView, openConversation, readGraph,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
@@ -275,8 +277,8 @@ export function ProjectGraph({
     ? info.projectHistory : undefined)
   const historyOpen = history !== undefined
   const workspaceId = project?.workspaceId
-  const timelineOf = useTimelineProject(id => id)
-  const boardOf = useProjectBoard(id => id)
+  const view = useProjectView(value => value)
+  const viewKind = !historyOpen && view?.workspaceId === workspaceId ? view?.kind : undefined
   const [loaded, setLoaded] = useState<GraphView>()
   const [retry, setRetry] = useState(0)
   const [retrying, setRetrying] = useState(false)
@@ -333,7 +335,7 @@ export function ProjectGraph({
     if (inputActions.insertQuote(quote)) closeHistory()
     else setReferenceFailed(true)
   }
-  const boardOpen = !historyOpen && project !== undefined && boardOf === project.workspaceId
+  const boardOpen = viewKind === 'board'
   const notice = snapshot?.failed === undefined ? undefined : (
     <div className={css.notice} data-inline={boardOpen || undefined} role="status">
       <IconWarningOutlineRegular size={16} className={css.noticeIcon} />
@@ -351,14 +353,14 @@ export function ProjectGraph({
   if (boardOpen && project !== undefined) {
     return <ProjectBoard key={project.workspaceId} project={project} model={board}
       {...snapshot?.data?.goal === undefined ? {} : { goal: snapshot.data.goal }}
-      loading={snapshot === undefined} feedback={notice} onBack={closeBoard} openRecord={(position, seq) => {
+      loading={snapshot === undefined} feedback={notice} onBack={closeProjectView} openRecord={(position, seq) => {
         const item = nodes.find(node => node.id === 'task:' + String(position))
         if (item === undefined) return
-        closeBoard()
+        closeProjectView()
         select(seq === undefined ? item : { ...item, seq })
       }} t={t} />
   }
-  if (!historyOpen && project !== undefined && timelineOf === project.workspaceId) {
+  if (project !== undefined && viewKind === 'timeline') {
     const milestones = nodes.filter(node => node.seq !== undefined
       && (node.kind === 'project' || node.kind === 'decision' || node.kind === 'evidence'))
       .sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0))
@@ -367,10 +369,10 @@ export function ProjectGraph({
         title: item.kind === 'project' ? snapshot?.data?.goal ?? item.label : item.label,
         ...item.seq === undefined ? {} : { seq: item.seq },
         ...item.detail === undefined || item.kind === 'project' ? {} : { detail: item.detail },
-        inspect: () => { closeTimeline(); select(item) },
+        inspect: () => { closeProjectView(); select(item) },
       }))
     return <ProjectTimeline key={project.workspaceId} project={project} milestones={milestones}
-      onBack={closeTimeline} t={t} />
+      onBack={closeProjectView} t={t} />
   }
   return (
     <main className={css.page} aria-label={t('graph')}>

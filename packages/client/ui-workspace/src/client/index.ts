@@ -45,7 +45,7 @@ import {
 } from './contract/slots.ts'
 import { createWorkspaceShortcutControls, installWorkspaceShortcuts } from './shortcuts.ts'
 import { UiWorkspaceService } from './navigation.ts'
-import { createWorkspaceViewStore } from './stores.ts'
+import { createWorkspaceViewStore, type ProjectView } from './stores.ts'
 import { WorkspaceBrowser } from './rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionMenuItem, ArchiveSessionRowButton, SessionArchiveConfirmDialog } from './session-actions/ArchiveSession.tsx'
 import { derive } from './session-actions/derived.ts'
@@ -150,8 +150,7 @@ export function apply(ctx: Context): void {
   })
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
   const graphSelection = createSnapshotStore<WorkspaceId | undefined>(undefined)
-  const timelineProject = createSnapshotStore<WorkspaceId | undefined>(undefined)
-  const boardProject = createSnapshotStore<WorkspaceId | undefined>(undefined)
+  const projectView = createSnapshotStore<ProjectView | undefined>(undefined)
   const projectCamera = createSnapshotStore<GraphCamera>(defaultGraphCamera)
   const updateCamera = (update: (camera: GraphCamera) => GraphCamera): void => {
     projectCamera.set(update(projectCamera.getSnapshot()))
@@ -159,9 +158,18 @@ export function apply(ctx: Context): void {
   const showProjectGraph = (id?: WorkspaceId): void => {
     if (id !== graphSelection.getSnapshot()) projectCamera.set(defaultGraphCamera)
     graphSelection.set(id)
-    timelineProject.set(undefined)
-    boardProject.set(undefined)
+    projectView.set(undefined)
     ctx.layout.locateProjectHistory()
+    ctx.layout.selectPanel(null)
+  }
+  const closeProjectView = (): void => { projectView.set(undefined) }
+  const openProjectView = (kind: ProjectView['kind']): void => {
+    const items = workspaces.list.getSnapshot().items
+    const workspaceId = (items.find(item => item.workspaceId === graphSelection.getSnapshot()) ?? items[0])?.workspaceId
+    if (workspaceId === undefined) return
+    ctx.layout.locateProjectHistory()
+    graphSelection.set(workspaceId)
+    projectView.set({ workspaceId, kind })
     ctx.layout.selectPanel(null)
   }
   if (projectHome) ctx.inject(['remote.workspace'], (graphCtx) => {
@@ -183,10 +191,9 @@ export function apply(ctx: Context): void {
     }, ProjectAccountSettings))
     graphCtx.slots.inject('conversation.projectGraph', () => {
       return graphCtx.slots.register({ name: 'conversation.projectGraph', locale: 'projectGraph', inject: () => ({
-        hooks: { projectGraphSelection: graphSelection, projectCamera, timelineProject, projectBoard: boardProject },
+        hooks: { projectGraphSelection: graphSelection, projectCamera, projectView },
         updateCamera,
-        closeTimeline: () => { timelineProject.set(undefined) },
-        closeBoard: () => { boardProject.set(undefined) },
+        closeProjectView,
         closeHistory: () => { graphCtx.layout.locateProjectHistory() },
         openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => {
           void uiWorkspace.openProjectTrace(id, seq, node).catch((error: unknown) => { console.warn('project conversation could not open:', error) })
@@ -201,7 +208,7 @@ export function apply(ctx: Context): void {
     })
     graphCtx.slots.inject('sidebar.settings.trailing', () => graphCtx.slots.register({
       name: 'sidebar.settings.trailing', locale: 'projectGraph',
-      inject: () => ({ updateCamera, hooks: { projectCamera, timelineProject, projectBoard: boardProject } }),
+      inject: () => ({ updateCamera, hooks: { projectCamera, projectView } }),
     }, ProjectGraphZoom))
     graphCtx.slots.inject('sidebar.project.search', () => graphCtx.slots.register({
       name: 'sidebar.project.search', locale: 'projectGraph',
@@ -209,31 +216,11 @@ export function apply(ctx: Context): void {
     }, ProjectSearch))
     graphCtx.slots.inject('sidebar.project.board', () => graphCtx.slots.register({
       name: 'sidebar.project.board', locale: 'projectGraph',
-      inject: () => ({
-        hooks: { projectBoard: boardProject },
-        openBoard: () => {
-          const items = workspaces.list.getSnapshot().items
-          const project = items.find(item => item.workspaceId === graphSelection.getSnapshot()) ?? items[0]
-          if (project === undefined) return
-          showProjectGraph(project.workspaceId)
-          boardProject.set(project.workspaceId)
-        },
-      }),
+      inject: () => ({ hooks: { projectView }, openBoard: () => { openProjectView('board') } }),
     }, ProjectBoardLauncher))
     graphCtx.slots.inject('sidebar.project.timeline', () => graphCtx.slots.register({
       name: 'sidebar.project.timeline', locale: 'projectGraph',
-      inject: () => ({
-        hooks: { timelineProject },
-        openTimeline: () => {
-          const items = workspaces.list.getSnapshot().items
-          const project = items.find(item => item.workspaceId === graphSelection.getSnapshot()) ?? items[0]
-          if (project === undefined) return
-          boardProject.set(undefined)
-          timelineProject.set(project.workspaceId)
-          graphCtx.layout.locateProjectHistory()
-          graphCtx.layout.selectPanel(null)
-        },
-      }),
+      inject: () => ({ hooks: { projectView }, openTimeline: () => { openProjectView('timeline') } }),
     }, ProjectTimelineLauncher))
   })
 

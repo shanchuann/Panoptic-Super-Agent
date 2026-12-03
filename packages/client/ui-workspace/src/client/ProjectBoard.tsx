@@ -1,11 +1,12 @@
 /** Read-only project task board and artifact library. */
 import { useId, useState, type ReactNode } from 'react'
-import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
+import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, IconListPenOutlineRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { boardColumns, type BoardCard, type buildProjectBoard } from './project-board.ts'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
+import type { ProjectView } from './stores.ts'
 import css from './ProjectBoard.module.css'
 import toolbar from './ProjectToolbar.module.css'
 
@@ -18,16 +19,16 @@ type Artifacts = BoardCard['artifacts']
  * @param props - Sidebar row, workspace selection, and activation state.
  * @returns The named board entry for the current project.
  */
-export function ProjectBoardLauncher({ wide, className, useWorkspaces, usePanelInfo, useProjectBoard, openBoard, t }:
+export function ProjectBoardLauncher({ wide, className, useWorkspaces, usePanelInfo, useProjectView, openBoard, t }:
   PropsRuntime<'sidebar.project.board'> & PropsLocale<'projectGraph'> & {
     useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>
-    useProjectBoard: SnapshotSelectorHook<WorkspaceId | undefined>
+    useProjectView: SnapshotSelectorHook<ProjectView | undefined>
     openBoard: () => void
   }) {
-  const hasProjects = useWorkspaces(state => state.items.length > 0)
+  const items = useWorkspaces(state => state.items)
   const visible = usePanelInfo(info => info.activePanelId === null && info.projectHistory === undefined)
-  const current = useProjectBoard(id => id !== undefined)
-  if (!hasProjects) return null
+  const current = useProjectView(view => view?.kind === 'board' && items.some(item => item.workspaceId === view.workspaceId))
+  if (items.length === 0) return null
   return <Tooltip label={t('board')} disabled={wide}>
     <button type="button" className={className} aria-label={t('board')}
       aria-current={visible && current ? 'page' : undefined} onClick={openBoard}>
