@@ -17,7 +17,10 @@ const runId = z.string().min(1).transform(value => brandString<ProjectRunId>(val
 const artifactId = z.string().min(1).transform(value => brandString<ProjectArtifactId>(value))
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
 const timestamp = z.int().nonnegative()
-const command = z.object({ commandId: text, correlationId: text, actor: text })
+const command = z.object({
+  commandId: text, correlationId: text, actor: text,
+  sessionId: sessionId.optional(), turn: timestamp.optional(), step: timestamp.optional(),
+})
 const taskStates = z.enum([
   'backlog', 'ready', 'assigned', 'running', 'waiting_input', 'verifying', 'done', 'blocked', 'cancelled', 'failed',
 ]) satisfies z.ZodType<ProjectTaskStatus>
@@ -52,7 +55,13 @@ export const decision = z.object({
 /** Validates execution ledger entries without requiring newer metadata. */
 export const operation = z.object({
   id: z.string(), tool: z.string(), argsHash: z.string(),
-  state: z.enum(['pending', 'returned', 'verified-file', 'reviewed']),
+  state: z.enum(['pending', 'returned', 'verified-file', 'reviewed', 'executing', 'committed', 'failed', 'unknown']),
+  callId: z.string().optional(), target: z.string().optional(), inputHash: z.string().nullable().optional(),
+  authorization: z.string().optional(), startedAt: timestamp.optional(), committedAt: timestamp.optional(),
+  turn: timestamp.optional(), step: timestamp.optional(), reason: text.optional(),
+  commandFailed: z.literal(true).optional(),
+  resultRef: z.object({ callId: z.string(), seq: timestamp }).optional(), resultValue: z.json().optional(),
+  review: command.extend({ findings: z.string().trim().min(1).max(2000), at: timestamp, approvalId: z.string() }).optional(),
   expectedFile: z.object({ path: z.string(), sha256: z.string(), bytes: z.int().nonnegative() }).optional(),
   runId: runId.optional(),
   idempotencyKey: text.optional(),
@@ -74,16 +83,37 @@ export const task = command.extend({
   plan: z.object({ revision: z.int().positive(), step: z.int().nonnegative() }).optional(),
   createdAt: timestamp, updatedAt: timestamp,
 })
+const checkpoint = z.object({
+  runId, taskId, planRevision: timestamp.optional(), turn: timestamp, step: timestamp, at: timestamp,
+  lastTool: z.object({ callId: z.string(), seq: timestamp }).optional(),
+  outstanding: z.array(z.string()), artifacts: z.array(artifactId),
+  approvals: z.array(z.object({ id: z.string(), outcome: z.literal('allowed') })),
+})
+
+/** Session position for checkpoints and tool receipts. */
+export interface ProjectPosition {
+  readonly sessionId: SessionId
+  readonly turn: number
+  readonly step: number
+}
+
+/** Durable tool result reference in the Run's owning Session. */
+export interface ProjectToolReference {
+  readonly callId: string
+  readonly seq: number
+}
+
 /** Validates a task attempt and its lifecycle state. */
 export const run = command.extend({
   id: runId, taskId, executor: text, model: text.optional(), status: runStates,
   startedAt: timestamp, endedAt: timestamp.optional(), startSeq: timestamp.optional(),
+  reason: text.optional(), checkpoint: checkpoint.optional(), artifactIds: z.array(artifactId).optional(),
 })
 /** Validates an artifact version and its source receipt. */
 export const artifact = command.extend({
   id: artifactId, projectId: workspaceId, runId,
   path: relativePath, status: artifactStates, version: z.int().positive(),
-  sha256, evidence: sourceEvidence, createdAt: timestamp,
+  sha256, bytes: timestamp.optional(), evidence: sourceEvidence, createdAt: timestamp,
 })
 /** Validates metadata retained for a project command. */
 export const auditEntry = command.extend({
@@ -138,7 +168,9 @@ export type ProjectTaskTransition = {
 /** Terminal outcome of a run. */
 export type ProjectRunOutcome = Exclude<ProjectRun['status'], 'queued' | 'provisioning' | 'running' | 'paused'>
 
-/** @param status - durable run state.
+/**
+ * Classify attempts that still hold the task's single active Run.
+ * @param status - durable run state.
  * @returns Whether another live attempt for the same task must be rejected.
  */
 export function isActiveRun(status: ProjectRun['status']): boolean {
@@ -161,7 +193,7 @@ export const TASK_EDGES: Readonly<Record<ProjectTask['status'], readonly Project
 
 /** Allowed run state changes before command-specific guards. */
 export const RUN_EDGES: Readonly<Record<ProjectRun['status'], readonly ProjectRun['status'][]>> = {
-  queued: ['provisioning', 'cancelled', 'timed_out'],
+  queued: ['provisioning', 'failed', 'cancelled', 'timed_out'],
   provisioning: ['running', 'failed', 'cancelled', 'timed_out'],
   running: ['paused', 'succeeded', 'failed', 'limit_stopped', 'cancelled', 'timed_out'],
   paused: ['running', 'failed', 'limit_stopped', 'cancelled', 'timed_out'],

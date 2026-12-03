@@ -380,6 +380,133 @@ describe('project tasks and runs', () => {
     return { ...host, workspace, projects, primary }
   }
 
+  it.each([
+    ['completed', 'paused', 'waiting_input'],
+    ['user', 'cancelled', 'cancelled'],
+    ['disposed', 'running', 'running'],
+    ['error', 'failed', 'failed'],
+    ['interrupted', 'failed', 'failed'],
+  ] as const)('settles an anchored run for %s without touching another turn', async (reason, runStatus, taskStatus) => {
+    const { projects, workspace, primary } = await open('turn-settlement')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]
+    if (task === undefined) throw new Error('expected a ready task')
+    const anchor = { ...command, sessionId: primary, turn: 7, step: 2 }
+    const run = await projects.startRun(id, task.id, { executor: primary }, anchor)
+    await projects.finishTurn(id, { ...anchor, turn: 6 }, 'completed')
+    expect(projects.readProject(id)?.runs[0]?.status).toBe('running')
+    await projects.finishTurn(id, anchor, reason)
+    expect(projects.readProject(id)?.runs[0]).toMatchObject({ id: run.id, status: runStatus, sessionId: primary, turn: 7, step: 2 })
+    expect(projects.listTasks(id)[0]?.status).toBe(taskStatus)
+    if (reason === 'completed') {
+      await expect(projects.startRun(id, task.id, { executor: primary }, { ...anchor, turn: 8, step: 0 }))
+        .resolves.toMatchObject({ id: run.id, status: 'running', turn: 8 })
+    }
+    if (reason === 'disposed') {
+      await projects.interruptRuns(id, primary)
+      expect(projects.readProject(id)?.runs[0]).toMatchObject({ status: 'failed', reason: 'interrupted' })
+    }
+  })
+
+
+  it('separates dispatch from durable tool receipts and retains unchanged checkpoints', async () => {
+    const { projects, workspace, primary, changes } = await open('run-ledger-checkpoint')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]
+    if (task === undefined) throw new Error('expected a ready task')
+    const source = { ...command, sessionId: primary, turn: 3, step: 1 }
+    const run = await projects.startRun(id, task.id, { executor: primary }, source)
+    await projects.begin(id, { id: 'operation', tool: 'write', argsHash: 'args', callId: 'call', runId: run.id })
+    expect(projects.pending(id)).toMatchObject([{ id: 'operation', state: 'pending' }])
+    await projects.dispatchOperation(id, 'operation')
+    expect(projects.pending(id)).toMatchObject([{ id: 'operation', state: 'executing' }])
+    const beforeCheckpoint = changes.filter(change => change.domain === 'project').length
+    await projects.checkpoint(id, source)
+    const checkpoint = projects.readProject(id)?.runs[0]?.checkpoint
+    expect(checkpoint).toMatchObject({
+      runId: run.id, taskId: task.id, planRevision: 1, turn: 3, step: 1, outstanding: ['operation'], artifacts: [],
+    })
+    await projects.checkpoint(id, source)
+    expect(projects.readProject(id)?.runs[0]?.checkpoint).toEqual(checkpoint)
+    expect(changes.filter(change => change.domain === 'project')).toHaveLength(beforeCheckpoint + 1)
+    await projects.recordToolResult(id, source, { callId: 'call', seq: 19 }, 'committed')
+    expect(projects.pending(id)).toEqual([])
+    expect(projects.readProject(id)?.operations[0]).toMatchObject({ state: 'committed', resultRef: { callId: 'call', seq: 19 } })
+    expect(projects.readProject(id)?.runs[0]?.checkpoint).toMatchObject({ lastTool: { callId: 'call', seq: 19 }, outstanding: [] })
+    await projects.begin(id, { id: 'never-dispatched', tool: 'write', argsHash: 'args', callId: 'cancelled', runId: run.id })
+    await projects.recordToolResult(id, source, { callId: 'cancelled', seq: 21 }, 'unknown')
+    expect(projects.pending(id)).toEqual([])
+    expect(projects.readProject(id)?.operations.at(-1)).toMatchObject({ state: 'failed', reason: 'not-dispatched' })
+  })
+
+  it('fails an unfinished run when its last effect reports an error', async () => {
+    const { projects, workspace, primary } = await open('effect-error-settlement')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]
+    if (task === undefined) throw new Error('expected a ready task')
+    const source = { ...command, sessionId: primary, turn: 3, step: 1 }
+    const run = await projects.startRun(id, task.id, { executor: primary }, source)
+    await projects.begin(id, { id: 'effect', tool: 'write', argsHash: 'args', callId: 'call', runId: run.id, turn: 3, step: 1 })
+    await projects.dispatchOperation(id, 'effect')
+    await projects.recordToolResult(id, source, { callId: 'call', seq: 19 }, 'committed', { exitCode: 5 }, true)
+    expect(projects.readProject(id)?.operations[0]).toMatchObject({ state: 'committed', commandFailed: true })
+    await projects.begin(id, { id: 'job-list', tool: 'job_list', argsHash: 'args', callId: 'jobs', runId: run.id, turn: 3, step: 2 })
+    await projects.dispatchOperation(id, 'job-list')
+    await projects.recordToolResult(id, { ...source, step: 2 }, { callId: 'jobs', seq: 21 }, 'committed', [])
+    await projects.finishTurn(id, source, 'completed')
+    expect(projects.readProject(id)?.runs).toMatchObject([{ status: 'failed', reason: 'tool-error' }])
+    expect(projects.listTasks(id)[0]?.status).toBe('failed')
+  })
+
+
+  it('lets the owner clear an unknown effect with a recorded approval and retains its finding', async () => {
+    const { projects, workspace, primary } = await open('review-unknown-operation')
+    const id = workspace.id
+    await projects.begin(id, { id: 'opaque', callId: 'opaque-call', tool: 'pwsh', argsHash: 'args' })
+    await projects.dispatchOperation(id, 'opaque')
+    await projects.reconcileOperation(id, 'opaque', 'unknown', 'effect-not-confirmed')
+    await expect(projects.begin(id, { id: 'another', tool: 'write', argsHash: 'args' })).rejects.toThrow('unresolved project operation')
+    const source = { ...command, sessionId: primary, turn: 1, step: 3 }
+    await projects.reviewOperation(id, 'opaque', 'Read the destination; no output was found.', 'approval-1', source)
+    expect(projects.pending(id)).toEqual([])
+    expect(projects.recoverySummary(id)?.review).toMatchObject({
+      operationId: 'opaque', findings: 'Read the destination; no output was found.', approvalId: 'approval-1',
+    })
+    expect(projects.readProject(id)?.audit.at(-1)).toMatchObject({ action: 'operation.reviewed', target: 'opaque', actor: 'fixture' })
+  })
+
+  it('registers a file version only from an active current run and reuses unchanged bytes', async () => {
+    const { projects, workspace, primary } = await open('versioned-file')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]
+    if (task === undefined) throw new Error('expected a ready task')
+    const source = { ...command, sessionId: primary, turn: 3, step: 1 }
+    const file = { path: 'out/result.bin', sha256: 'b'.repeat(64), bytes: 3, seq: 18 }
+    await expect(projects.registerFileArtifact(id, file, source)).rejects.toMatchObject({ reason: 'active-run-required' })
+    const run = await projects.startRun(id, task.id, { executor: primary }, source)
+    const first = await projects.registerFileArtifact(id, file, source)
+    await expect(projects.registerFileArtifact(id, { ...file, seq: 19 }, source)).resolves.toEqual(first)
+    const second = await projects.registerFileArtifact(id, { ...file, sha256: 'c'.repeat(64), bytes: 4, seq: 20 }, source)
+    expect(first).toMatchObject({ version: 1, runId: run.id, bytes: 3, evidence: { seq: 18, sessionId: primary } })
+    expect(second).toMatchObject({ version: 2, runId: run.id, bytes: 4, evidence: { seq: 20, sessionId: primary } })
+    expect(projects.exportProject(id)?.artifacts).toEqual([first, second])
+    await projects.finishTurn(id, source, 'error')
+    const retry = { ...source, turn: 4 }
+    await projects.transitionTask(id, task.id, { to: 'ready' }, retry)
+    const newRun = await projects.startRun(id, task.id, { executor: primary }, retry)
+    await expect(projects.registerFileArtifact(id, { ...file, sha256: second.sha256, bytes: 4, seq: 24 }, retry)).resolves.toEqual(second)
+    await projects.checkpoint(id, retry)
+    expect(projects.readProject(id)?.runs.at(-1)).toMatchObject({
+      id: newRun.id, artifactIds: [second.id], checkpoint: { artifacts: [second.id] },
+    })
+    expect(projects.exportProject(id)?.artifacts).toEqual([first, second])
+  })
+
+
   it('removes the project and retains only its deletion audit when a workspace is deleted', async () => {
     const { registry, projects, workspace, primary, pool } = await open('project-deletion')
     await projects.plan(workspace.id, draft, 10)

@@ -4038,7 +4038,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: '@Remote(\'projectGraph\') projectGraph(workspaceId: WorkspaceId, signal: AbortSignal): WorkspaceProjectGraph',
         description: 'Read the current project graph without opening or changing a conversation.',
         parameters: [{ name: 'workspaceId', description: 'workspace whose graph belongs to the local owner.' }, { name: 'signal', description: 'caller lifetime.' }],
-        returns: 'current plan, evidence references, and project decisions.',
+        returns: 'current plan, task states, run and artifact metadata, and evidence references.',
       },
       {
         signature: '@Remote(\'initializeDefault\') async initializeDefault(signal: AbortSignal): Promise<WorkspaceValue | undefined>',
@@ -6880,6 +6880,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProfileReconciliation {\n    warnings: string[];\n    pending: PendingModule[];\n    restartReason?: \'module-comparison\' | \'package-moved\';\n}',
   },
   {
+    name: 'ProjectArtifactId',
+    declaration: 'export type ProjectArtifactId = Branded<\'ProjectArtifactId\'>;',
+  },
+  {
+    name: 'ProjectArtifactStatus',
+    declaration: 'export type ProjectArtifactStatus = \'draft\' | \'candidate\' | \'verified\' | \'delivered\' | \'rejected\';',
+  },
+  {
+    name: 'ProjectCommand',
+    declaration: 'export type ProjectCommand = z.infer<typeof command>;',
+  },
+  {
     name: 'ProjectionChangeListener',
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
   },
@@ -6912,8 +6924,32 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectOperation = z.infer<typeof operation>;',
   },
   {
+    name: 'ProjectPlan',
+    declaration: 'export type ProjectPlan = z.infer<typeof plan>;',
+  },
+  {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context);\n    async initialize(): Promise<void>;\n    async reserve(workspaceId: WorkspaceId): Promise<SessionId>;\n    ownerOf(id: SessionId): WorkspaceId | undefined;\n    context(id: WorkspaceId): {\n        plan: z.infer<typeof plan> | undefined;\n        decisions: z.infer<typeof decision>[];\n        pendingOperations: Pick<ProjectOperation, \'id\' | \'tool\'>[];\n        recentOperations: Pick<ProjectOperation, \'id\' | \'tool\' | \'state\' | \'expectedFile\'>[];\n    };\n    pending(id: WorkspaceId): ProjectOperation[];\n    verifiedWrite(id: WorkspaceId, expected: NonNullable<ProjectOperation[\'expectedFile\']>): boolean;\n    async begin(id: WorkspaceId, intent: Omit<ProjectOperation, \'state\'>): Promise<void>;\n    async settle(id: WorkspaceId, operationId: string, state: Exclude<ProjectOperation[\'state\'], \'pending\'>): Promise<void>;\n    async plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number): Promise<z.infer<typeof plan>>;\n    async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence>): Promise<void>;\n    async remember(id: WorkspaceId, entry: z.infer<typeof projectDecisionInput>, sourceSeq: number): Promise<void>;\n}',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined);\n    async initialize(): Promise<void>;\n    async reserve(workspaceId: WorkspaceId, selectExisting?: () => Promise<SessionId | undefined>): Promise<SessionId>;\n    ownerOf(id: SessionId): WorkspaceId | undefined;\n    context(id: WorkspaceId): {\n        plan: ProjectPlan | undefined;\n        decisions: z.infer<typeof decision>[];\n        pendingOperations: Pick<ProjectOperation, \'id\' | \'tool\'>[];\n        recentOperations: Pick<ProjectOperation, \'id\' | \'tool\' | \'state\' | \'expectedFile\'>[];\n    };\n    pending(id: WorkspaceId): ProjectOperation[];\n    verifiedWrite(id: WorkspaceId, expected: NonNullable<ProjectOperation[\'expectedFile\']>): boolean;\n    async begin(id: WorkspaceId, intent: Omit<ProjectOperation, \'state\'>, executor?: string): Promise<void>;\n    async settle(id: WorkspaceId, operationId: string, state: \'returned\' | \'verified-file\' | \'reviewed\'): Promise<void>;\n    async dispatchOperation(id: WorkspaceId, operationId: string): Promise<void>;\n    async reconcileOperation(id: WorkspaceId, operationId: string, state: \'committed\' | \'failed\' | \'unknown\', reason: string, resultRef?: ProjectToolReference, commandFailed: boolean = false): Promise<void>;\n    async reviewOperation(id: WorkspaceId, operationId: string, findings: string, approvalId: string, source: ProjectCommand): Promise<void>;\n    recoverySum /* …truncated — full shape in source */',
+  },
+  {
+    name: 'ProjectRunId',
+    declaration: 'export type ProjectRunId = Branded<\'ProjectRunId\'>;',
+  },
+  {
+    name: 'ProjectRunStatus',
+    declaration: 'export type ProjectRunStatus = \'queued\' | \'provisioning\' | \'running\' | \'paused\' | \'succeeded\' | \'failed\' | \'limit_stopped\' | \'cancelled\' | \'timed_out\';',
+  },
+  {
+    name: 'ProjectTaskId',
+    declaration: 'export type ProjectTaskId = Branded<\'ProjectTaskId\'>;',
+  },
+  {
+    name: 'ProjectTaskStatus',
+    declaration: 'export type ProjectTaskStatus = \'backlog\' | \'ready\' | \'assigned\' | \'running\' | \'waiting_input\' | \'verifying\' | \'done\' | \'blocked\' | \'cancelled\' | \'failed\';',
+  },
+  {
+    name: 'ProjectToolReference',
+    declaration: 'export interface ProjectToolReference {\n    readonly callId: string;\n    readonly seq: number;\n}',
   },
   {
     name: 'PromptAssembly',
@@ -9289,7 +9325,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceProjectGraph',
-    declaration: 'export interface WorkspaceProjectGraph {\n    readonly revision?: number;\n    readonly sourceSeq?: number;\n    readonly goal?: string;\n    readonly constraints: readonly string[];\n    readonly tasks: readonly {\n        readonly title: string;\n        readonly acceptance: string;\n        readonly evidence?: {\n            readonly seq: number;\n            readonly tool: string;\n        };\n    }[];\n    readonly decisions: readonly {\n        readonly key: string;\n        readonly value: string;\n        readonly sourceSeq: number;\n    }[];\n    readonly pending: readonly {\n        readonly id: string;\n        readonly tool: string;\n    }[];\n}',
+    declaration: 'export interface WorkspaceProjectGraph {\n    readonly revision?: number;\n    readonly sourceSeq?: number;\n    readonly goal?: string;\n    readonly constraints: readonly string[];\n    readonly tasks: readonly {\n        readonly id?: ProjectTaskId;\n        readonly status?: ProjectTaskStatus;\n        readonly runId?: ProjectRunId;\n        readonly title: string;\n        readonly acceptance: string;\n        readonly evidence?: {\n            readonly seq: number;\n            readonly tool: string;\n        };\n    }[];\n    readonly runs?: readonly {\n        readonly id: ProjectRunId;\n        readonly taskId: ProjectTaskId;\n        readonly status: ProjectRunStatus;\n        readonly artifactIds?: readonly ProjectArtifactId[];\n    }[];\n    readonly artifacts?: readonly {\n        readonly id: ProjectArtifactId;\n        readonly runId: ProjectRunId;\n        readonly path: string;\n        readonly version: number;\n        readonly sha256: string;\n        readonly bytes?: number;\n        readonly status: ProjectArtifactStatus;\n    }[];\n    readonly decisions: readonly {\n        readonly key: string;\n        readonly value: string;\n        readonly sourceSeq: number;\n    }[];\n    readonly pending: readonly {\n        readonly id: string;\n        readonly tool: string;\n    }[];\n    readonly recovery?: WorkspaceProjectRecovery;\n}',
+  },
+  {
+    name: 'WorkspaceProjectRecovery',
+    declaration: 'export interface WorkspaceProjectRecovery {\n    readonly run?: {\n        readonly id: ProjectRunId;\n        readonly taskId: ProjectTaskId;\n        readonly status: ProjectRunStatus;\n        readonly reason: string;\n        readonly checkpoint?: {\n            readonly turn: number;\n            readonly step: number;\n            readonly lastTool?: {\n                readonly callId: string;\n                readonly seq: number;\n            };\n        };\n    };\n    readonly outstanding: readonly {\n        readonly id: string;\n        readonly tool: string;\n        readonly state: string;\n    }[];\n    readonly review?: {\n        readonly operationId: string;\n        readonly approvalId: string;\n        readonly findings: string;\n        readonly actor: string;\n        readonly at: number;\n    };\n    readonly next: \'inspect-and-review\' | \'resume-task\' | \'retry-task-after-inspection\' | \'continue-with-reviewed-evidence\';\n}',
   },
   {
     name: 'WorkspaceRenameRequest',

@@ -42,6 +42,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../jobs/jobs"
+    },
+    {
       "path": "../../context/file-reference"
     },
     {
@@ -55,6 +58,9 @@
     },
     {
       "path": "../../interaction/permission-presets"
+    },
+    {
+      "path": "../../interaction/user-approval"
     },
     {
       "path": "../../jobs/jobs"

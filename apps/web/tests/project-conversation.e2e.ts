@@ -1,12 +1,14 @@
 /** Keyless project conversation and task evidence through the shipped Web composition. */
-import { mkdir, mkdtemp, readFile, rm, stat } from 'node:fs/promises'
-import { createHash } from 'node:crypto'
+import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import type { SessionPromptRequest, SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   seedSession, selectedSessionFixture, webSnapshotMode, type WebScaffold,
@@ -17,7 +19,7 @@ const PROVIDER = 'panoptic-project-test'
 const MODEL = 'scripted'
 const NOTE = 'Panoptic keeps one conversation per project.\n'
 
-const turns = [
+const reviewOpening = [
   'I can answer this in the project conversation.',
   { name: 'write', args: { file_path: 'project-note.txt', content: NOTE } },
   'The project note is saved.',
@@ -29,12 +31,10 @@ const turns = [
     ],
   } },
   { name: 'project_task', args: { action: 'block', revision: 1, step: 0 } },
-  { name: 'project_task', args: { action: 'block', revision: 1, step: 0, missing: ['File name'] } },
-  { name: 'read', args: { file_path: 'project-note.txt' } },
-  'Which file should the task inspect?',
-  { name: 'project_task', args: { action: 'retry', revision: 1, step: 0 } },
-  { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } },
-  { name: 'project_verify', args: { revision: 1, step: 0 }, priorRead: true },
+] as const
+
+const startNoteTask = { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } } as const
+const reviewChecks = [
   { name: 'read', args: { file_path: 'project-note.txt' } },
   { name: 'project_verify', args: { revision: 1, step: 0 } },
   'The first task has inspection evidence. The summary is still open.',
@@ -43,11 +43,24 @@ const turns = [
   'I can continue from that project node.',
   { error: new LlmError('Fixture provider credential diagnostic', 'MISSING_CREDENTIAL') },
 ] as const
+const turns = [...reviewOpening, startNoteTask, ...reviewChecks]
+const recoveryTurns = [
+  ...reviewOpening,
+  { name: 'project_task', args: { action: 'block', revision: 1, step: 0, missing: ['File name'] } },
+  { name: 'read', args: { file_path: 'project-note.txt' } },
+  'Which file should the task inspect?',
+  { name: 'project_task', args: { action: 'retry', revision: 1, step: 0 } },
+  startNoteTask,
+  { name: 'project_verify', args: { revision: 1, step: 0 }, priorRead: true },
+  ...reviewChecks,
+] as const
 
 /** Scripted model transport; every response goes through the ordinary Agent loop. */
 class ProjectAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   baselineReadSeq?: number
+
+  constructor(private readonly responses: readonly ProjectResponse[] = turns) { super() }
 
   override async listModels(provider: string) {
     return [
@@ -70,7 +83,7 @@ class ProjectAdapter extends LlmAdapter {
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
-    const next = turns[this.requests.length - 1]
+    const next = this.responses[this.requests.length - 1]
     if (next === undefined) throw new Error('unexpected model request in project scenario')
     if (typeof next !== 'string' && 'error' in next) throw next.error
     if (typeof next === 'string') {
@@ -86,6 +99,52 @@ class ProjectAdapter extends LlmAdapter {
     yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: next.name, arguments: args } }
     yield { type: 'finish', reason: { kind: 'tool-calls' } }
   }
+}
+
+class HoldingProjectAdapter extends ProjectAdapter {
+  private held = false
+
+  constructor(private readonly holdsAfter: number, responses: readonly ProjectResponse[]) { super(responses) }
+
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (!this.held && this.requests.length === this.holdsAfter && options.signal !== undefined) {
+      this.held = true
+      const signal = options.signal
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+      return
+    }
+    yield* super.stream(options)
+  }
+}
+
+type ProjectResponse = string | { name: string; args: object } | { error: LlmError }
+
+const recoveryPlan = { name: 'project_plan', args: {
+  goal: 'Produce a tested project deliverable', constraints: [], steps: [
+    { title: 'Save the deliverable', acceptance: 'Inspect the saved file' },
+    { title: 'Summarize the result', acceptance: 'Describe the deliverable' },
+  ],
+} }
+const startTask = { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } }
+
+async function bootProjectFixture(adapter: ProjectAdapter, world?: { workspaceCwd: string; persistenceRoot: string }) {
+  const host = await launchWebScaffold(world === undefined ? { panoptic: true } : { panoptic: true, world })
+  try {
+    host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
+    await host.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
+    return host
+  } catch (error) {
+    await host.close()
+    throw error
+  }
+}
+
+function submitProjectFixture(host: WebScaffold, sessionId: SessionPromptRequest['sessionId'], text: string) {
+  const settled = host.whenTurnSettled()
+  const accepted = host.ctx.sessionController.prompt({
+    sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue', content: [{ type: 'text', text }],
+  }, new AbortController().signal)
+  return { accepted, settled }
 }
 
 async function submit(page: Page, scaffold: WebScaffold, text: string) {
@@ -241,7 +300,7 @@ it('reuses the project conversation across Host boots and reconciles a missing w
   const world = { workspaceCwd: join(directory, 'workspace'), persistenceRoot: join(directory, 'sessions') }
   await mkdir(world.workspaceCwd)
   await mkdir(world.persistenceRoot)
-  const adapter = new ProjectAdapter()
+  const adapter = new ProjectAdapter(recoveryTurns)
   const boot = async (): Promise<WebScaffold> => {
     const host = await launchWebScaffold({ world })
     host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
@@ -336,6 +395,307 @@ it('reuses the project conversation across Host boots and reconciles a missing w
   } finally {
     if (!closed) await scaffold.close()
   }
+}, 90_000)
+
+it.each([
+  { point: 'before dispatch', stored: 'pending', recovered: 'failed', writes: '' },
+  { point: 'after dispatch', stored: 'executing', recovered: 'unknown', writes: 'effect\n' },
+  { point: 'after commit', stored: 'committed', recovered: 'committed', writes: 'effect\n' },
+] as const)('recovers an operation interrupted $point without repeating its effect', async ({ point, stored, recovered, writes }) => {
+  const root = await mkdtemp(join(tmpdir(), 'pcs-operation-'))
+  const world = { workspaceCwd: join(root, 'workspace'), persistenceRoot: join(root, 'sessions') }
+  await mkdir(world.workspaceCwd)
+  await mkdir(world.persistenceRoot)
+  const fixtureTool = { name: 'project_fixture_effect', args: {} }
+  const responses: ProjectResponse[] = [recoveryPlan, startTask, fixtureTool]
+  if (point === 'after commit') responses.push('The file is ready for inspection.')
+  const adapter = new ProjectAdapter(responses)
+  const marker = join(world.workspaceCwd, 'effects.txt')
+  const registerFixture = (host: WebScaffold, interrupt: boolean) => {
+    host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
+      request.toolName === fixtureTool.name || request.toolName === 'project_review_operation'
+        ? Promise.resolve('allowed-once') : next(), { prepend: true }))
+    host.ctx.effect(() => host.ctx.tools.register({
+      name: fixtureTool.name,
+      description: 'Append one marker to the isolated fixture file.',
+      parameters: { type: 'object', properties: {} },
+      output: { schema: { type: 'integer' }, render: () => [{ type: 'text', text: 'Fixture marker saved.' }] },
+      async execute(_args, exec) {
+        await appendFile(marker, 'effect\n')
+        if (interrupt) exec.agent?.cancel({ kind: 'disposed' })
+        return 1
+      },
+    }))
+  }
+  let host: WebScaffold | undefined
+  try {
+    host = await bootProjectFixture(adapter, world)
+    registerFixture(host, point === 'after dispatch')
+    const workspace = await host.ctx.workspaceRegistry.create(world.workspaceCwd)
+    const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+    const projects = host.ctx.workspaceRegistry.projects
+    if (point === 'before dispatch') {
+      const agent = host.ctx.agents.get(sessionId)
+      if (agent === undefined) throw new Error('The project Agent was not opened')
+      vi.spyOn(projects, 'dispatchOperation').mockImplementationOnce(async () => {
+        agent.cancel({ kind: 'disposed' })
+        throw new Error('Injected interruption before dispatch')
+      })
+    }
+    if (point !== 'after commit') {
+      const original = projects.recordToolResult.bind(projects)
+      vi.spyOn(projects, 'recordToolResult').mockImplementation(async (id, position, ref, outcome, value, commandFailed) => {
+        if (ref.callId !== 'project-3') await original(id, position, ref, outcome, value, commandFailed)
+      })
+    }
+    const first = submitProjectFixture(host, sessionId, 'Start the task and write a marker.')
+    await first.accepted
+    expect(await first.settled).toBe(sessionId)
+    await expect.poll(() => projects.readProject(workspace.id)?.operations[0]?.state, { timeout: 10_000 }).toBe(stored)
+    if (stored === 'committed') {
+      await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status, { timeout: 10_000 }).toBe('paused')
+    }
+    const initial = projects.readProject(workspace.id)
+    const operation = initial?.operations[0]
+    if (operation === undefined) throw new Error('No operation reached the ledger')
+    expect(operation.authorization).toEqual(expect.any(String))
+    expect(operation.callId).toBe('project-3')
+    expect(initial?.runs[0]?.checkpoint).toMatchObject({ runId: initial?.runs[0]?.id, taskId: initial?.tasks[0]?.id })
+    if (stored === 'committed') expect(operation).toMatchObject({ resultValue: 1, resultRef: { callId: 'project-3' } })
+    await host.close()
+    host = undefined
+
+    const requestIndex = adapter.requests.length
+    const findings = 'The fixture file has one marker. The original tool outcome remains uncertain.'
+    if (recovered === 'unknown') responses.push(fixtureTool, {
+      name: 'project_review_operation', args: { operation_id: operation.id, findings },
+    })
+    responses.push('The recorded recovery evidence is available.')
+    host = await bootProjectFixture(adapter, world)
+    registerFixture(host, false)
+    const reopened = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+    expect(reopened.sessionId).toBe(sessionId)
+    const restored = host.ctx.workspaceRegistry.projects
+    expect(restored.readProject(workspace.id)?.operations[0]?.state).toBe(recovered)
+    if (stored !== 'committed') {
+      expect(restored.readProject(workspace.id)?.runs[0]).toMatchObject({ status: 'failed', reason: 'interrupted' })
+      expect(restored.readProject(workspace.id)?.tasks[0]?.status).toBe('failed')
+      expect(restored.readProject(workspace.id)?.runs[0]?.checkpoint).toMatchObject({
+        turn: initial?.runs[0]?.checkpoint?.turn, step: initial?.runs[0]?.checkpoint?.step,
+        lastTool: initial?.runs[0]?.checkpoint?.lastTool,
+      })
+    }
+    const second = submitProjectFixture(host, sessionId, 'Inspect progress and resolve the saved interruption.')
+    await second.accepted
+    expect(await second.settled).toBe(sessionId)
+    const firstContext = JSON.stringify(adapter.requests[requestIndex]?.messages)
+    expect(firstContext).toContain('Project recovery. Inspect unresolved effects before retrying.')
+    expect(firstContext).toContain(stored === 'committed' ? 'resume-task' : 'interrupted')
+    if (recovered === 'unknown') {
+      expect(firstContext).toContain('inspect-and-review')
+      const graph = host.ctx.workspaceController.projectGraph(workspace.id, new AbortController().signal)
+      expect(graph.recovery?.review).toMatchObject({ operationId: operation.id, findings, approvalId: expect.any(String) })
+      expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain(findings)
+    }
+    expect(restored.readProject(workspace.id)?.operations).toHaveLength(1)
+    if (writes) expect(await readFile(marker, 'utf8')).toBe(writes)
+    else {
+      await expect(stat(marker)).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(restored.readProject(workspace.id)?.operations[0]?.reason).toBe('not-dispatched')
+      responses.push(startTask, { ...startTask, args: { ...startTask.args, action: 'retry' } },
+        startTask, fixtureTool, 'The newly approved write is complete.')
+      const fresh = submitProjectFixture(host, sessionId, 'Authorize the marker operation now that no effect occurred.')
+      await fresh.accepted
+      await fresh.settled
+      await expect.poll(() => restored.readProject(workspace.id)?.runs[1]?.status).toBe('paused')
+      expect(restored.readProject(workspace.id)?.runs.map(run => run.status)).toEqual(['failed', 'paused'])
+      using history = await host.ctx.sessionQuery.observeSession(sessionId)
+      const startBeforeRetry = history.events.find(event => event.type === 'tool/result'
+        && event.data.message.toolCallId === 'project-5')
+      expect(startBeforeRetry).toMatchObject({ data: { error: { code: 'PROJECT_COMMAND_REJECTED' } } })
+      const operations = restored.readProject(workspace.id)?.operations
+      expect(operations?.[1]).toMatchObject({ state: 'committed', authorization: expect.any(String) })
+      expect(operations?.[1]?.authorization).not.toBe(operation.authorization)
+      expect(await readFile(marker, 'utf8')).toBe('effect\n')
+    }
+  } finally {
+    try { await host?.close() } finally { await rm(root, { recursive: true, force: true }) }
+  }
+}, 90_000)
+
+it('pauses and resumes the same Run, versions real files, and exposes artifact evidence', async () => {
+  const path = 'deliverable.txt'
+  const artifact = { name: 'project_artifact', args: { path } }
+  const adapter = new ProjectAdapter([
+    { name: 'project_artifact', args: { path: 'draft.txt' } },
+    recoveryPlan, startTask, { name: 'project_artifact', args: { path: '../outside.txt' } },
+    { name: 'write', args: { file_path: path, content: NOTE } }, artifact,
+    'The initial deliverable is ready.', startTask, artifact,
+    { name: 'write', args: { file_path: path, content: NOTE + 'Revision two.\n' } }, artifact,
+    { name: 'read', args: { file_path: path } }, { name: 'project_verify', args: { revision: 1, step: 0 } },
+    'The final deliverable has inspection evidence.',
+  ])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  await writeFile(join(host.workspaceCwd, 'draft.txt'), 'Draft outside any Run')
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  let projectWrites = 0
+  host.ctx.on('domain/changed', (change) => { if (change.domain === 'project') projectWrites++ })
+  const first = submitProjectFixture(host, sessionId, 'Save the first version.')
+  await first.accepted
+  await first.settled
+  await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status).toBe('paused')
+  const paused = projects.readProject(workspace.id)
+  expect(paused?.tasks[0]?.status).toBe('waiting_input')
+  expect(paused?.artifacts).toHaveLength(1)
+  expect(paused?.runs[0]?.checkpoint?.lastTool?.callId).toBe('project-6')
+  using history = await host.ctx.sessionQuery.observeSession(sessionId)
+  expect(history.events).toEqual(expect.arrayContaining([
+    expect.objectContaining({ type: 'tool/result', data: expect.objectContaining({
+      error: expect.objectContaining({ code: 'PROJECT_COMMAND_REJECTED' }),
+      message: expect.objectContaining({ toolCallId: 'project-1' }),
+    }) }),
+    expect.objectContaining({ type: 'tool/result', data: expect.objectContaining({
+      error: expect.objectContaining({ code: 'PROJECT_ARTIFACT_OUTSIDE_WORKSPACE' }),
+      message: expect.objectContaining({ toolCallId: 'project-4' }),
+    }) }),
+  ]))
+  const projectFile = join(host.workspaceCwd, '.dsh-storages', 'project.json')
+  const firstMetrics = { writes: projectWrites, bytes: (await stat(projectFile)).size }
+  projectWrites = 0
+  const second = submitProjectFixture(host, sessionId, 'Resume and verify the revision.')
+  await second.accepted
+  await second.settled
+  const graph = host.ctx.workspaceController.projectGraph(workspace.id, new AbortController().signal)
+  expect(graph.runs).toMatchObject([{ id: paused?.runs[0]?.id, status: 'succeeded' }])
+  expect(graph.tasks.map(task => task.status)).toEqual(['done', 'ready'])
+  expect(graph.artifacts).toMatchObject([
+    { path, version: 1, sha256: createHash('sha256').update(NOTE).digest('hex'), bytes: Buffer.byteLength(NOTE) },
+    { path, version: 2, sha256: createHash('sha256').update(NOTE + 'Revision two.\n').digest('hex'), bytes: Buffer.byteLength(NOTE + 'Revision two.\n') },
+  ])
+  expect(projects.exportProject(workspace.id)?.artifacts).toEqual(projects.readProject(workspace.id)?.artifacts)
+  expect(projects.exportProject(workspace.id)?.artifacts.map(({ path, version }) => ({ path, version })))
+    .toEqual(graph.artifacts?.map(({ path, version }) => ({ path, version })))
+  console.info('Project checkpoint fixture writes and file size:', firstMetrics,
+    { writes: projectWrites, bytes: (await stat(projectFile)).size })
+}, 90_000)
+
+it.skipIf(process.platform !== 'win32').each(['foreground', 'promoted', 'slow shutdown'] as const)('cancels the Run and its PowerShell child (%s)', async (mode) => {
+  const promoted = mode !== 'foreground'
+  const adapter = new HoldingProjectAdapter(3, [recoveryPlan, startTask, { name: 'pwsh', args: {
+    description: 'Wait before writing a fixture marker', timeoutMs: promoted ? 3_000 : 60_000,
+    command: 'Set-Content -LiteralPath child-pid.txt -Value $PID; Start-Sleep -Seconds 45; Set-Content -LiteralPath late.txt -Value late',
+  } }, 'The next turn continued.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
+    request.toolName === 'pwsh' ? Promise.resolve('allowed-once') : next(), { prepend: true }))
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const result = submitProjectFixture(host, sessionId, 'Run the fixture command.')
+  await result.accepted
+  const childPid = join(workspace.path, 'child-pid.txt')
+  await expect.poll(async () => existsSync(childPid) ? Number((await readFile(childPid, 'utf8')).trim()) : 0,
+    { timeout: 12_000 }).toBeGreaterThan(0)
+  const pid = Number((await readFile(childPid, 'utf8')).trim())
+  if (promoted) {
+    await expect.poll(() => host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.operations[0]?.resultValue,
+      { timeout: 12_000 }).toMatchObject({ kind: 'promoted' })
+  }
+  let simulatedDeadline = false
+  if (mode === 'slow shutdown') {
+    const jobs = host.ctx.jobs
+    const job = jobs.list(sessionId).find(item => item.kind === 'pwsh' && item.status === 'running')
+    if (job === undefined) throw new Error('Expected a live promoted PowerShell job')
+    const originalWait = jobs.wait.bind(jobs)
+    vi.spyOn(jobs, 'wait').mockImplementation((id, timeoutMs, caller, signal) => {
+      if (id === job.id && !simulatedDeadline) {
+        simulatedDeadline = true
+        return Promise.resolve({ ...job, status: 'stopping' })
+      }
+      return originalWait(id, timeoutMs, caller, signal)
+    })
+  }
+  host.ctx.sessionController.cancel({ sessionId })
+  expect(await result.settled).toBe(sessionId)
+  const projects = host.ctx.workspaceRegistry.projects
+  await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status).toBe('cancelled')
+  expect(projects.readProject(workspace.id)?.tasks[0]?.status).toBe('cancelled')
+  await expect.poll(() => {
+    try { process.kill(pid, 0); return true } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return false
+      throw error
+    }
+  }).toBe(false)
+  await expect(stat(join(workspace.path, 'late.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  if (mode === 'slow shutdown') {
+    expect(simulatedDeadline).toBe(true)
+    const nextTurn = submitProjectFixture(host, sessionId, 'Check that the next turn continues.')
+    await nextTurn.accepted
+    await nextTurn.settled
+    expect(adapter.requests).toHaveLength(4)
+  }
+}, 90_000)
+
+it.each(['completed', 'user'] as const)('replays a saved %s ending before interrupting Runs on reopen', async (reason) => {
+  const directory = await mkdtemp(join(tmpdir(), 'pcs-saved-ending-'))
+  const world = { workspaceCwd: join(directory, 'workspace'), persistenceRoot: join(directory, 'sessions') }
+  await mkdir(world.workspaceCwd)
+  await mkdir(world.persistenceRoot)
+  const adapter = new HoldingProjectAdapter(reason === 'user' ? 2 : Infinity, [recoveryPlan, startTask, 'Waiting for verification.'])
+  let host: WebScaffold | undefined
+  try {
+    host = await bootProjectFixture(adapter, world)
+    const workspace = await host.ctx.workspaceRegistry.create(world.workspaceCwd)
+    const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+    const projects = host.ctx.workspaceRegistry.projects
+    const lostWrite = vi.spyOn(projects, 'finishTurn').mockResolvedValue(undefined)
+    const prompt = submitProjectFixture(host, sessionId, 'Start the first task.')
+    await prompt.accepted
+    if (reason === 'user') {
+      await expect.poll(() => projects.readProject(workspace.id)?.runs.at(-1)?.status, { timeout: 10_000 }).toBe('running')
+      host.ctx.sessionController.cancel({ sessionId })
+    }
+    await prompt.settled
+    await expect.poll(() => lostWrite.mock.calls.length, { timeout: 10_000 }).toBe(1)
+    const run = projects.readProject(workspace.id)?.runs.at(-1)
+    expect(run?.status).toBe('running')
+    await host.close()
+    host = undefined
+    host = await bootProjectFixture(adapter, world)
+    const reopened = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+    expect(reopened.sessionId).toBe(sessionId)
+    const project = host.ctx.workspaceRegistry.projects.readProject(workspace.id)
+    expect(project?.runs).toMatchObject([{ id: run?.id, status: reason === 'user' ? 'cancelled' : 'paused' }])
+    expect(project?.tasks[0]?.status).toBe(reason === 'user' ? 'cancelled' : 'waiting_input')
+  } finally {
+    try { await host?.close() } finally { await rm(directory, { recursive: true, force: true }) }
+  }
+}, 90_000)
+
+it.skipIf(process.platform !== 'win32')('fails the Run after a returned nonzero PowerShell command and a job listing', async () => {
+  const adapter = new ProjectAdapter([recoveryPlan, startTask, { name: 'pwsh', args: {
+    description: 'Write a marker and return failure',
+    command: 'Set-Content -LiteralPath partial.txt -Value partial; exit 7',
+  } }, { name: 'job_list', args: {} }, 'The command did not complete successfully.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
+    request.toolName === 'pwsh' || request.toolName === 'job_list' ? Promise.resolve('allowed-once') : next(), { prepend: true }))
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const prompt = submitProjectFixture(host, sessionId, 'Run the failing fixture command.')
+  await prompt.accepted
+  await prompt.settled
+  const projects = host.ctx.workspaceRegistry.projects
+  await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status, { timeout: 10_000 }).toBe('failed')
+  expect(projects.readProject(workspace.id)?.operations).toMatchObject([{ state: 'committed', commandFailed: true }])
+  using history = await host.ctx.sessionQuery.observeSession(sessionId)
+  expect(history.events.some(event => event.type === 'tool/result' && event.data.message.toolCallId === 'project-4'
+    && event.data.message.isError !== true)).toBe(true)
+  expect(await readFile(join(workspace.path, 'partial.txt'), 'utf8')).toContain('partial')
 }, 90_000)
 
 async function revealWorkspaceNavigation(page: Page): Promise<Locator> {

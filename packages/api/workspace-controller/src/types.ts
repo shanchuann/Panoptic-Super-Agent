@@ -8,6 +8,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, SessionActivity, WorkspaceId,
+  WorkspaceProjectRecovery,
 } from '@deepseek-ai/dsh-workspace/types'
 
 export type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
@@ -196,6 +197,8 @@ export interface WorkspaceProjectGraph {
     readonly id: ProjectRunId
     readonly taskId: ProjectTaskId
     readonly status: ProjectRunStatus
+    /** Existing versions reused by this Run, in registration order. */
+    readonly artifactIds?: readonly ProjectArtifactId[]
   }[]
   /** Project-relative artifact versions. The graph never resolves or reads their paths. */
   readonly artifacts?: readonly {
@@ -204,8 +207,10 @@ export interface WorkspaceProjectGraph {
     readonly path: string
     readonly version: number
     readonly sha256: string
+    readonly bytes?: number
     readonly status: ProjectArtifactStatus
   }[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
   readonly pending: readonly { readonly id: string; readonly tool: string }[]
+  readonly recovery?: WorkspaceProjectRecovery
 }

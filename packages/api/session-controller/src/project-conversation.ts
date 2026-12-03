@@ -2,17 +2,24 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { createHash, randomUUID } from 'node:crypto'
+import { relative, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
+import type {} from '@deepseek-ai/dsh-user-approval/types'
+import type {} from '@deepseek-ai/dsh-jobs'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
-import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
+import { TOOL_ABORTED, defineTool, type ToolExecutionSuccess, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
 
+const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
+const JOB_QUERIES = new Set(['job_list', 'job_output'])
 const FILE_TOOLS = new Set(['edit', 'write'])
-const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_verify', 'project_remember', 'project_review_operation'])
+const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
 const WRITE_INPUT = z.object({ file_path: z.string(), content: z.string() })
 const FILE_INPUT = z.object({ file_path: z.string(), sandbox_permissions: z.string().optional() })
 
@@ -30,6 +37,26 @@ async function projectTool<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
+function runEndReason(reason: TurnEndReason): 'completed' | 'user' | 'disposed' | 'error' | 'interrupted' {
+  if (reason.kind === 'aborted') {
+    if (reason.reason.kind === 'user') return 'user'
+    if (reason.reason.kind === 'disposed') return 'disposed'
+    return 'error'
+  }
+  if (reason.kind === 'completed' || reason.kind === 'interrupted') return reason.kind
+  // Blocked, output limits and extension-defined endings do not certify task completion.
+  return 'error'
+}
+
+function resultOutcome(event: SessionEvent<'tool/result'>): 'committed' | 'failed' | 'unknown' {
+  if (event.data.error?.code === TOOL_OUTCOME_UNKNOWN || event.data.error?.code === TOOL_ABORTED) return 'unknown'
+  return event.data.message.isError === true || event.data.error?.code === TOOL_NOT_STARTED ? 'failed' : 'committed'
+}
+
+function shellCommandFailed(event: SessionEvent<'tool/result'>): boolean {
+  return FAILED_SHELL_META.safeParse(event.data.meta).success
+}
+
 function renderReceipt(_args: object, value: object): [{ type: 'text'; text: string }] {
   return [{ type: 'text', text: JSON.stringify(value) }]
 }
@@ -37,7 +64,7 @@ function renderReceipt(_args: object, value: object): [{ type: 'text'; text: str
 const WORK_POLICY = `Work in this project's primary conversation. Use the lightest route that fulfils the request.
 For an explanation, status question, or analysis, answer directly. Inspect files if useful. Do not create a plan or modify files.
 For a clearly authorized, localized change with a straightforward check, make the targeted change and verify it. Skip formal planning and delegation.
-For a multi-step request with dependencies, use project_plan to record an ordered plan with a check per task before making changes. Keep the user's constraints. Revise only when the scope or evidence changes. Start each ready task with project_task before working on it. If blocked, name the missing inputs or decisions. Use project_verify to complete the task with a successful inspection. A recorded check does not imply user acceptance of the project.
+For a multi-step request with dependencies, use project_plan to record an ordered plan with a check per task before making changes. Keep the user's constraints. Revise only when the scope or evidence changes. Start each ready task with project_task before working on it. If blocked, name the missing inputs or decisions. Register file deliverables with project_artifact and use project_verify to complete the task with a successful inspection. A recorded check does not imply user acceptance of the project.
 Run effectful operations in sequence. Read a file before editing it, use targeted edits, and check the actual result before reporting completion.
 Ask a focused question when intent, scope, or authorization is unclear. Keep work in the current project. Use project_remember only when the user explicitly asks you to retain or revoke a decision.
 After a restart, explain known progress, unresolved outcomes, and what remains. Inspect real state before repeating any possibly completed change. If a pending operation remains after inspection, present the evidence and use project_review_operation for human confirmation. A failed or unknown tool result is not evidence of completion.
@@ -58,13 +85,103 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
   if (workspace === undefined) return
 
   await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'fs', 'workingDirectory'], async (scope) => {
+    let settlements = Promise.resolve()
+    const receipts = new Map<string, ToolExecutionSuccess['value']>()
+    scope.on('tools/result', (exec, result) => {
+      if (exec.parent === undefined && exec.agent?.id === agent.id && !result.isError
+        && projects.pending(projectId).some(item => item.state === 'executing' && item.callId === exec.rootCallId)
+        && Buffer.byteLength(JSON.stringify(result.value)) <= 64 * 1024) {
+        receipts.set(exec.rootCallId, result.value)
+      }
+      return undefined
+    })
+    const queueSettlement = (apply: () => Promise<void>): void => {
+      settlements = settlements.then(async () => {
+        if (!await scope.sessions.flush(agent.session)) {
+          throw new HarnessError('Cannot save the project conversation before settling its run.', 'PROJECT_SOURCE_UNAVAILABLE')
+        }
+        await apply()
+      })
+      // Keep the rejected chain as a barrier to later project work.
+      void settlements.catch((error: unknown) => scope.logger.error('Project execution settlement failed:', error))
+    }
+    const finishTurn = async (event: SessionEvent<'turn/end'>) => {
+      const reason = runEndReason(event.data.reason)
+      if (reason === 'disposed') return
+      const { turn } = event.data
+      const jobs = scope.get('jobs')
+      if (reason === 'user' && jobs !== undefined) {
+        const project = projects.readProject(projectId)
+        const runs = new Set(project?.runs.filter(run => run.sessionId === agent.id && run.turn === turn
+          && (run.status === 'running' || run.status === 'paused')).map(run => run.id))
+        const calls = project?.operations.filter(item => item.runId !== undefined && runs.has(item.runId)) ?? []
+        if (calls.length > 0) {
+          using observation = await scope.sessionQuery.observeSession(agent.id)
+          const attributed = new Map<string, boolean>()
+          const owned = new Set<SessionEvent<'job/registered'>['data']['jobId']>()
+          for (const entry of observation.events) {
+            if (entry.type === 'tool/call') {
+              const { callId, turn: callTurn, step } = entry.data
+              attributed.set(callId, calls.some(call => call.callId === callId && call.turn === callTurn && call.step === step))
+            } else if (entry.type === 'job/registered' && entry.data.owner === agent.id && entry.data.toolCall !== undefined
+              && attributed.get(entry.data.toolCall.rootCallId) === true) {
+              owned.add(entry.data.jobId)
+            }
+          }
+          const live = jobs.list(agent.id).filter(job => owned.has(job.id)
+            && (job.status === 'running' || job.status === 'stopping'))
+          await Promise.all(live.map(async ({ id }) => {
+            jobs.kill(id, agent.id, 'project run cancelled')
+            let reported = false
+            while (jobs.list(agent.id).some(job => job.id === id && (job.status === 'running' || job.status === 'stopping'))) {
+              const stopped = await jobs.wait(id, 30_000, agent.id)
+              if (stopped.status !== 'running' && stopped.status !== 'stopping') return
+              if (!reported) {
+                scope.logger.warn('Project Run cancellation is waiting for a job to exit:', id)
+                reported = true
+              }
+            }
+          }))
+        }
+      }
+      await projects.finishTurn(projectId, {
+        commandId: agent.id + ':' + String(event.seq), correlationId: agent.id,
+        actor: reason === 'user' ? 'local-owner' : agent.id, sessionId: agent.id, turn,
+      }, reason)
+    }
+    scope.on('session/event', (session, event) => {
+      if (session.id !== agent.id) return
+      if (event.type === 'tool/result') {
+        const { turn, step, message } = event.data
+        const value = receipts.get(message.toolCallId)
+        receipts.delete(message.toolCallId)
+        queueSettlement(() => projects.recordToolResult(projectId, { sessionId: agent.id, turn, step }, {
+          callId: message.toolCallId, seq: event.seq,
+        }, resultOutcome(event), value, shellCommandFailed(event)))
+        return
+      }
+      if (event.type === 'turn/end' && runEndReason(event.data.reason) !== 'disposed') {
+        queueSettlement(() => finishTurn(event))
+      }
+    })
     const commandFor = async (callId: ToolRunContext['rootCallId']) => {
       using observation = await scope.sessionQuery.observeSession(agent.id)
       const call = observation.events.findLast(event => event.type === 'tool/call' && event.data.callId === callId)
-      if (call === undefined || !await scope.sessions.flush(agent.session)) {
+      if (call?.type !== 'tool/call' || !await scope.sessions.flush(agent.session)) {
         throw new HarnessError('The project command has no saved tool call. Inspect the conversation before continuing.', 'PROJECT_SOURCE_UNAVAILABLE')
       }
-      return { commandId: agent.id + ':' + String(call.seq), correlationId: agent.id, actor: agent.id, seq: call.seq }
+      return {
+        commandId: agent.id + ':' + String(call.seq), correlationId: agent.id, actor: agent.id,
+        sessionId: agent.id, turn: call.data.turn, step: call.data.step, seq: call.seq,
+      }
+    }
+    const authorizationFor = async (callId: ToolRunContext['rootCallId']) => {
+      using observation = await scope.sessionQuery.observeSession(agent.id)
+      const request = observation.events.findLast(event => event.type === 'approval/asked' && event.data.callId === callId)
+      if (request?.type !== 'approval/asked') return undefined
+      const allowed = observation.events.some(event => event.type === 'approval/decided'
+        && event.seq > request.seq && event.data.id === request.data.id && event.data.outcome === 'allowed-once')
+      return allowed ? request.data.id : undefined
     }
     const rootTarget = async (signal?: AbortSignal) => {
       const path = scope.fs.processPathFromHostPath(workspace.path)
@@ -73,32 +190,83 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       return scope.fs.processPath(root) === path ? root : undefined
     }
 
-    const matchesFile = async (expected: { path: string; sha256: string; bytes: number }, signal?: AbortSignal) => {
+    const fingerprint = async (path: string, signal?: AbortSignal) => {
       const root = await rootTarget(signal)
-      const target = await scope.fs.resolve(expected.path, signal === undefined ? undefined : { signal })
-      if (root === undefined || scope.fs.processPath(target) !== expected.path || !scope.fs.contains(root, target)) return false
-      const stat = await scope.fs.stat(target, signal)
-      return stat?.type === 'file' && stat.size === expected.bytes
-        && hash(await scope.fs.readText(target, signal)) === expected.sha256
+      const target = await scope.fs.resolve(path, signal === undefined ? undefined : { signal })
+      if (root === undefined || scope.fs.processPath(target) !== path || !scope.fs.contains(root, target)) return undefined
+      const before = await scope.fs.stat(target, signal)
+      if (before === undefined) return null
+      if (before.type !== 'file' || before.size === undefined) return undefined
+      const digest = createHash('sha256')
+      for (let offset = 0; offset < before.size;) {
+        const length = Math.min(64 * 1024, before.size - offset)
+        const chunk = await scope.fs.readByteRange(target, { offset, length }, signal)
+        if (chunk.length !== length) return undefined
+        digest.update(chunk)
+        offset += length
+      }
+      const after = await scope.fs.stat(target, signal)
+      return after?.version === before.version ? { bytes: before.size, sha256: digest.digest('hex') } : undefined
     }
 
-    const reconcile = async (signal?: AbortSignal): Promise<void> => {
+    const matchesFile = async (expected: { path: string; sha256: string; bytes: number }, signal?: AbortSignal) => {
+      const actual = await fingerprint(expected.path, signal)
+      return actual?.bytes === expected.bytes && actual.sha256 === expected.sha256
+    }
+
+    const reconcile = async (events: readonly SessionEvent[]): Promise<void> => {
       for (const item of projects.pending(projectId)) {
-        if (item.expectedFile === undefined) continue
-        const expected = item.expectedFile
-        try {
-          if (await matchesFile(expected, signal)) {
-            await projects.settle(projectId, item.id, 'verified-file')
-          }
-        } catch (error: unknown) {
-          signal?.throwIfAborted()
-          scope.logger.warn(`project: could not reconcile operation ${item.id}: ${String(error)}`)
+        if (item.callId !== undefined && item.state === 'pending') {
+          await projects.reconcileOperation(projectId, item.id, 'failed', 'not-dispatched')
+          continue
         }
+        const receipt = events.findLast(event => event.type === 'tool/result'
+          && event.data.message.toolCallId === item.callId && event.data.turn === item.turn && event.data.step === item.step)
+        if (receipt?.type === 'tool/result' && resultOutcome(receipt) !== 'unknown') {
+          await projects.reconcileOperation(projectId, item.id, resultOutcome(receipt), 'saved-result', {
+            callId: receipt.data.message.toolCallId, seq: receipt.seq,
+          }, shellCommandFailed(receipt))
+          continue
+        }
+        const expected = item.expectedFile
+        if (expected !== undefined) {
+          let actual
+          try {
+            actual = await fingerprint(expected.path)
+          } catch (error) {
+            scope.logger.warn('Project could not read a write target during recovery:', error)
+          }
+          if (actual?.bytes === expected.bytes && actual.sha256 === expected.sha256) {
+            if (item.callId === undefined) await projects.settle(projectId, item.id, 'verified-file')
+            else await projects.reconcileOperation(projectId, item.id, 'committed', 'verified-file')
+            continue
+          }
+          if (item.state === 'executing' && item.inputHash !== undefined
+            && (actual === null ? null : actual?.sha256) === item.inputHash) {
+            await projects.reconcileOperation(projectId, item.id, 'failed', 'file-unchanged')
+            continue
+          }
+        }
+        await projects.reconcileOperation(projectId, item.id, 'unknown', 'effect-not-confirmed')
       }
     }
-    await reconcile()
-    scope.on('agent/pre-step', async ({ agent: current, signal }, next) => {
-      if (current.id === agent.id) await reconcile(signal)
+    const activeTurns = new Set(projects.readProject(projectId)?.runs.flatMap(run =>
+      run.sessionId === agent.id && run.turn !== undefined
+        && (run.status === 'queued' || run.status === 'provisioning' || run.status === 'running') ? [run.turn] : []))
+    if (activeTurns.size > 0 || projects.pending(projectId).length > 0) {
+      using observation = await scope.sessionQuery.observeSession(agent.id)
+      await reconcile(observation.events)
+      for (const event of observation.events) {
+        if (event.type === 'turn/end' && activeTurns.has(event.data.turn)) await finishTurn(event)
+      }
+    }
+    await projects.interruptRuns(projectId, agent.id)
+    scope.on('agent/pre-step', async ({ agent: current, turn, step, signal }, next) => {
+      if (current.id === agent.id) {
+        await settlements
+        signal.throwIfAborted()
+        await projects.checkpoint(projectId, { sessionId: agent.id, turn, step })
+      }
       return next()
     })
     scope.effect(() => scope.systemPrompt.section({
@@ -112,7 +280,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       order: scope.systemPrompt.getContextOrder('WEB_SURFACE'),
       required: true,
       interpolate: false,
-      text: () => `Current project state. Session event numbers identify the source or verification result.\n${JSON.stringify(projects.context(projectId))}`,
+      text: () => {
+        const state = 'Current project state. Session event numbers identify the source or verification result.\n'
+          + JSON.stringify(projects.context(projectId))
+        const recovery = projects.recoverySummary(projectId)
+        return recovery === undefined ? state : state + '\nProject recovery. Inspect unresolved effects before retrying.\n' + JSON.stringify(recovery)
+      },
     }))
 
     scope.on('tools/pre-execute', async (exec, next) => {
@@ -136,38 +309,63 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.on('tools/execute', async (exec, next) => {
       if (exec.parent !== undefined || exec.agent?.id !== agent.id
-        || INSPECTION_TOOLS.has(exec.name) || PROJECT_TOOLS.has(exec.name)) return next()
-      const input = exec.name === 'write' ? WRITE_INPUT.safeParse(exec.arguments) : undefined
+        || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name) || PROJECT_TOOLS.has(exec.name)) return next()
+      await settlements
+      const source = await commandFor(exec.rootCallId)
+      const key = hash(source.commandId)
+      const previous = projects.operationByKey(projectId, key)
+      if (previous?.state === 'committed' || previous?.state === 'returned' || previous?.state === 'verified-file') {
+        using observation = await scope.sessionQuery.observeSession(agent.id)
+        const receipt = previous.resultRef === undefined ? undefined : observation.events[previous.resultRef.seq]
+        const content = receipt?.type === 'tool/result' && receipt.data.message.toolCallId === previous.resultRef?.callId
+          && receipt.data.message.isError !== true ? receipt.data.message.content : [
+            { type: 'text' as const, text: 'This operation already committed. Inspect the recorded result before continuing.' },
+          ]
+        if (previous.resultValue !== undefined) return { isError: false, value: previous.resultValue, content: [...content] }
+        const message = 'This operation already committed. Its recorded result follows or can be inspected in the conversation.'
+        return {
+          isError: true, error: { message, info: { name: 'ProjectAlreadyCommitted', code: 'PROJECT_ALREADY_COMMITTED' } },
+          content: [{ type: 'text', text: message }, ...content],
+        }
+      }
+
+      const input = FILE_TOOLS.has(exec.name) ? FILE_INPUT.safeParse(exec.arguments) : undefined
+      const write = exec.name === 'write' ? WRITE_INPUT.safeParse(exec.arguments) : undefined
       let expectedFile: { path: string; sha256: string; bytes: number } | undefined
+      let target: string | undefined
+      let inputHash: string | null | undefined
       if (input?.success === true) {
         const cwd = await scope.workingDirectory.ensure(agent, exec.signal)
-        const target = await scope.fs.resolve(input.data.file_path, { cwd, signal: exec.signal })
+        const file = await scope.fs.resolve(input.data.file_path, { cwd, signal: exec.signal })
         const root = await rootTarget(exec.signal)
-        if (root !== undefined && scope.fs.contains(root, target)) {
-          expectedFile = {
-            path: scope.fs.processPath(target),
-            sha256: hash(input.data.content),
-            bytes: Buffer.byteLength(input.data.content),
-          }
-          if (projects.verifiedWrite(projectId, expectedFile) && await matchesFile(expectedFile, exec.signal)) {
-            const message = 'The requested file state was verified after recovery and is still present. Read the file and continue.'
-            return {
-              isError: true,
-              error: { message, info: { name: 'ProjectWriteAlreadyVerified', code: 'PROJECT_WRITE_ALREADY_VERIFIED' } },
-              content: [{ type: 'text', text: message }],
-            }
+        if (root !== undefined && scope.fs.contains(root, file)) {
+          target = scope.fs.processPath(file)
+          const before = await fingerprint(target, exec.signal)
+          inputHash = before === null ? null : before?.sha256
+          if (write?.success === true) expectedFile = {
+            path: target, sha256: hash(write.data.content), bytes: Buffer.byteLength(write.data.content),
           }
         }
       }
+      if (expectedFile !== undefined && projects.verifiedWrite(projectId, expectedFile) && await matchesFile(expectedFile, exec.signal)) {
+        const message = 'The requested file state was verified after recovery and is still present. Read the file and continue.'
+        return {
+          isError: true,
+          error: { message, info: { name: 'ProjectWriteAlreadyVerified', code: 'PROJECT_WRITE_ALREADY_VERIFIED' } },
+          content: [{ type: 'text', text: message }],
+        }
+      }
       const id = randomUUID()
-      const source = await commandFor(exec.rootCallId)
+      const authorization = await authorizationFor(exec.rootCallId)
       await projectTool(() => projects.begin(projectId, {
-        id, tool: exec.name, argsHash: hash(JSON.stringify(exec.arguments)), idempotencyKey: hash(source.commandId),
-        ...(expectedFile === undefined ? {} : { expectedFile }),
+        id, tool: exec.name, argsHash: hash(JSON.stringify(exec.arguments)), idempotencyKey: key,
+        callId: exec.rootCallId, turn: source.turn, step: source.step,
+        ...(target === undefined ? {} : { target }), ...(inputHash === undefined ? {} : { inputHash }),
+        ...(authorization === undefined ? {} : { authorization }), ...(expectedFile === undefined ? {} : { expectedFile }),
       }, agent.id))
-      const result = await next()
-      if (!result.isError) await projects.settle(projectId, id, 'returned')
-      return result
+      exec.signal.throwIfAborted()
+      await projectTool(() => projects.dispatchOperation(projectId, id))
+      return next()
     })
 
     scope.effect(() => scope.tools.register(defineTool({
@@ -182,7 +380,10 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       } }, render: renderReceipt },
       async execute(args, exec) {
         exec.signal.throwIfAborted()
-        await projects.settle(projectId, args.operation_id, 'reviewed')
+        const approval = await authorizationFor(exec.rootCallId)
+        if (approval === undefined) throw new HarnessError('An approved review is required to clear the effect.', 'PROJECT_REVIEW_APPROVAL_REQUIRED')
+        const { seq: _seq, ...source } = await commandFor(exec.rootCallId)
+        await projectTool(() => projects.reviewOperation(projectId, args.operation_id, args.findings, approval, source))
         return { operation: args.operation_id }
       },
     })))
@@ -212,7 +413,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_task',
-      description: 'Start a ready task, retry a blocked task after its missing inputs are supplied, block it with a list of missing inputs, or cancel it. Use the current plan revision and its task position.',
+      description: 'Start or continue a task, retry a failed task or a blocked task whose missing inputs are supplied, list missing inputs with block, or abandon it with cancel. Use the current plan revision and task position.',
       parameters: {
         action: { type: 'string', enum: ['start', 'retry', 'block', 'cancel'], required: true },
         revision: { type: 'integer', required: true },
@@ -240,7 +441,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
             }, source)
             return { taskId: task.id, status: 'running', runId: run.id }
           }
-          if (args.action === 'retry' && task.status !== 'blocked') {
+          if (args.action === 'retry' && task.status !== 'failed' && task.status !== 'blocked') {
             throw new ProjectCommandError(task.status, 'ready', 'task-is-not-retryable')
           }
           const to = args.action === 'block' ? 'blocked' : args.action === 'retry' ? 'ready' : 'cancelled'
@@ -251,6 +452,36 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         })
       },
     })))
+
+    scope.effect(() => scope.tools.register(defineTool({
+      name: 'project_artifact',
+      description: 'Record a project file as an immutable artifact version for the active task. Use a file inside this project.',
+      parameters: { path: { type: 'string', required: true } },
+      output: { schema: { type: 'object', additionalProperties: false, properties: {
+        id: { type: 'string', required: true }, runId: { type: 'string', required: true },
+        path: { type: 'string', required: true }, version: { type: 'integer', required: true },
+        sha256: { type: 'string', required: true }, bytes: { type: 'integer', required: true },
+      } }, render: renderReceipt },
+      async execute(args, exec) {
+        exec.signal.throwIfAborted()
+        const root = await rootTarget(exec.signal)
+        const cwd = await scope.workingDirectory.ensure(agent, exec.signal)
+        const target = await scope.fs.resolve(args.path, { cwd, signal: exec.signal })
+        if (root === undefined || !scope.fs.contains(root, target)) {
+          throw new HarnessError('Choose a file inside the current project.', 'PROJECT_ARTIFACT_OUTSIDE_WORKSPACE')
+        }
+        const absolute = scope.fs.processPath(target)
+        const measured = await fingerprint(absolute, exec.signal)
+        if (measured == null) {
+          throw new HarnessError('Choose a regular file and wait for ongoing changes to finish.', 'PROJECT_ARTIFACT_UNAVAILABLE')
+        }
+        const path = relative(scope.fs.processPath(root), absolute).split(sep).join('/')
+        const { seq, ...source } = await commandFor(exec.rootCallId)
+        const item = await projectTool(() => projects.registerFileArtifact(projectId, { path, seq, ...measured }, source))
+        return { id: item.id, runId: item.runId, path: item.path, version: item.version, sha256: item.sha256, bytes: measured.bytes }
+      },
+    })))
+
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_verify',

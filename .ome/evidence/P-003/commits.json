@@ -1,0 +1,15 @@
+{
+  "base": {
+    "branch": "codex/p1-project-tasks-runs",
+    "pullRequest": 101
+  },
+  "branch": "codex/p1-run-ledger-recovery",
+  "listCommits": "git log --reverse --oneline codex/p1-project-tasks-runs..codex/p1-run-ledger-recovery",
+  "subjects": [
+    "feat(project): settle and resume runs at session turn boundaries",
+    "feat(project): record tool dispatch, result references, and checkpoints",
+    "feat(project): expose recovery evidence and approved operation reviews",
+    "feat(project): register measured workspace files as artifact versions",
+    "test(project): verify interrupted runs and document recovery"
+  ]
+}

@@ -109,6 +109,7 @@ export class WorkspaceController extends TypertRemoteService {
     const projects = this.ctx.workspaceRegistry.projects
     const { plan, decisions, pendingOperations } = projects.context(workspaceId)
     const state = projects.readProject(workspaceId)
+    const recovery = projects.recoverySummary(workspaceId)
     const tasks = state?.tasks ?? []
     const byStep = new Map(tasks.filter(task => task.plan?.revision === plan?.revision && task.plan !== undefined)
       .map(task => [task.plan?.step, task]))
@@ -134,11 +135,16 @@ export class WorkspaceController extends TypertRemoteService {
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
       ...(state === undefined || tasks.length === 0 ? {} : {
-        runs: state.runs.map(({ id, taskId, status }) => ({ id, taskId, status })),
-        artifacts: state.artifacts.map(({ id, runId, path, version, sha256, status }) => ({ id, runId, path, version, sha256, status })),
+        runs: state.runs.map(({ id, taskId, status, artifactIds }) => ({
+          id, taskId, status, ...(artifactIds === undefined ? {} : { artifactIds }),
+        })),
+        artifacts: state.artifacts.map(({ id, runId, path, version, sha256, bytes, status }) => ({
+          id, runId, path, version, sha256, status, ...(bytes === undefined ? {} : { bytes }),
+        })),
       }),
       decisions: decisions.flatMap(({ key, value, sourceSeq }) => value === null ? [] : [{ key, value, sourceSeq }]),
       pending: pendingOperations,
+      ...(recovery === undefined ? {} : { recovery }),
     }
   }
 
