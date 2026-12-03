@@ -17,6 +17,7 @@ import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@de
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
+const JOB_QUERIES = new Set(['job_list', 'job_output'])
 const FILE_TOOLS = new Set(['edit', 'write'])
 const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
 const WRITE_INPUT = z.object({ file_path: z.string(), content: z.string() })
@@ -131,9 +132,14 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
             && (job.status === 'running' || job.status === 'stopping'))
           await Promise.all(live.map(async ({ id }) => {
             jobs.kill(id, agent.id, 'project run cancelled')
-            const stopped = await jobs.wait(id, 30_000, agent.id)
-            if (stopped.status === 'running' || stopped.status === 'stopping') {
-              throw new HarnessError('A project job has not stopped. Inspect it before continuing.', 'PROJECT_JOB_STILL_RUNNING')
+            let reported = false
+            while (jobs.list(agent.id).some(job => job.id === id && (job.status === 'running' || job.status === 'stopping'))) {
+              const stopped = await jobs.wait(id, 30_000, agent.id)
+              if (stopped.status !== 'running' && stopped.status !== 'stopping') return
+              if (!reported) {
+                scope.logger.warn('Project Run cancellation is waiting for a job to exit:', id)
+                reported = true
+              }
             }
           }))
         }
@@ -303,7 +309,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.on('tools/execute', async (exec, next) => {
       if (exec.parent !== undefined || exec.agent?.id !== agent.id
-        || INSPECTION_TOOLS.has(exec.name) || PROJECT_TOOLS.has(exec.name)) return next()
+        || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name) || PROJECT_TOOLS.has(exec.name)) return next()
       await settlements
       const source = await commandFor(exec.rootCallId)
       const key = hash(source.commandId)

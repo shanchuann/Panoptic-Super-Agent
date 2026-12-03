@@ -624,7 +624,8 @@ export class ProjectRegistry {
       let record = current
       for (const run of current.runs.filter(outstanding)) {
         const task = requireTask(record, run.taskId, reason)
-        const lastEffect = record.operations.findLast(item => item.runId === run.id && item.turn === run.turn)
+        const lastEffect = record.operations.findLast(item => item.runId === run.id && item.turn === run.turn
+          && item.tool !== 'job_list' && item.tool !== 'job_output')
         const cause = reason === 'completed' && (lastEffect?.state === 'failed' || lastEffect?.state === 'unknown' || lastEffect?.commandFailed === true)
           ? 'tool-error' : reason
         const outcome = cause === 'completed' ? 'paused' : cause === 'user' ? 'cancelled' : 'failed'

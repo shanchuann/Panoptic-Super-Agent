@@ -19,7 +19,7 @@ const PROVIDER = 'panoptic-project-test'
 const MODEL = 'scripted'
 const NOTE = 'Panoptic keeps one conversation per project.\n'
 
-const turns = [
+const reviewOpening = [
   'I can answer this in the project conversation.',
   { name: 'write', args: { file_path: 'project-note.txt', content: NOTE } },
   'The project note is saved.',
@@ -31,12 +31,10 @@ const turns = [
     ],
   } },
   { name: 'project_task', args: { action: 'block', revision: 1, step: 0 } },
-  { name: 'project_task', args: { action: 'block', revision: 1, step: 0, missing: ['File name'] } },
-  { name: 'read', args: { file_path: 'project-note.txt' } },
-  'Which file should the task inspect?',
-  { name: 'project_task', args: { action: 'retry', revision: 1, step: 0 } },
-  { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } },
-  { name: 'project_verify', args: { revision: 1, step: 0 }, priorRead: true },
+] as const
+
+const startNoteTask = { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } } as const
+const reviewChecks = [
   { name: 'read', args: { file_path: 'project-note.txt' } },
   { name: 'project_verify', args: { revision: 1, step: 0 } },
   'The first task has inspection evidence. The summary is still open.',
@@ -44,6 +42,17 @@ const turns = [
   'The reopened project still has the same plan.',
   'I can continue from that project node.',
   { error: new LlmError('Fixture provider credential diagnostic', 'MISSING_CREDENTIAL') },
+] as const
+const turns = [...reviewOpening, startNoteTask, ...reviewChecks]
+const recoveryTurns = [
+  ...reviewOpening,
+  { name: 'project_task', args: { action: 'block', revision: 1, step: 0, missing: ['File name'] } },
+  { name: 'read', args: { file_path: 'project-note.txt' } },
+  'Which file should the task inspect?',
+  { name: 'project_task', args: { action: 'retry', revision: 1, step: 0 } },
+  startNoteTask,
+  { name: 'project_verify', args: { revision: 1, step: 0 }, priorRead: true },
+  ...reviewChecks,
 ] as const
 
 /** Scripted model transport; every response goes through the ordinary Agent loop. */
@@ -93,10 +102,13 @@ class ProjectAdapter extends LlmAdapter {
 }
 
 class HoldingProjectAdapter extends ProjectAdapter {
+  private held = false
+
   constructor(private readonly holdsAfter: number, responses: readonly ProjectResponse[]) { super(responses) }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    if (this.requests.length === this.holdsAfter && options.signal !== undefined) {
+    if (!this.held && this.requests.length === this.holdsAfter && options.signal !== undefined) {
+      this.held = true
       const signal = options.signal
       if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
       return
@@ -288,7 +300,7 @@ it('reuses the project conversation across Host boots and reconciles a missing w
   const world = { workspaceCwd: join(directory, 'workspace'), persistenceRoot: join(directory, 'sessions') }
   await mkdir(world.workspaceCwd)
   await mkdir(world.persistenceRoot)
-  const adapter = new ProjectAdapter()
+  const adapter = new ProjectAdapter(recoveryTurns)
   const boot = async (): Promise<WebScaffold> => {
     const host = await launchWebScaffold({ world })
     host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
@@ -570,11 +582,12 @@ it('pauses and resumes the same Run, versions real files, and exposes artifact e
     { writes: projectWrites, bytes: (await stat(projectFile)).size })
 }, 90_000)
 
-it.skipIf(process.platform !== 'win32').each([false, true])('cancels the Run and its PowerShell child (promoted: %s)', async (promoted) => {
+it.skipIf(process.platform !== 'win32').each(['foreground', 'promoted', 'slow shutdown'] as const)('cancels the Run and its PowerShell child (%s)', async (mode) => {
+  const promoted = mode !== 'foreground'
   const adapter = new HoldingProjectAdapter(3, [recoveryPlan, startTask, { name: 'pwsh', args: {
     description: 'Wait before writing a fixture marker', timeoutMs: promoted ? 3_000 : 60_000,
     command: 'Set-Content -LiteralPath child-pid.txt -Value $PID; Start-Sleep -Seconds 45; Set-Content -LiteralPath late.txt -Value late',
-  } }])
+  } }, 'The next turn continued.'])
   const host = await bootProjectFixture(adapter)
   onTestFinished(() => host.close())
   host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
@@ -591,6 +604,20 @@ it.skipIf(process.platform !== 'win32').each([false, true])('cancels the Run and
     await expect.poll(() => host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.operations[0]?.resultValue,
       { timeout: 12_000 }).toMatchObject({ kind: 'promoted' })
   }
+  let simulatedDeadline = false
+  if (mode === 'slow shutdown') {
+    const jobs = host.ctx.jobs
+    const job = jobs.list(sessionId).find(item => item.kind === 'pwsh' && item.status === 'running')
+    if (job === undefined) throw new Error('Expected a live promoted PowerShell job')
+    const originalWait = jobs.wait.bind(jobs)
+    vi.spyOn(jobs, 'wait').mockImplementation((id, timeoutMs, caller, signal) => {
+      if (id === job.id && !simulatedDeadline) {
+        simulatedDeadline = true
+        return Promise.resolve({ ...job, status: 'stopping' })
+      }
+      return originalWait(id, timeoutMs, caller, signal)
+    })
+  }
   host.ctx.sessionController.cancel({ sessionId })
   expect(await result.settled).toBe(sessionId)
   const projects = host.ctx.workspaceRegistry.projects
@@ -603,6 +630,13 @@ it.skipIf(process.platform !== 'win32').each([false, true])('cancels the Run and
     }
   }).toBe(false)
   await expect(stat(join(workspace.path, 'late.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  if (mode === 'slow shutdown') {
+    expect(simulatedDeadline).toBe(true)
+    const nextTurn = submitProjectFixture(host, sessionId, 'Check that the next turn continues.')
+    await nextTurn.accepted
+    await nextTurn.settled
+    expect(adapter.requests).toHaveLength(4)
+  }
 }, 90_000)
 
 it.each(['completed', 'user'] as const)('replays a saved %s ending before interrupting Runs on reopen', async (reason) => {
@@ -641,15 +675,15 @@ it.each(['completed', 'user'] as const)('replays a saved %s ending before interr
   }
 }, 90_000)
 
-it.skipIf(process.platform !== 'win32')('fails the Run after a returned nonzero PowerShell command', async () => {
+it.skipIf(process.platform !== 'win32')('fails the Run after a returned nonzero PowerShell command and a job listing', async () => {
   const adapter = new ProjectAdapter([recoveryPlan, startTask, { name: 'pwsh', args: {
     description: 'Write a marker and return failure',
     command: 'Set-Content -LiteralPath partial.txt -Value partial; exit 7',
-  } }, 'The command did not complete successfully.'])
+  } }, { name: 'job_list', args: {} }, 'The command did not complete successfully.'])
   const host = await bootProjectFixture(adapter)
   onTestFinished(() => host.close())
   host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
-    request.toolName === 'pwsh' ? Promise.resolve('allowed-once') : next(), { prepend: true }))
+    request.toolName === 'pwsh' || request.toolName === 'job_list' ? Promise.resolve('allowed-once') : next(), { prepend: true }))
   const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
   const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
   const prompt = submitProjectFixture(host, sessionId, 'Run the failing fixture command.')
@@ -657,7 +691,10 @@ it.skipIf(process.platform !== 'win32')('fails the Run after a returned nonzero 
   await prompt.settled
   const projects = host.ctx.workspaceRegistry.projects
   await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status, { timeout: 10_000 }).toBe('failed')
-  expect(projects.readProject(workspace.id)?.operations[0]).toMatchObject({ state: 'committed', commandFailed: true })
+  expect(projects.readProject(workspace.id)?.operations).toMatchObject([{ state: 'committed', commandFailed: true }])
+  using history = await host.ctx.sessionQuery.observeSession(sessionId)
+  expect(history.events.some(event => event.type === 'tool/result' && event.data.message.toolCallId === 'project-4'
+    && event.data.message.isError !== true)).toBe(true)
   expect(await readFile(join(workspace.path, 'partial.txt'), 'utf8')).toContain('partial')
 }, 90_000)
 
