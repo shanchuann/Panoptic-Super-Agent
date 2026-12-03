@@ -1,6 +1,6 @@
 /** Interactive projection of registered projects, ordered plans, and durable evidence. */
 
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import type { WorkspaceId, WorkspaceProjectGraph, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -11,6 +11,8 @@ import type { SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import type { graphZh } from './project-graph-locales.ts'
 import { attachProjectRipple } from './project-ripple.ts'
 import { ProjectTimeline } from './ProjectTimeline.tsx'
+import { ProjectBoard } from './ProjectBoard.tsx'
+import { buildProjectBoard } from './project-board.ts'
 import css from './ProjectGraph.module.css'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import toolbar from './ProjectToolbar.module.css'
@@ -27,12 +29,14 @@ type GraphFace = {
     projectGraphSelection: HostObservable<WorkspaceId | undefined>
     projectCamera: HostObservable<GraphCamera>
     timelineProject: HostObservable<WorkspaceId | undefined>
+    projectBoard: HostObservable<WorkspaceId | undefined>
   }
   updateCamera: UpdateCamera
   closeTimeline: () => void
+  closeBoard: () => void
   closeHistory: () => void
   openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => void
-  readGraph: (id: WorkspaceId, signal: AbortSignal) => Promise<WorkspaceProjectGraph>
+  readGraph: (id: WorkspaceId, signal: AbortSignal) => Promise<WorkspaceProjectGraph | 'unavailable'>
 }
 
 type GraphProps = PropsLocale<'projectGraph'> & InjectFace<Omit<GraphFace, 'hooks'>>
@@ -49,25 +53,29 @@ export const defaultGraphCamera: GraphCamera = { x: 0, y: 0, scale: 1 }
 type UpdateCamera = (update: (camera: GraphCamera) => GraphCamera) => void
 const minScale = 0.45
 const maxScale = 2.4
-const refreshMs = 3000
+const refreshMs = 1000
+
+type GraphFailure = 'error' | 'offline' | 'unavailable'
+type GraphView = { id: WorkspaceId; data?: WorkspaceProjectGraph; failed?: GraphFailure }
 
 function zoomCamera(camera: GraphCamera, amount: number): GraphCamera {
   return { ...camera, scale: Math.min(maxScale, Math.max(minScale, camera.scale * amount)) }
 }
 
 type ZoomProps = PropsLocale<'projectGraph'> & Pick<PropsRuntime<'sidebar.settings.trailing'>, 'usePanelInfo'>
-  & PropsHooks<Pick<GraphFace['hooks'], 'projectCamera' | 'timelineProject'>> & { updateCamera: UpdateCamera }
+  & PropsHooks<Pick<GraphFace['hooks'], 'projectCamera' | 'timelineProject' | 'projectBoard'>> & { updateCamera: UpdateCamera }
 
 /**
  * Control the current graph from the sidebar settings row.
  * @param props - graph camera, navigation state, and labels.
  * @returns three zoom controls when the graph is visible.
  */
-export function ProjectGraphZoom({ useProjectCamera, useTimelineProject, usePanelInfo, updateCamera, t }: ZoomProps) {
+export function ProjectGraphZoom({ useProjectCamera, useTimelineProject, useProjectBoard, usePanelInfo, updateCamera, t }: ZoomProps) {
   const scale = useProjectCamera(camera => camera.scale)
   const visible = usePanelInfo(info => info.activePanelId === null && info.projectHistory === undefined)
   const timelineOpen = useTimelineProject(id => id !== undefined)
-  if (!visible || timelineOpen) return null
+  const boardOpen = useProjectBoard(id => id !== undefined)
+  if (!visible || timelineOpen || boardOpen) return null
   return (
     <div className={css.camera} role="group" aria-label={t('zoom')}>
       <button type="button" aria-label={t('zoomOut')} disabled={scale <= minScale} onClick={() => { updateCamera(camera => zoomCamera(camera, 1 / 1.2)) }}>−</button>
@@ -233,8 +241,8 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  * @returns the main panel.
  */
 export function ProjectGraph({
-  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useTimelineProject, updateCamera, usePanelInfo,
-  sessionId, inputActions, closeHistory, closeTimeline, openConversation, readGraph,
+  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useTimelineProject, useProjectBoard, updateCamera, usePanelInfo,
+  sessionId, inputActions, closeHistory, closeTimeline, closeBoard, openConversation, readGraph,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
@@ -245,7 +253,8 @@ export function ProjectGraph({
   const historyOpen = history !== undefined
   const workspaceId = project?.workspaceId
   const timelineOf = useTimelineProject(id => id)
-  const [loaded, setLoaded] = useState<{ id: WorkspaceId; data?: WorkspaceProjectGraph; failed?: boolean }>()
+  const boardOf = useProjectBoard(id => id)
+  const [loaded, setLoaded] = useState<GraphView>()
   const [retry, setRetry] = useState(0)
   const [retrying, setRetrying] = useState(false)
   const [referenceFailed, setReferenceFailed] = useState(false)
@@ -257,17 +266,20 @@ export function ProjectGraph({
     const abort = new AbortController()
     let timer: ReturnType<typeof setTimeout> | undefined
     const refresh = async (): Promise<void> => {
+      const started = performance.now()
       try {
         const data = await readGraph(workspaceId, abort.signal)
-        if (!abort.signal.aborted) setLoaded({ id: workspaceId, data })
+        if (!abort.signal.aborted) setLoaded(data === 'unavailable'
+          ? { id: workspaceId, failed: 'unavailable' } : { id: workspaceId, data })
       } catch (error: unknown) {
         if (!abort.signal.aborted) setLoaded(previous => ({ id: workspaceId,
-          ...(previous?.id === workspaceId && previous.data !== undefined ? { data: previous.data } : {}), failed: true }))
+          ...(previous?.id === workspaceId && previous.data !== undefined ? { data: previous.data } : {}),
+          failed: navigator.onLine ? 'error' : 'offline' }))
         if (!abort.signal.aborted) console.warn('Could not load project graph', error)
       } finally {
         if (!abort.signal.aborted) {
           setRetrying(false)
-          timer = setTimeout(() => { void refresh() }, refreshMs)
+          timer = setTimeout(() => { void refresh() }, Math.max(0, refreshMs - (performance.now() - started)))
         }
       }
     }
@@ -276,7 +288,9 @@ export function ProjectGraph({
   }, [workspaceId, readGraph, retry])
 
   const snapshot = workspaceId !== undefined && loaded?.id === workspaceId ? loaded : undefined
-  const { nodes, edges } = project === undefined ? { nodes: [], edges: [] } : layout(project, snapshot?.data, t)
+  const board = useMemo(() => buildProjectBoard(snapshot?.data), [snapshot?.data])
+  const { nodes, edges } = useMemo(() => project === undefined ? { nodes: [], edges: [] }
+    : layout(project, snapshot?.data, t), [project, snapshot?.data, t])
   const node = history?.node
   const select = (item: GraphNode): void => {
     if (workspaceId !== undefined) {
@@ -295,6 +309,31 @@ export function ProjectGraph({
       node.seq === undefined ? undefined : t('event', { seq: node.seq })].filter(line => line !== undefined).join('\n')
     if (inputActions.insertQuote(quote)) closeHistory()
     else setReferenceFailed(true)
+  }
+  const boardOpen = !historyOpen && project !== undefined && boardOf === project.workspaceId
+  const notice = snapshot?.failed === undefined ? undefined : (
+    <div className={css.notice} data-inline={boardOpen || undefined} role="status">
+      <IconWarningOutlineRegular size={16} className={css.noticeIcon} />
+      <div className={css.noticeCopy}>
+        <strong>{t(snapshot.failed === 'offline' ? 'boardOffline' : 'failure')}</strong>
+        <span>{t(snapshot.failed === 'unavailable' ? 'boardUnavailable'
+          : snapshot.data === undefined ? 'failureEmpty' : 'failureCached')}</span>
+      </div>
+      <Button type="button" size="sm" variant="outline" disabled={retrying} onClick={() => {
+        setRetrying(true)
+        setRetry(n => n + 1)
+      }}>{t(retrying ? 'retrying' : 'retry')}</Button>
+    </div>
+  )
+  if (boardOpen && project !== undefined) {
+    return <ProjectBoard key={project.workspaceId} project={project} model={board}
+      {...snapshot?.data?.goal === undefined ? {} : { goal: snapshot.data.goal }}
+      loading={snapshot === undefined} feedback={notice} onBack={closeBoard} openRecord={(position, seq) => {
+        const item = nodes.find(node => node.id === 'task:' + String(position))
+        if (item === undefined) return
+        closeBoard()
+        select(seq === undefined ? item : { ...item, seq })
+      }} t={t} />
   }
   if (!historyOpen && project !== undefined && timelineOf === project.workspaceId) {
     const milestones = nodes.filter(node => node.seq !== undefined
@@ -321,19 +360,7 @@ export function ProjectGraph({
         {nodes.length === 0 ? <div className={css.empty}><IconWorkspaceTreeOutlineRegular size={34} /><p>{t('noProjects')}</p></div>
           : <Galaxy key={workspaceId ?? 'overview'} nodes={nodes} edges={edges} camera={camera}
             updateCamera={updateCamera} onSelect={select} t={t} />}
-        {snapshot?.failed === true && (
-          <div className={css.notice} role="status">
-            <IconWarningOutlineRegular size={16} className={css.noticeIcon} />
-            <div className={css.noticeCopy}>
-              <strong>{t('failure')}</strong>
-              <span>{t(snapshot.data === undefined ? 'failureEmpty' : 'failureCached')}</span>
-            </div>
-            <Button type="button" size="sm" variant="outline" disabled={retrying} onClick={() => {
-              setRetrying(true)
-              setRetry(n => n + 1)
-            }}>{t(retrying ? 'retrying' : 'retry')}</Button>
-          </div>
-        )}
+        {notice}
       </div>
     </main>
   )

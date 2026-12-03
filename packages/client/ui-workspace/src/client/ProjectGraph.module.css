@@ -153,6 +153,7 @@
   background: var(--dsw-alias-bg-layer-2);
   box-shadow: var(--dsw-elevation-prominent);
 }
+.notice[data-inline] { position: static; transform: none; margin-block-end: 16px; }
 .noticeIcon { flex: none; color: var(--dsw-alias-state-warn-label); }
 .noticeCopy { display: grid; gap: 2px; min-width: 0; font-size: 13px; line-height: 18px; }
 .noticeCopy strong { font-weight: 500; }
