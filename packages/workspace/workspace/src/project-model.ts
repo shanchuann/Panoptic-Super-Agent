@@ -111,7 +111,7 @@ export const run = command.extend({
 export const artifact = command.extend({
   id: artifactId, projectId: workspaceId, runId,
   path: relativePath, status: artifactStates, version: z.int().positive(),
-  sha256, evidence: sourceEvidence, createdAt: timestamp,
+  sha256, bytes: timestamp.optional(), evidence: sourceEvidence, createdAt: timestamp,
 })
 /** Validates metadata retained for a project command. */
 export const auditEntry = command.extend({

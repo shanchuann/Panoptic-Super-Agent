@@ -136,7 +136,9 @@ export class WorkspaceController extends TypertRemoteService {
       tasks: [...steps, ...standalone],
       ...(state === undefined || tasks.length === 0 ? {} : {
         runs: state.runs.map(({ id, taskId, status }) => ({ id, taskId, status })),
-        artifacts: state.artifacts.map(({ id, runId, path, version, sha256, status }) => ({ id, runId, path, version, sha256, status })),
+        artifacts: state.artifacts.map(({ id, runId, path, version, sha256, bytes, status }) => ({
+          id, runId, path, version, sha256, status, ...(bytes === undefined ? {} : { bytes }),
+        })),
       }),
       decisions: decisions.flatMap(({ key, value, sourceSeq }) => value === null ? [] : [{ key, value, sourceSeq }]),
       pending: pendingOperations,

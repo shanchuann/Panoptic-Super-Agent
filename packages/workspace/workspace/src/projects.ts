@@ -712,6 +712,46 @@ export class ProjectRegistry {
   }
 
   /**
+   * Register a measured file from the primary Session's active turn.
+   * Repeating an unchanged file returns its existing version.
+   * @param id - Project Workspace identity.
+   * @param file - Canonical project-relative path and measured content.
+   * @param source - Artifact tool call attribution and Session position.
+   * @returns The current immutable artifact version.
+   */
+  registerFileArtifact(id: WorkspaceId, file: {
+    path: string
+    sha256: string
+    bytes: number
+    seq: number
+  },
+  source: ProjectCommand & ProjectPosition): Promise<ProjectArtifact> {
+    const artifactId = brandString<ProjectArtifactId>(randomUUID())
+    return this.change(id, source, 'artifact', artifactId, (current) => {
+      const active = current.runs.filter(run => run.status === 'running' && run.sessionId === source.sessionId && run.turn === source.turn)
+      const run = active.length === 1 ? active[0] : undefined
+      if (run === undefined || current.sessionId !== source.sessionId) {
+        throw new ProjectCommandError('absent', 'draft', 'active-run-required')
+      }
+      const previous = current.artifacts.findLast(item => item.path === file.path)
+      if (previous?.sha256 === file.sha256 && previous.bytes === file.bytes) return [current, previous]
+      const parsed = artifactSchema.safeParse({
+        ...source, id: artifactId, projectId: id, runId: run.id,
+        path: file.path, sha256: file.sha256, bytes: file.bytes, status: 'draft',
+        version: (previous?.version ?? 0) + 1, createdAt: Date.now(),
+        evidence: { tool: 'project_artifact', sessionId: source.sessionId, seq: file.seq, sha256: file.sha256 },
+      })
+      if (!parsed.success) throw new ProjectCommandError(previous?.status ?? 'absent', 'draft', 'invalid-artifact')
+      const item = parsed.data
+      // A prior version may omit bytes. Preserve that version rather than rewriting it.
+      if (previous?.sha256 === item.sha256) return [current, previous]
+      return [appendAudit({ ...current, artifacts: [...current.artifacts, item] },
+        source, 'artifact.recorded', item.id, previous?.status ?? 'absent', item.status), item]
+    })
+  }
+
+
+  /**
    * Export project metadata without copying files, the execution ledger or Session logs.
    * @param id - Workspace identity.
    * @returns JSON data, or undefined for a missing project.

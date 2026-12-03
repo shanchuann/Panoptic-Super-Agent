@@ -2,6 +2,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import { createHash, randomUUID } from 'node:crypto'
+import { relative, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-user-approval/types'
@@ -15,7 +16,7 @@ import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@de
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
 const FILE_TOOLS = new Set(['edit', 'write'])
-const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_verify', 'project_remember', 'project_review_operation'])
+const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
 const WRITE_INPUT = z.object({ file_path: z.string(), content: z.string() })
 const FILE_INPUT = z.object({ file_path: z.string(), sandbox_permissions: z.string().optional() })
 
@@ -56,7 +57,7 @@ function renderReceipt(_args: object, value: object): [{ type: 'text'; text: str
 const WORK_POLICY = `Work in this project's primary conversation. Use the lightest route that fulfils the request.
 For an explanation, status question, or analysis, answer directly. Inspect files if useful. Do not create a plan or modify files.
 For a clearly authorized, localized change with a straightforward check, make the targeted change and verify it. Skip formal planning and delegation.
-For a multi-step request with dependencies, use project_plan to record an ordered plan with a check per task before making changes. Keep the user's constraints. Revise only when the scope or evidence changes. Start each ready task with project_task before working on it. If blocked, name the missing inputs or decisions. Use project_verify to complete the task with a successful inspection. A recorded check does not imply user acceptance of the project.
+For a multi-step request with dependencies, use project_plan to record an ordered plan with a check per task before making changes. Keep the user's constraints. Revise only when the scope or evidence changes. Start each ready task with project_task before working on it. If blocked, name the missing inputs or decisions. Register file deliverables with project_artifact and use project_verify to complete the task with a successful inspection. A recorded check does not imply user acceptance of the project.
 Run effectful operations in sequence. Read a file before editing it, use targeted edits, and check the actual result before reporting completion.
 Ask a focused question when intent, scope, or authorization is unclear. Keep work in the current project. Use project_remember only when the user explicitly asks you to retain or revoke a decision.
 After a restart, explain known progress, unresolved outcomes, and what remains. Inspect real state before repeating any possibly completed change. If a pending operation remains after inspection, present the evidence and use project_review_operation for human confirmation. A failed or unknown tool result is not evidence of completion.
@@ -398,6 +399,36 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         })
       },
     })))
+
+    scope.effect(() => scope.tools.register(defineTool({
+      name: 'project_artifact',
+      description: 'Record a project file as an immutable artifact version for the active task. Use a file inside this project.',
+      parameters: { path: { type: 'string', required: true } },
+      output: { schema: { type: 'object', additionalProperties: false, properties: {
+        id: { type: 'string', required: true }, runId: { type: 'string', required: true },
+        path: { type: 'string', required: true }, version: { type: 'integer', required: true },
+        sha256: { type: 'string', required: true }, bytes: { type: 'integer', required: true },
+      } }, render: renderReceipt },
+      async execute(args, exec) {
+        exec.signal.throwIfAborted()
+        const root = await rootTarget(exec.signal)
+        const cwd = await scope.workingDirectory.ensure(agent, exec.signal)
+        const target = await scope.fs.resolve(args.path, { cwd, signal: exec.signal })
+        if (root === undefined || !scope.fs.contains(root, target)) {
+          throw new HarnessError('Choose a file inside the current project.', 'PROJECT_ARTIFACT_OUTSIDE_WORKSPACE')
+        }
+        const absolute = scope.fs.processPath(target)
+        const measured = await fingerprint(absolute, exec.signal)
+        if (measured == null) {
+          throw new HarnessError('Choose a regular file and wait for ongoing changes to finish.', 'PROJECT_ARTIFACT_UNAVAILABLE')
+        }
+        const path = relative(scope.fs.processPath(root), absolute).split(sep).join('/')
+        const { seq, ...source } = await commandFor(exec.rootCallId)
+        const item = await projectTool(() => projects.registerFileArtifact(projectId, { path, seq, ...measured }, source))
+        return { id: item.id, runId: item.runId, path: item.path, version: item.version, sha256: item.sha256, bytes: measured.bytes }
+      },
+    })))
+
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_verify',

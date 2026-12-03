@@ -205,6 +205,7 @@ export interface WorkspaceProjectGraph {
     readonly path: string
     readonly version: number
     readonly sha256: string
+    readonly bytes?: number
     readonly status: ProjectArtifactStatus
   }[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
