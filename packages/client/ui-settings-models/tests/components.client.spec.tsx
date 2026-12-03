@@ -285,6 +285,10 @@ function renderPiAiEditor(
 }
 
 /** Hover the key label's help button and read its tooltip; null when the label has no button. */
+function expectedAuthHelp(refs: string): string {
+  return en.keyHelp.replace('{env}', refs).replace('{projectEnv}', '$cwd/.env').replace('{homeEnv}', '$DSH_HOME/.env')
+}
+
 function authHelpText(): string | null {
   const button = screen.queryByRole('button', { name: en.authHelp })
   if (button === null) return null
@@ -2262,8 +2266,8 @@ it('keeps an OAuth-only provider on its native authentication path', () => {
 })
 
 it.each([
-  ['anthropic', ['ANTHROPIC_API_KEY'], en.keyHelp.replace('{env}', 'ANTHROPIC_API_KEY')],
-  ['openai', ['OPENAI_API_KEY'], en.keyHelp.replace('{env}', 'OPENAI_API_KEY')],
+  ['anthropic', ['ANTHROPIC_API_KEY'], expectedAuthHelp('ANTHROPIC_API_KEY')],
+  ['openai', ['OPENAI_API_KEY'], expectedAuthHelp('OPENAI_API_KEY')],
 ] as const)('opens authentication help for %s on click and dismisses it with Escape', (provider, env, text) => {
   renderPiAiEditor(provider, piAiNamespaceWith(provider, {}), {
     nativeAuth: { env: [...env], oauth: true },
@@ -2287,7 +2291,7 @@ it.each([
   renderPiAiEditor(provider, piAiNamespaceWith(provider, { apiKeyEnv: ref }), { nativeAuth })
   expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder)
     .toBe(en.keyPlaceholderFallback.replace('{hint}', ref))
-  expect(authHelpText()).toBe(en.keyHelp.replace('{env}', ref))
+  expect(authHelpText()).toBe(expectedAuthHelp(ref))
   expect(document.body.textContent).not.toMatch(/oauth/i)
 })
 
@@ -2302,7 +2306,7 @@ it.each([
   renderPiAiEditor(provider, piAiNamespaceWith(provider, {}), { nativeAuth })
   expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder)
     .toBe(en.keyPlaceholderFallback.replace('{hint}', nativeAuth.env[0]))
-  expect(authHelpText()).toBe(en.keyHelp.replace('{env}', refs))
+  expect(authHelpText()).toBe(expectedAuthHelp(refs))
   expect(document.body.textContent).not.toMatch(/oauth/i)
 })
 
@@ -2311,7 +2315,7 @@ it('shows the next method-neutral fallback without modifying native authenticati
   renderPiAiEditor('anthropic', piAiNamespaceWith('anthropic', {}), { nativeAuth })
   expect(screen.getByLabelText<HTMLInputElement>(en.keyInput).placeholder)
     .toBe(en.keyPlaceholderFallback.replace('{hint}', 'ANTHROPIC_API_KEY'))
-  expect(authHelpText()).toBe(en.keyHelp.replace('{env}', 'ANTHROPIC_API_KEY'))
+  expect(authHelpText()).toBe(expectedAuthHelp('ANTHROPIC_API_KEY'))
   expect(nativeAuth.env).toEqual(['ANTHROPIC_OAUTH_TOKEN', 'ANTHROPIC_API_KEY'])
   expect(document.body.textContent).not.toMatch(/oauth/i)
 })
@@ -2342,7 +2346,7 @@ it.each([
     }])),
   })
   expect(screen.getByText(en.keyFallbackMissing.replace('{hint}', env[0]))).toBeTruthy()
-  expect(authHelpText()).toBe(en.keyHelp.replace('{env}', env[0]))
+  expect(authHelpText()).toBe(expectedAuthHelp(env[0]))
   expect(screen.queryByText(/Env var detected/)).toBeNull()
 })
 
