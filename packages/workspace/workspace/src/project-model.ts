@@ -1,0 +1,219 @@
+/** Durable v1 project entities and state transitions. */
+import { z } from 'zod'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {
+  ProjectArtifactId, ProjectArtifactStatus, ProjectGoalId, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, WorkspaceId,
+} from './types.ts'
+
+/** Validates a persisted primary or evidence Session reference. */
+export const sessionId = z.string().transform(value => brandString<SessionId>(value))
+/** Validates a nonblank task label, criterion, or transition reason. */
+export const text = z.string().trim().min(1).max(600)
+const workspaceId = z.string().min(1).transform(value => brandString<WorkspaceId>(value))
+const goalId = z.string().min(1).transform(value => brandString<ProjectGoalId>(value))
+const taskId = z.string().min(1).transform(value => brandString<ProjectTaskId>(value))
+const runId = z.string().min(1).transform(value => brandString<ProjectRunId>(value))
+const artifactId = z.string().min(1).transform(value => brandString<ProjectArtifactId>(value))
+const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
+const timestamp = z.int().nonnegative()
+const command = z.object({ commandId: text, correlationId: text, actor: text })
+const taskStates = z.enum([
+  'backlog', 'ready', 'assigned', 'running', 'waiting_input', 'verifying', 'done', 'blocked', 'cancelled', 'failed',
+]) satisfies z.ZodType<ProjectTaskStatus>
+const runStates = z.enum([
+  'queued', 'provisioning', 'running', 'paused', 'succeeded', 'failed', 'limit_stopped', 'cancelled', 'timed_out',
+]) satisfies z.ZodType<ProjectRunStatus>
+const artifactStates = z.enum(['draft', 'candidate', 'verified', 'delivered', 'rejected']) satisfies z.ZodType<ProjectArtifactStatus>
+const relativePath = z.string().min(1).max(4096).refine(value =>
+  !value.includes('\\') && !value.includes(':') && [...value].every(char => char.charCodeAt(0) >= 32) && value.split('/').every(part => part !== '' && part !== '.' && part !== '..'),
+{ message: 'Use a project-relative path with slash separators' })
+
+/** Validates the ordered plan accepted by the project conversation. */
+export const draftPlan = z.object({
+  goal: text,
+  constraints: z.array(text).max(12),
+  steps: z.array(z.object({ title: text, acceptance: text })).min(2).max(12),
+})
+/** Validates the existing plan evidence fields. */
+export const evidence = z.object({ seq: z.int().nonnegative(), tool: z.string(), sha256: z.string() })
+/** Validates a receipt tied to its source Session. */
+export const sourceEvidence = evidence.extend({ sessionId })
+/** Validates a saved plan revision. */
+export const plan = draftPlan.extend({
+  revision: z.int().positive(), fromSeq: z.int().nonnegative(), sourceSessionId: sessionId.optional(),
+  steps: z.array(draftPlan.shape.steps.element.extend({ evidence: evidence.optional() })).min(2).max(12),
+})
+/** Validates explicit user decisions and revocations. */
+export const decision = z.object({
+  key: z.string().trim().min(1).max(80), value: text.nullable(),
+  sourceSeq: z.int().nonnegative(), recordedAt: z.number(), sourceSessionId: sessionId.optional(),
+})
+/** Validates execution ledger entries without requiring newer metadata. */
+export const operation = z.object({
+  id: z.string(), tool: z.string(), argsHash: z.string(),
+  state: z.enum(['pending', 'returned', 'verified-file', 'reviewed']),
+  expectedFile: z.object({ path: z.string(), sha256: z.string(), bytes: z.int().nonnegative() }).optional(),
+  runId: runId.optional(),
+  idempotencyKey: text.optional(),
+})
+/** Validates a project goal and its creation metadata. */
+export const goal = command.extend({
+  id: goalId, projectId: workspaceId, description: text,
+  status: z.enum(['draft', 'active', 'achieved', 'failed', 'superseded']),
+})
+/** Validates a project task and its dependency references. */
+export const task = command.extend({
+  id: taskId, projectId: workspaceId, goalId, title: text, status: taskStates,
+  acceptance: z.array(text).max(12), blockedBy: z.array(taskId),
+  role: text.optional(), limits: z.object({
+    steps: z.int().positive().optional(), durationMs: z.int().positive().optional(),
+  }).optional(),
+  runId: runId.optional(), evidence: z.array(sourceEvidence),
+  missing: z.array(text).optional(),
+  plan: z.object({ revision: z.int().positive(), step: z.int().nonnegative() }).optional(),
+  createdAt: timestamp, updatedAt: timestamp,
+})
+/** Validates a task attempt and its lifecycle state. */
+export const run = command.extend({
+  id: runId, taskId, executor: text, model: text.optional(), status: runStates,
+  startedAt: timestamp, endedAt: timestamp.optional(), startSeq: timestamp.optional(),
+})
+/** Validates an artifact version and its source receipt. */
+export const artifact = command.extend({
+  id: artifactId, projectId: workspaceId, runId,
+  path: relativePath, status: artifactStates, version: z.int().positive(),
+  sha256, evidence: sourceEvidence, createdAt: timestamp,
+})
+/** Validates metadata retained for a project command. */
+export const auditEntry = command.extend({
+  action: text, target: text, at: timestamp,
+  from: text.optional(), to: text.optional(), reason: text.optional(),
+})
+/** Reads original and extended v1 project records. */
+export const project = z.object({
+  sessionId, createdAt: z.number(),
+  plans: z.array(plan).default([]), decisions: z.array(decision).default([]), operations: z.array(operation).default([]),
+  goals: z.array(goal).default([]), tasks: z.array(task).default([]), runs: z.array(run).default([]),
+  artifacts: z.array(artifact).default([]), audit: z.array(auditEntry).default([]),
+})
+/** Validates the portable v1 project data envelope. */
+export const projectArchive = project.omit({ operations: true }).extend({
+  version: z.literal(1), projectId: workspaceId,
+  brief: z.object({ name: z.string(), goal: z.string().optional(), constraints: z.array(text) }),
+})
+
+/** Correlates one service command and the audit entries it appends. */
+export type ProjectCommand = z.infer<typeof command>
+/** Parsed project record, including defaults for fields absent in older v1 files. */
+export type ProjectRecord = z.infer<typeof project>
+/** Project archive. Session receipts refer to their original conversation. */
+export type ProjectArchive = z.infer<typeof projectArchive>
+/** Durable plan revision. */
+export type ProjectPlan = z.infer<typeof plan>
+/** Durable project goal. */
+export type ProjectGoal = z.infer<typeof goal>
+/** Durable task. */
+export type ProjectTask = z.infer<typeof task>
+/** Durable execution attempt. */
+export type ProjectRun = z.infer<typeof run>
+/** Immutable artifact version and its receipt. */
+export type ProjectArtifact = z.infer<typeof artifact>
+/** Immutable audit entry for a command or a rejected transition. */
+export type ProjectAudit = z.infer<typeof auditEntry>
+/** Session result with its original session identity. */
+export type ProjectEvidence = z.infer<typeof sourceEvidence>
+/** Requested artifact fields; the service assigns identity, version, and audit metadata. */
+export type ProjectArtifactInput = Pick<ProjectArtifact, 'runId' | 'path' | 'status' | 'sha256' | 'evidence'>
+/** Task creation fields owned by the project service. */
+export type ProjectTaskInput = Pick<ProjectTask, 'goalId' | 'title' | 'acceptance' | 'role' | 'limits'> & {
+  blockedBy?: ProjectTaskId[]
+}
+/** Task transition with optional dependency replacement and reasons for waiting. */
+export type ProjectTaskTransition = {
+  to: ProjectTask['status']
+  blockedBy?: ProjectTaskId[]
+  missing?: string[]
+}
+/** Terminal outcome of a run. */
+export type ProjectRunOutcome = Exclude<ProjectRun['status'], 'queued' | 'provisioning' | 'running' | 'paused'>
+
+/** @param status - durable run state.
+ * @returns Whether another live attempt for the same task must be rejected.
+ */
+export function isActiveRun(status: ProjectRun['status']): boolean {
+  return status === 'queued' || status === 'provisioning' || status === 'running' || status === 'paused'
+}
+
+/** Allowed task state changes before command-specific guards. */
+export const TASK_EDGES: Readonly<Record<ProjectTask['status'], readonly ProjectTask['status'][]>> = {
+  backlog: ['ready', 'blocked', 'cancelled'],
+  ready: ['assigned', 'running', 'blocked', 'cancelled'],
+  assigned: ['running', 'blocked', 'cancelled', 'failed'],
+  running: ['waiting_input', 'verifying', 'blocked', 'cancelled', 'failed'],
+  waiting_input: ['running', 'blocked', 'cancelled', 'failed'],
+  verifying: ['done', 'running', 'blocked', 'cancelled', 'failed'],
+  done: [],
+  blocked: ['ready', 'cancelled'],
+  cancelled: [],
+  failed: ['ready', 'cancelled'],
+}
+
+/** Allowed run state changes before command-specific guards. */
+export const RUN_EDGES: Readonly<Record<ProjectRun['status'], readonly ProjectRun['status'][]>> = {
+  queued: ['provisioning', 'cancelled', 'timed_out'],
+  provisioning: ['running', 'failed', 'cancelled', 'timed_out'],
+  running: ['paused', 'succeeded', 'failed', 'limit_stopped', 'cancelled', 'timed_out'],
+  paused: ['running', 'failed', 'limit_stopped', 'cancelled', 'timed_out'],
+  succeeded: [], failed: [], limit_stopped: [], cancelled: [], timed_out: [],
+}
+
+/** Allowed status changes for successive artifact versions. */
+export const ARTIFACT_EDGES: Readonly<Record<ProjectArtifact['status'], readonly ProjectArtifact['status'][]>> = {
+  draft: ['candidate', 'rejected'],
+  candidate: ['verified', 'rejected'],
+  verified: ['delivered', 'rejected'],
+  delivered: [], rejected: [],
+}
+
+/** Project command refusal; the affected record is unchanged except for a rejection audit. */
+export class ProjectCommandError extends Error {
+  /** Stable error identity for tool diagnostics. */
+  readonly code = 'PROJECT_COMMAND_REJECTED'
+
+  /** @param from - Current entity state or absence.
+   * @param to - Requested entity state or command.
+   * @param reason - Machine-readable reason the change was refused.
+   */
+  constructor(readonly from: string, readonly to: string, readonly reason: string) {
+    super(`Project command refused (${from} to ${to}): ${reason}`)
+    this.name = 'ProjectCommandError'
+  }
+}
+
+/** Check references and cycles without treating a dangling dependency as complete.
+ * @param tasks - Tasks in one project.
+ * @returns The first invalid dependency condition, if any.
+ */
+export function invalidDependencies(tasks: readonly ProjectTask[]): 'invalid-reference' | 'dependency-cycle' | undefined {
+  const remaining = new Map(tasks.map(task => [task.id, task.blockedBy.length]))
+  const dependents = new Map<ProjectTaskId, ProjectTaskId[]>()
+  const ready: ProjectTaskId[] = []
+  for (const task of tasks) {
+    if (task.blockedBy.length === 0) ready.push(task.id)
+    for (const dependency of task.blockedBy) {
+      if (!remaining.has(dependency)) return 'invalid-reference'
+      const list = dependents.get(dependency)
+      if (list === undefined) dependents.set(dependency, [task.id])
+      else list.push(task.id)
+    }
+  }
+  for (const complete of ready) {
+    for (const dependent of dependents.get(complete) ?? []) {
+      const count = (remaining.get(dependent) ?? 0) - 1
+      remaining.set(dependent, count)
+      if (count === 0) ready.push(dependent)
+    }
+  }
+  return ready.length === tasks.length ? undefined : 'dependency-cycle'
+}

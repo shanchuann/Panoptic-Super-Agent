@@ -71,6 +71,10 @@ P1a establishes the core workflow. P1b adds the remaining interaction states and
 
 The local workspace includes a project graph, bookshelf, timeline, and main conversation. Node history can be reviewed and cited from the main composer. Switching projects restores the corresponding conversation. A project without a registered main conversation reuses the first eligible conversation with history in its saved order. Settings cover model providers, the personal card, theme, recorded token usage, and manually maintained account balances.
 
+## Known limitations
+
+Project recovery can reconcile a supported local text write with its expected path, byte length, and SHA-256. An interrupted edit or command has no comparable postcondition and stays unresolved until reviewed. The project archive contains metadata and evidence references; keep the original files and Session logs separately. P-003 tracks execution checkpoints and process cancellation.
+
 ## Desktop and Web interface
 
 The workspace uses React and BeUI. Shared buttons, inputs, switches, tabs, the project bookshelf and timeline, directory breadcrumbs, user message bubbles, activity animations, and the balance card use BeUI source and Panoptic's light, dark, and accent colors. The graph, ripple effect, rich-text editor, file operations, and execution records use project-specific components and data interfaces.

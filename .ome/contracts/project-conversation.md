@@ -10,4 +10,4 @@ Panoptic 的产品入口将项目、会话、配置、技能和模型凭证定�
 
 授权范围内的文件操作由 DSH 文件策略和沙箱校验。项目外写入及副作用不透明的工具单独请求确认。Host 在执行前保存操作标识与参数哈希，有成功结果时记录返回。待核对操作会阻止新的有副作用调用。恢复时，受支持的本地文本写入可以根据目标文件的大小和 SHA-256 核对期望内容。已核对且文件仍匹配时，重复写入请求会在执行前结束。证据不足时保留待核对状态，由用户查看证据并批准结束核对。批准结束核对本身只更改项目记录。
 
-本地首段涵盖固定工作区、顺序计划、项目决定和单文件恢复路径。独立 Run 生命周期、完整 DAG、跨项目知识复用和云端调度使用各自的后续验收条件。来源见 [项目域实现](../../packages/workspace/workspace/src/projects.ts) 与 [会话接入](../../packages/api/session-controller/src/project-conversation.ts)。
+正式计划生成有序任务。使用 `project_task` 启动就绪任务，阻塞时声明缺失项，取消时结束活动 Run。`project_verify` 使用计划保存后产生的成功检查完成任务，按顺序解锁后续任务。任务工具产生的结果会进入会话日志；带外修改不进入模型上下文。项目域在 Host 重启后保留状态，P-003 负责检查点、进程取消传播及工具故障点的恢复。来源见 [项目域实现](../../packages/workspace/workspace/src/projects.ts) 与 [会话接入](../../packages/api/session-controller/src/project-conversation.ts)。

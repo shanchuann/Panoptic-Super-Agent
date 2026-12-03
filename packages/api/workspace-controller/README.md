@@ -46,6 +46,8 @@ Documents lookup holds the registry mutation queue, so other Workspace mutations
 
 -----
 
+`projectGraph` is an owner-only read of project state. With durable tasks it includes their state and run references, attempt statuses, and relative artifact versions. A project without durable tasks keeps the same response fields as before. Imported Session receipts are retained in the project record and are never presented as jump targets in the new conversation.
+
 <a id="model-experience"></a>
 ## Model Experience
 

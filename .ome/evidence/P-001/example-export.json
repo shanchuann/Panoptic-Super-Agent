@@ -1,0 +1,255 @@
+{
+  "version": 1,
+  "projectId": "fixture-project",
+  "brief": {
+    "name": "Notes project",
+    "goal": "Publish the notes",
+    "constraints": [
+      "Keep the introduction"
+    ]
+  },
+  "sessionId": "session-fixture",
+  "createdAt": 1796256000000,
+  "goals": [
+    {
+      "commandId": "fixture-command-1",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "id": "goal-fixture",
+      "projectId": "fixture-project",
+      "description": "Publish the notes",
+      "status": "active"
+    }
+  ],
+  "tasks": [
+    {
+      "commandId": "fixture-command-1",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "id": "plan-1-0",
+      "projectId": "fixture-project",
+      "goalId": "goal-fixture",
+      "title": "Inspect the notes",
+      "status": "done",
+      "acceptance": [
+        "Inspect the notes"
+      ],
+      "blockedBy": [],
+      "runId": "run-fixture",
+      "evidence": [
+        {
+          "sessionId": "session-fixture",
+          "seq": 18,
+          "tool": "read",
+          "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ],
+      "plan": {
+        "revision": 1,
+        "step": 0
+      },
+      "createdAt": 1796256000000,
+      "updatedAt": 1796256000000
+    },
+    {
+      "commandId": "fixture-command-1",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "id": "plan-1-1",
+      "projectId": "fixture-project",
+      "goalId": "goal-fixture",
+      "title": "Check summary",
+      "status": "ready",
+      "acceptance": [
+        "Review summary"
+      ],
+      "blockedBy": [
+        "plan-1-0"
+      ],
+      "evidence": [],
+      "plan": {
+        "revision": 1,
+        "step": 1
+      },
+      "createdAt": 1796256000000,
+      "updatedAt": 1796256000000
+    }
+  ],
+  "runs": [
+    {
+      "commandId": "fixture-command-1",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "id": "run-fixture",
+      "taskId": "plan-1-0",
+      "executor": "session-fixture",
+      "model": "fixture/scripted",
+      "status": "succeeded",
+      "startedAt": 1796256000000,
+      "endedAt": 1796256000000
+    }
+  ],
+  "artifacts": [
+    {
+      "commandId": "fixture-command-1",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "id": "artifact-fixture",
+      "projectId": "fixture-project",
+      "runId": "run-fixture",
+      "path": "reports/notes.md",
+      "status": "draft",
+      "version": 1,
+      "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "evidence": {
+        "sessionId": "session-fixture",
+        "seq": 18,
+        "tool": "read",
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "createdAt": 1796256000000
+    }
+  ],
+  "audit": [
+    {
+      "commandId": "fixture-command-1",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "goal.created",
+      "target": "goal-fixture",
+      "at": 1796256000000,
+      "to": "active"
+    },
+    {
+      "commandId": "fixture-command-2",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "task.created",
+      "target": "plan-1-0",
+      "at": 1796256000000,
+      "to": "backlog"
+    },
+    {
+      "commandId": "fixture-command-3",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "task.created",
+      "target": "plan-1-1",
+      "at": 1796256000000,
+      "to": "backlog"
+    },
+    {
+      "commandId": "fixture-command-4",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "task.state_changed",
+      "target": "plan-1-0",
+      "at": 1796256000000,
+      "from": "backlog",
+      "to": "ready"
+    },
+    {
+      "commandId": "fixture-command-5",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "run.created",
+      "target": "run-fixture",
+      "at": 1796256000000,
+      "to": "running"
+    },
+    {
+      "commandId": "fixture-command-6",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "task.state_changed",
+      "target": "plan-1-0",
+      "at": 1796256000000,
+      "from": "ready",
+      "to": "running"
+    },
+    {
+      "commandId": "fixture-command-7",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "artifact.recorded",
+      "target": "artifact-fixture",
+      "at": 1796256000000,
+      "from": "absent",
+      "to": "draft"
+    },
+    {
+      "commandId": "fixture-command-8",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "run.ended",
+      "target": "run-fixture",
+      "at": 1796256000000,
+      "from": "running",
+      "to": "succeeded"
+    },
+    {
+      "commandId": "fixture-command-9",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "task.state_changed",
+      "target": "plan-1-0",
+      "at": 1796256000000,
+      "from": "running",
+      "to": "verifying"
+    },
+    {
+      "commandId": "fixture-command-10",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "task.state_changed",
+      "target": "plan-1-0",
+      "at": 1796256000000,
+      "from": "verifying",
+      "to": "done"
+    },
+    {
+      "commandId": "fixture-command-11",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "task.state_changed",
+      "target": "plan-1-1",
+      "at": 1796256000000,
+      "from": "backlog",
+      "to": "ready"
+    },
+    {
+      "commandId": "fixture-command-12",
+      "correlationId": "session-fixture",
+      "actor": "fixture",
+      "action": "verification.recorded",
+      "target": "plan-1-0",
+      "at": 1796256000000
+    }
+  ],
+  "plans": [
+    {
+      "goal": "Publish the notes",
+      "constraints": [
+        "Keep the introduction"
+      ],
+      "revision": 1,
+      "fromSeq": 10,
+      "steps": [
+        {
+          "title": "Inspect the notes",
+          "acceptance": "Inspect the notes",
+          "evidence": {
+            "seq": 18,
+            "tool": "read",
+            "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+          }
+        },
+        {
+          "title": "Check summary",
+          "acceptance": "Review summary"
+        }
+      ]
+    }
+  ],
+  "decisions": []
+}

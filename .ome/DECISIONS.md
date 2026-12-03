@@ -50,6 +50,7 @@
 | DEC-28 | 第一阶段本地优先存储，PostgreSQL/pgvector 延后；OpenTelemetry 纳入第一阶段 | 已确认 | 2026-11-08 | ADR-0010 D6/D7 | SCOPE M20/PLAN O-001 |
 | DEC-29 | 旁路智能体：共享主会话快照的只读侧通道，旁路记录与主线分离，显式带入主线 | 已确认 | 2026-11-08 | ADR-0011、contracts/side-agent.md | SCOPE M21/PLAN S-001 |
 | DEC-30 | 每个项目有一个长期主对话。系统按风险在直接答复、授权范围内的小改动和多步骤计划之间分流 | 已确认 | 2026-11-22 | [项目主对话](contracts/project-conversation.md) | DESIGN、PLAN、交互设计 |
+| DEC-31 | 项目任务与 Run 沿用 project v1 单文件存储；工作区删除完成项包含项目清理和不含内容的审计；导入分配新主会话并保留来源引用 | 已确认 | 2026-12-03 | [项目状态契约](contracts/project-state.md) | P-001、P-003 |
 
 ## 3. 未决（不计入已确认）
 

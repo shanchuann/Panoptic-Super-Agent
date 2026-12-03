@@ -28,6 +28,7 @@ export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './sp
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 export { realpathNormalize } from './paths.ts'
 export { projectDecisionInput, projectPlanInput } from './projects.ts'
+export { ProjectCommandError } from './project-model.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */
 export type WorkspaceId = WorkspaceIdBrand
@@ -198,7 +199,7 @@ export class WorkspaceRegistry extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'workspaceRegistry')
-    this.projects = new ProjectRegistry(ctx)
+    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id))
   }
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
@@ -209,6 +210,7 @@ export class WorkspaceRegistry extends Service {
     this.global = domain.global
     this.state = domain.global.get()
 
+    await this.projects.initialize()
     await this.recoverPendingMutation()
     this.validateStoredState(this.state)
     if (!this.state.initialized) {
@@ -223,7 +225,6 @@ export class WorkspaceRegistry extends Service {
     this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
-    await this.projects.initialize()
   }
 
   /**
@@ -622,6 +623,12 @@ export class WorkspaceRegistry extends Service {
       }
       throw error
     }
+    // The Workspace row is gone. Retain the durable delete marker until the project is gone too.
+    try {
+      await this.projects.deleteProject(id)
+    } catch (error) {
+      throw new Error(`workspace '${id}' deletion is pending project cleanup`, { cause: error })
+    }
     try {
       await this.setState(nextState)
     } catch (error) {
@@ -651,6 +658,7 @@ export class WorkspaceRegistry extends Service {
       )
     }
     await this.requireTable().delete(pending.workspaceId)
+    if (pending.operation === 'delete') await this.projects.deleteProject(pending.workspaceId)
     await this.setState({ ...state, pendingMutation: undefined })
   }
 

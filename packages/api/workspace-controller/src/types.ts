@@ -6,7 +6,9 @@
  */
 
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { SessionActivity, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type {
+  ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, SessionActivity, WorkspaceId,
+} from '@deepseek-ai/dsh-workspace/types'
 
 export type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 export type {
@@ -181,9 +183,28 @@ export interface WorkspaceProjectGraph {
   readonly goal?: string
   readonly constraints: readonly string[]
   readonly tasks: readonly {
+    /** Identity and status are absent on plan steps written before task records existed. */
+    readonly id?: ProjectTaskId
+    readonly status?: ProjectTaskStatus
+    readonly runId?: ProjectRunId
     readonly title: string
     readonly acceptance: string
     readonly evidence?: { readonly seq: number; readonly tool: string }
+  }[]
+  /** Present when the project has task records, even if no run has started. */
+  readonly runs?: readonly {
+    readonly id: ProjectRunId
+    readonly taskId: ProjectTaskId
+    readonly status: ProjectRunStatus
+  }[]
+  /** Project-relative artifact versions. The graph never resolves or reads their paths. */
+  readonly artifacts?: readonly {
+    readonly id: ProjectArtifactId
+    readonly runId: ProjectRunId
+    readonly path: string
+    readonly version: number
+    readonly sha256: string
+    readonly status: ProjectArtifactStatus
   }[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
   readonly pending: readonly { readonly id: string; readonly tool: string }[]

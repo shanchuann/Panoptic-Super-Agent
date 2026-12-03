@@ -1,0 +1,20 @@
+{
+  "baseline": {
+    "branch": "main",
+    "pullRequest": 99
+  },
+  "branch": "codex/p1-project-tasks-runs",
+  "uiBranch": {
+    "name": "codex/web-shelf-search",
+    "subject": "fix(ui): fit the project shelf and search to browser windows"
+  },
+  "subjects": [
+    "feat(project): extend the v1 project record with task and run data",
+    "feat(project): persist task transitions, run outcomes, and project portability",
+    "feat(project): connect plan tasks and run metadata to conversation tools",
+    "feat(project): expose task, run, and artifact metadata in the graph",
+    "fix(project): keep shared project graph types browser safe",
+    "docs(project): record P-001 task and run acceptance"
+  ],
+  "inspect": "git log --oneline main..codex/p1-project-tasks-runs"
+}

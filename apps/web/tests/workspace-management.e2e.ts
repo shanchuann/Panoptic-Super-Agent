@@ -217,7 +217,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     expect(tripwire.pageErrors).toEqual([])
   }, 90_000)
 
-  it('deletes only the Workspace registration and keeps its current Session, folder, and log', async () => {
+  it('discloses project state deletion and keeps the Workspace folder and Session log', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-ws-delete'))
     const slotConsoleErrors: string[] = []
     const transientSlotErrors: string[] = []
@@ -285,6 +285,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     await dialog.waitFor({ timeout: 10_000 })
     const copy = await dialog.textContent()
     expect(copy).toContain('workspace list')
+    expect(copy).toContain('permanently deletes saved project state')
     expect(copy).toContain('folder and session logs will be kept')
     expect(copy).toContain('sessions will appear under Ungrouped')
     await dialog.getByRole('button', { name: 'Delete workspace' }).click()
