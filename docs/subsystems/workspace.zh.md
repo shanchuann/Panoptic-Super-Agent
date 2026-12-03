@@ -329,7 +329,7 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * Read the current project graph without opening or changing a conversation.
  * @param workspaceId - workspace whose graph belongs to the local owner.
  * @param signal - caller lifetime.
- * @returns current plan, evidence references, and project decisions.
+ * @returns current plan, task states, run and artifact metadata, and evidence references.
  */
 @Remote('projectGraph') projectGraph(workspaceId: WorkspaceId, signal: AbortSignal): WorkspaceProjectGraph
 

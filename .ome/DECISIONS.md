@@ -51,6 +51,7 @@
 | DEC-29 | 旁路智能体：共享主会话快照的只读侧通道，旁路记录与主线分离，显式带入主线 | 已确认 | 2026-11-08 | ADR-0011、contracts/side-agent.md | SCOPE M21/PLAN S-001 |
 | DEC-30 | 每个项目有一个长期主对话。系统按风险在直接答复、授权范围内的小改动和多步骤计划之间分流 | 已确认 | 2026-11-22 | [项目主对话](contracts/project-conversation.md) | DESIGN、PLAN、交互设计 |
 | DEC-31 | 项目任务与 Run 沿用 project v1 单文件存储；工作区删除完成项包含项目清理和不含内容的审计；导入分配新主会话并保留来源引用 | 已确认 | 2026-12-03 | [项目状态契约](contracts/project-state.md) | P-001、P-003 |
+| DEC-32 | 主会话用持久回合结果收口 Run。验证成功为 succeeded，普通未完为 paused，用户停止为 cancelled，模型错误或最后一次副作用失败为 failed。Host 关闭留下运行供重开对账，重开后未结束的尝试记为 interrupted。暂停恢复原 Run，失败或阻塞在约束满足后先 retry。待核对副作用阻塞后续写入，只有已保存回执、已知文件状态或获批人审能解除。每个 Run 保留最新引用式检查点 | 已确认 | 2026-12-03 | [Agent Runtime](contracts/agent-runtime.md) | [P-003](tasks/P-003.md) |
 
 ## 3. 未决（不计入已确认）
 

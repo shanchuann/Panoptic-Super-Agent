@@ -166,7 +166,9 @@ export type ProjectTaskTransition = {
 /** Terminal outcome of a run. */
 export type ProjectRunOutcome = Exclude<ProjectRun['status'], 'queued' | 'provisioning' | 'running' | 'paused'>
 
-/** @param status - durable run state.
+/**
+ * Classify attempts that still hold the task's single active Run.
+ * @param status - durable run state.
  * @returns Whether another live attempt for the same task must be rejected.
  */
 export function isActiveRun(status: ProjectRun['status']): boolean {
