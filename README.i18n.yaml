@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
 /panoptic-super-pcs:
-  en: 20d141a7cd7ccd8e
-  zh: d4faf70515520639
+  en: f0e4f72b349af909
+  zh: 36153fe285159a72
 /panoptic-super-pcs/design-revision-v1-2:
   en: 38ab56cec73da93b
   zh: 9d24b60a7809e787
@@ -27,8 +27,8 @@
   en: 757b91d1597c11b0
   zh: c5e7bfbf6847d800
 /panoptic-super-pcs/repository-structure:
-  en: 59ed906da6e4823e
-  zh: 2fbf4af01948f595
+  en: 5466a9d905ba0cba
+  zh: 6c9445c68fa87f58
 /panoptic-super-pcs/documentation:
   en: ecc2af9d6ada5cac
   zh: 4036e9481bdf7703

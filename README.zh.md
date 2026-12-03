@@ -3,13 +3,13 @@
 [English](README.md) | 中文
 
 <div align="center">
-  <img src="Panoptic Super.png" alt="Panoptic Super 品牌横幅" width="100%">
+  <img src="docs/assets/brand/pcs-banner.png" alt="Panoptic Super 品牌横幅" width="100%">
   <p>开源自用，按项目管理，图优先，可演进</p>
   <p>
-    <code>MIT</code>
-    <code>TypeScript</code>
-    <code>React + BeUI</code>
-    <code>设计版本 v1.2</code>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-435E90" alt="MIT"></a>
+    <a href="packages/"><img src="https://img.shields.io/badge/language-TypeScript-3178C6" alt="TypeScript"></a>
+    <a href="packages/client/"><img src="https://img.shields.io/badge/UI-React%20%2B%20BeUI-355A80" alt="React + BeUI"></a>
+    <a href=".ome/DESIGN.md"><img src="https://img.shields.io/badge/design-v1.2-435E90" alt="设计版本 v1.2"></a>
   </p>
 </div>
 
@@ -83,16 +83,16 @@ P1 只保证一条窄而完整的旅程。
 
 ## 仓库结构
 
-~~~text
-packages/
-apps/
-vendor/
-native/
-python/
-docs/
-.ome/
-scripts/
-~~~
+| 根目录入口 | 用途 |
+|---|---|
+| `apps/`, `packages/`, `native/`, `vendor/`, `python/` | 产品入口、运行组件、原生扩展、随仓库维护的依赖副本与 Python SDK |
+| `docs/`, `.ome/`, `website/` | 贡献者文档、项目规格、验收记录与文档站 |
+| [`docs/assets/brand/`](docs/assets/brand/) | 品牌素材，含标志、品牌标志和设计理念图 |
+| `package.json`, `pnpm-*.yaml`, `Makefile`, `scripts/` | 工作区依赖、版本锁定与开发命令 |
+| `tsconfig*.json`, `tsdown.config.ts`, `vitest*.ts`, `pytest.ini` | Host、客户端和测试的 TypeScript 工程、打包及测试配置 |
+| `benchmarks/`, `snapshots/` | 基准程序、录制会话和测试夹具 |
+
+通过 [Python SDK 指南](docs/user/guide/python-sdk.zh.md) 安装 SDK，运行 `jsonrpc-agent` 最小示例。独立的基准任务使用独立的工作区和会话。
 
 基座代码以 squash 方式导入，未并入上游历史。本项目不跟进上游更新，遇到高危安全漏洞时人工评估是否移植。
 
