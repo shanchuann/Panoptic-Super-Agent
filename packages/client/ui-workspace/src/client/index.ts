@@ -59,6 +59,7 @@ import { WorkspacePicker } from './WorkspacePicker.tsx'
 import { ProjectGraph, ProjectGraphZoom, defaultGraphCamera, type GraphCamera } from './ProjectGraph.tsx'
 import { ProjectTimelineLauncher } from './ProjectTimeline.tsx'
 import { ProjectBoardLauncher } from './ProjectBoard.tsx'
+import { ProjectInboxLauncher, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { ProjectAccountSettings } from './ProjectAccountSettings.tsx'
 import { ProjectDirectoryIntake } from './rows/ProjectDirectoryIntake.tsx'
 import { AccountBalances } from './AccountBalances.tsx'
@@ -151,6 +152,7 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
   const graphSelection = createSnapshotStore<WorkspaceId | undefined>(undefined)
   const projectView = createSnapshotStore<ProjectView | undefined>(undefined)
+  const inboxCount = createSnapshotStore<ProjectInboxCount | undefined>(undefined)
   const projectCamera = createSnapshotStore<GraphCamera>(defaultGraphCamera)
   const updateCamera = (update: (camera: GraphCamera) => GraphCamera): void => {
     projectCamera.set(update(projectCamera.getSnapshot()))
@@ -194,6 +196,7 @@ export function apply(ctx: Context): void {
         hooks: { projectGraphSelection: graphSelection, projectCamera, projectView },
         updateCamera,
         closeProjectView,
+        publishInboxCount: (value: ProjectInboxCount) => { inboxCount.set(value) },
         closeHistory: () => { graphCtx.layout.locateProjectHistory() },
         openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => {
           void uiWorkspace.openProjectTrace(id, seq, node).catch((error: unknown) => { console.warn('project conversation could not open:', error) })
@@ -218,6 +221,13 @@ export function apply(ctx: Context): void {
       name: 'sidebar.project.board', locale: 'projectGraph',
       inject: () => ({ hooks: { projectView }, openBoard: () => { openProjectView('board') } }),
     }, ProjectBoardLauncher))
+    graphCtx.slots.inject('sidebar.project.inbox', () => graphCtx.slots.register({
+      name: 'sidebar.project.inbox', locale: 'projectGraph',
+      inject: () => ({
+        hooks: { projectView, projectGraphSelection: graphSelection, inboxCount },
+        openInbox: () => { openProjectView('inbox') },
+      }),
+    }, ProjectInboxLauncher))
     graphCtx.slots.inject('sidebar.project.timeline', () => graphCtx.slots.register({
       name: 'sidebar.project.timeline', locale: 'projectGraph',
       inject: () => ({ hooks: { projectView }, openTimeline: () => { openProjectView('timeline') } }),

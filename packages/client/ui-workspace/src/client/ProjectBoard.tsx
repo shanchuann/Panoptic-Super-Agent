@@ -83,9 +83,10 @@ function Entries({ heading, rows, empty }: { heading: string; rows: readonly str
  * @param props - Project, derived cards and read-only navigation.
  * @returns The board and its two read-only dialogs.
  */
-export function ProjectBoard({ project, model, goal, loading, feedback, onBack, openRecord, t }: {
+export function ProjectBoard({ project, model, attentionCount, goal, loading, feedback, onBack, openRecord, t }: {
   project: WorkspaceView
   model: Board
+  attentionCount: number
   goal?: string
   loading: boolean
   feedback?: ReactNode
@@ -111,7 +112,7 @@ export function ProjectBoard({ project, model, goal, loading, feedback, onBack, 
         <div className={css.progress}>
           <span>{t('boardProgress', { done: model.done, total: model.total })}</span>
           <progress value={model.done} max={Math.max(1, model.total)} aria-label={t('boardProgress', { done: model.done, total: model.total })} />
-          <span>{t('boardPending', { count: model.pending })}</span>
+          <span>{t('boardPending', { count: attentionCount })}</span>
         </div>
       </header>
       {feedback}

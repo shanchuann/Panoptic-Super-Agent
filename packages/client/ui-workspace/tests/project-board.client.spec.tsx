@@ -14,7 +14,7 @@ const project: WorkspaceView = {
   sessionIds: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 }
 const t = makeTranslate(graphEn)
-const options = { project, t, onBack: vi.fn(), openRecord: vi.fn() }
+const options = { project, t, onBack: vi.fn(), openRecord: vi.fn(), attentionCount: 0 }
 afterEach(cleanup)
 
 it.each([

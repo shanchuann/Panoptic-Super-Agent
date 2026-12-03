@@ -456,6 +456,7 @@ export function SidebarRoot({
       {projectHome ? <>
         {navHost !== null && createPortal(navigation, navHost)}
         <div className={css.panelList} data-pcs-sidebar-project-actions>
+          {renderSlot('sidebar.project.inbox', { wide, className: css.panelRow ?? '' })}
           {renderSlot('sidebar.project.board', { wide, className: css.panelRow ?? '' })}
           {renderSlot('sidebar.project.timeline', { wide, className: css.panelRow ?? '' })}
         </div>

@@ -29,6 +29,7 @@ import type { ArchiveToastInjected, ToastDisplayInjected } from '../src/client/c
 import { SessionIdMenuItem } from '../src/client/session-actions/SessionId.tsx'
 import { WorkspacePicker } from '../src/client/WorkspacePicker.tsx'
 import type { ProjectView } from '../src/client/stores.ts'
+import { ProjectInboxLauncher, type ProjectInboxCount } from '../src/client/ProjectInbox.tsx'
 import { FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
 import { UNGROUPED_KEY } from '../src/client/tree.ts'
 import { apply as hostApply } from '../src/index.ts'
@@ -232,6 +233,7 @@ describe('ui-workspace apply', () => {
         'conversation.projectGraph': { kind: 'single', scope: 'session-maybe' },
         'sidebar.project.search': { kind: 'single', scope: 'root' },
         'sidebar.project.board': { kind: 'single', scope: 'root' },
+        'sidebar.project.inbox': { kind: 'single', scope: 'root' },
         'sidebar.project.timeline': { kind: 'single', scope: 'root' },
       },
     } as never, () => null)
@@ -240,9 +242,13 @@ describe('ui-workspace apply', () => {
       hooks: { projectView: HostObservable<ProjectView | undefined>; projectCamera: HostObservable<{ scale: number }> }
       closeProjectView: () => void
       updateCamera: (update: (camera: { scale: number }) => { scale: number }) => void
+      publishInboxCount: (value: ProjectInboxCount) => void
     }
     const board = faceOf(b.slots.entries('sidebar.project.board')[0]!) as { openBoard: () => void }
     const timeline = faceOf(b.slots.entries('sidebar.project.timeline')[0]!) as { openTimeline: () => void }
+    const inboxEntry = b.slots.entries('sidebar.project.inbox')[0]!
+    expect(inboxEntry.component).toBe(ProjectInboxLauncher)
+    const inbox = faceOf(inboxEntry) as { openInbox: () => void; hooks: { inboxCount: HostObservable<ProjectInboxCount | undefined> } }
     const search = faceOf(b.slots.entries('sidebar.project.search')[0]!) as { openProject: (id: WorkspaceId) => void }
     const view = graph.hooks.projectView
     graph.updateCamera(camera => ({ ...camera, scale: 2 }))
@@ -250,6 +256,11 @@ describe('ui-workspace apply', () => {
     expect(view.getSnapshot()).toEqual({ workspaceId: first.workspaceId, kind: 'board' })
     timeline.openTimeline()
     expect(view.getSnapshot()).toEqual({ workspaceId: first.workspaceId, kind: 'timeline' })
+    inbox.openInbox()
+    expect(view.getSnapshot()).toEqual({ workspaceId: first.workspaceId, kind: 'inbox' })
+    expect(inbox.hooks.inboxCount.getSnapshot()).toBeUndefined()
+    graph.publishInboxCount({ workspaceId: first.workspaceId, total: 5 })
+    expect(inbox.hooks.inboxCount.getSnapshot()).toEqual({ workspaceId: first.workspaceId, total: 5 })
     expect(graph.hooks.projectCamera.getSnapshot().scale).toBe(2)
     graph.closeProjectView()
     expect(view.getSnapshot()).toBeUndefined()
