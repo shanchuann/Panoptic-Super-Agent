@@ -33,11 +33,11 @@
 .group { margin: 0; }
 
 .band {
-  border: 1px solid color-mix(in srgb, var(--dsw-alias-border-l2) 60%, transparent);
-  border-radius: 24px;
+  border: 0.5px solid color-mix(in srgb, var(--dsw-alias-border-l2) 60%, transparent);
+  border-radius: var(--dsw-radius-xl);
   corner-shape: round;
   background: color-mix(in srgb, var(--dsw-alias-bg-layer-3) 20%, var(--dsw-alias-bg-base));
-  clip-path: inset(0 round 24px);
+  clip-path: inset(0 round var(--dsw-radius-xl));
 }
 
 .band label, .swatch.swatch { width: 100%; height: 100%; }

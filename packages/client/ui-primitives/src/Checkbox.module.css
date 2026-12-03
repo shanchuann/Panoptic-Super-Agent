@@ -71,7 +71,7 @@
   :global(body[data-pcs-beui]) input:checked + .mark path { stroke-dashoffset: 0; }
 
   :global(body[data-pcs-beui]) input:focus-visible + .mark {
-    outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--pcs-control-accent));
+    outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
     outline-offset: 2px;
   }
 

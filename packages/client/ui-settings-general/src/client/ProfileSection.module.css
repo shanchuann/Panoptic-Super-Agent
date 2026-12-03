@@ -20,7 +20,11 @@
 }
 
 .profileDialog.profileDialog { width: min(620px, 100%); max-height: 100%; }
-.profileDialogContent { overflow: auto; --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2); }
+.profileDialogContent {
+  overflow: auto;
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
 
 .section {
   display: grid;

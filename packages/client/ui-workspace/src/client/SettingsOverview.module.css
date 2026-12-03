@@ -39,6 +39,6 @@
 .bankCardLabel { color: #ffffffc7; font-size: 12px; }
 .form { display: grid; gap: 12px; }
 .form label { display: grid; gap: 4px; }
-.form select { font: inherit; color: inherit; background: var(--dsw-alias-bg-layer-2); padding: 7px; border: 1px solid var(--dsw-alias-border-l2); border-radius: 8px; }
+.form select { font: inherit; color: inherit; background: var(--dsw-alias-bg-layer-2); padding: 7px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); }
 .formActions, .manageAccounts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .manageAccounts { margin-top: 24px; justify-content: center; }

@@ -385,11 +385,10 @@
 /* Project views keep using the entire center track. Other panels use an inset. */
 .frame:has([data-project-sidebar]) > .centerCol[data-main-panel]:not([data-main-panel='panoptic-project-shelf']) {
   --pcs-panel-margin: 8px;
-  --pcs-panel-stroke: 1px;
-  --pcs-workspace-panel-offset: calc(var(--pcs-panel-margin) + var(--pcs-panel-stroke));
+  --pcs-workspace-panel-offset: calc(var(--pcs-panel-margin) + 0.5px);
   min-height: 0;
   margin: var(--pcs-panel-margin) var(--pcs-panel-margin) var(--pcs-panel-margin) 0;
-  border: var(--pcs-panel-stroke) solid var(--dsw-alias-border-l1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-base);
   corner-shape: round;
@@ -398,8 +397,8 @@
 .frame .sidebarCol[data-pcs-drawer-surface] {
   z-index: 2;
   border-inline-end: .5px solid var(--dsw-alias-border-l3);
-  border-start-end-radius: 16px;
-  border-end-end-radius: 16px;
+  border-start-end-radius: var(--dsw-radius-lg);
+  border-end-end-radius: var(--dsw-radius-lg);
   corner-shape: round;
   background: var(--dsw-alias-bg-base);
   box-shadow: 0 8px 24px -8px rgb(0 0 0 / .16);

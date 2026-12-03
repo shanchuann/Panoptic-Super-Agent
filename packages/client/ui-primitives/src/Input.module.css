@@ -48,7 +48,10 @@
 .registryInput:focus { outline: none; }
 
 @media (forced-colors: active) {
-  .registryField:focus-within { outline: 2px solid Highlight; }
+  .registryField:focus-within {
+    --dsw-focus-ring-color: Highlight;
+    outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  }
 }
 
 /* Multiline fields use the same palette and validation outline. */
@@ -65,7 +68,8 @@
 
 :global(body[data-pcs-beui]) .wrap:focus-within {
   border-color: var(--pcs-control-accent);
-  box-shadow: 0 0 0 2px var(--pcs-control-ring);
+  --dsw-focus-ring-color: var(--pcs-control-ring);
+  box-shadow: 0 0 0 var(--dsw-focus-ring-width) var(--dsw-focus-ring-color);
 }
 
 :global(body[data-pcs-beui]) .wrap:has(.input[aria-invalid='true']) {
@@ -73,7 +77,7 @@
 }
 
 :global(body[data-pcs-beui]) .wrap:has(.input[aria-invalid='true']:focus) {
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-error-primary) 25%, transparent);
+  --dsw-focus-ring-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 25%, transparent);
 }
 
 :global(body[data-pcs-beui]) .wrap:has(.input:disabled) { opacity: .6; }
@@ -84,7 +88,10 @@
 }
 
 @media (forced-colors: active) {
-  :global(body[data-pcs-beui]) .wrap:focus-within { outline: 2px solid Highlight; }
+  :global(body[data-pcs-beui]) .wrap:focus-within {
+    --dsw-focus-ring-color: Highlight;
+    outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  }
 }
 
 .wrap.multiline {
