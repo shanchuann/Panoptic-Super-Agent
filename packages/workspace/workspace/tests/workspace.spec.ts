@@ -435,6 +435,10 @@ describe('project tasks and runs', () => {
     expect(projects.pending(id)).toEqual([])
     expect(projects.readProject(id)?.operations[0]).toMatchObject({ state: 'committed', resultRef: { callId: 'call', seq: 19 } })
     expect(projects.readProject(id)?.runs[0]?.checkpoint).toMatchObject({ lastTool: { callId: 'call', seq: 19 }, outstanding: [] })
+    await projects.begin(id, { id: 'never-dispatched', tool: 'write', argsHash: 'args', callId: 'cancelled', runId: run.id })
+    await projects.recordToolResult(id, source, { callId: 'cancelled', seq: 21 }, 'unknown')
+    expect(projects.pending(id)).toEqual([])
+    expect(projects.readProject(id)?.operations.at(-1)).toMatchObject({ state: 'failed', reason: 'not-dispatched' })
   })
 
   it('fails an unfinished run when its last effect reports an error', async () => {
@@ -447,7 +451,8 @@ describe('project tasks and runs', () => {
     const run = await projects.startRun(id, task.id, { executor: primary }, source)
     await projects.begin(id, { id: 'effect', tool: 'write', argsHash: 'args', callId: 'call', runId: run.id, turn: 3, step: 1 })
     await projects.dispatchOperation(id, 'effect')
-    await projects.recordToolResult(id, source, { callId: 'call', seq: 19 }, 'failed')
+    await projects.recordToolResult(id, source, { callId: 'call', seq: 19 }, 'committed', { exitCode: 5 }, true)
+    expect(projects.readProject(id)?.operations[0]).toMatchObject({ state: 'committed', commandFailed: true })
     await projects.finishTurn(id, source, 'completed')
     expect(projects.readProject(id)?.runs).toMatchObject([{ status: 'failed', reason: 'tool-error' }])
     expect(projects.listTasks(id)[0]?.status).toBe('failed')
@@ -485,6 +490,16 @@ describe('project tasks and runs', () => {
     const second = await projects.registerFileArtifact(id, { ...file, sha256: 'c'.repeat(64), bytes: 4, seq: 20 }, source)
     expect(first).toMatchObject({ version: 1, runId: run.id, bytes: 3, evidence: { seq: 18, sessionId: primary } })
     expect(second).toMatchObject({ version: 2, runId: run.id, bytes: 4, evidence: { seq: 20, sessionId: primary } })
+    expect(projects.exportProject(id)?.artifacts).toEqual([first, second])
+    await projects.finishTurn(id, source, 'error')
+    const retry = { ...source, turn: 4 }
+    await projects.transitionTask(id, task.id, { to: 'ready' }, retry)
+    const newRun = await projects.startRun(id, task.id, { executor: primary }, retry)
+    await expect(projects.registerFileArtifact(id, { ...file, sha256: second.sha256, bytes: 4, seq: 24 }, retry)).resolves.toEqual(second)
+    await projects.checkpoint(id, retry)
+    expect(projects.readProject(id)?.runs.at(-1)).toMatchObject({
+      id: newRun.id, artifactIds: [second.id], checkpoint: { artifacts: [second.id] },
+    })
     expect(projects.exportProject(id)?.artifacts).toEqual([first, second])
   })
 

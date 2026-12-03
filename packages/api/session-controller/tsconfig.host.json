@@ -42,6 +42,9 @@
       "path": "../../core/session"
     },
     {
+      "path": "../../jobs/jobs"
+    },
+    {
       "path": "../../context/file-reference"
     },
     {

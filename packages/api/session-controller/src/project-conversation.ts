@@ -6,6 +6,7 @@ import { relative, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-user-approval/types'
+import type {} from '@deepseek-ai/dsh-jobs'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
@@ -13,6 +14,7 @@ import { TOOL_ABORTED, defineTool, type ToolExecutionSuccess, type ToolRunContex
 import { z } from 'zod'
 import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
 
+const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
 const FILE_TOOLS = new Set(['edit', 'write'])
@@ -50,6 +52,10 @@ function resultOutcome(event: SessionEvent<'tool/result'>): 'committed' | 'faile
   return event.data.message.isError === true || event.data.error?.code === TOOL_NOT_STARTED ? 'failed' : 'committed'
 }
 
+function shellCommandFailed(event: SessionEvent<'tool/result'>): boolean {
+  return FAILED_SHELL_META.safeParse(event.data.meta).success
+}
+
 function renderReceipt(_args: object, value: object): [{ type: 'text'; text: string }] {
   return [{ type: 'text', text: JSON.stringify(value) }]
 }
@@ -78,7 +84,6 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
   if (workspace === undefined) return
 
   await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'fs', 'workingDirectory'], async (scope) => {
-    await projects.interruptRuns(projectId, agent.id)
     let settlements = Promise.resolve()
     const receipts = new Map<string, ToolExecutionSuccess['value']>()
     scope.on('tools/result', (exec, result) => {
@@ -99,6 +104,45 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       // Keep the rejected chain as a barrier to later project work.
       void settlements.catch((error: unknown) => scope.logger.error('Project execution settlement failed:', error))
     }
+    const finishTurn = async (event: SessionEvent<'turn/end'>) => {
+      const reason = runEndReason(event.data.reason)
+      if (reason === 'disposed') return
+      const { turn } = event.data
+      const jobs = scope.get('jobs')
+      if (reason === 'user' && jobs !== undefined) {
+        const project = projects.readProject(projectId)
+        const runs = new Set(project?.runs.filter(run => run.sessionId === agent.id && run.turn === turn
+          && (run.status === 'running' || run.status === 'paused')).map(run => run.id))
+        const calls = project?.operations.filter(item => item.runId !== undefined && runs.has(item.runId)) ?? []
+        if (calls.length > 0) {
+          using observation = await scope.sessionQuery.observeSession(agent.id)
+          const attributed = new Map<string, boolean>()
+          const owned = new Set<SessionEvent<'job/registered'>['data']['jobId']>()
+          for (const entry of observation.events) {
+            if (entry.type === 'tool/call') {
+              const { callId, turn: callTurn, step } = entry.data
+              attributed.set(callId, calls.some(call => call.callId === callId && call.turn === callTurn && call.step === step))
+            } else if (entry.type === 'job/registered' && entry.data.owner === agent.id && entry.data.toolCall !== undefined
+              && attributed.get(entry.data.toolCall.rootCallId) === true) {
+              owned.add(entry.data.jobId)
+            }
+          }
+          const live = jobs.list(agent.id).filter(job => owned.has(job.id)
+            && (job.status === 'running' || job.status === 'stopping'))
+          await Promise.all(live.map(async ({ id }) => {
+            jobs.kill(id, agent.id, 'project run cancelled')
+            const stopped = await jobs.wait(id, 30_000, agent.id)
+            if (stopped.status === 'running' || stopped.status === 'stopping') {
+              throw new HarnessError('A project job has not stopped. Inspect it before continuing.', 'PROJECT_JOB_STILL_RUNNING')
+            }
+          }))
+        }
+      }
+      await projects.finishTurn(projectId, {
+        commandId: agent.id + ':' + String(event.seq), correlationId: agent.id,
+        actor: reason === 'user' ? 'local-owner' : agent.id, sessionId: agent.id, turn,
+      }, reason)
+    }
     scope.on('session/event', (session, event) => {
       if (session.id !== agent.id) return
       if (event.type === 'tool/result') {
@@ -107,16 +151,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         receipts.delete(message.toolCallId)
         queueSettlement(() => projects.recordToolResult(projectId, { sessionId: agent.id, turn, step }, {
           callId: message.toolCallId, seq: event.seq,
-        }, resultOutcome(event), value))
+        }, resultOutcome(event), value, shellCommandFailed(event)))
         return
       }
-      if (event.type !== 'turn/end') return
-      const reason = runEndReason(event.data.reason)
-      if (reason === 'disposed') return
-      queueSettlement(() => projects.finishTurn(projectId, {
-        commandId: agent.id + ':' + String(event.seq), correlationId: agent.id,
-        actor: reason === 'user' ? 'local-owner' : agent.id, sessionId: agent.id, turn: event.data.turn,
-      }, reason))
+      if (event.type === 'turn/end' && runEndReason(event.data.reason) !== 'disposed') {
+        queueSettlement(() => finishTurn(event))
+      }
     })
     const commandFor = async (callId: ToolRunContext['rootCallId']) => {
       using observation = await scope.sessionQuery.observeSession(agent.id)
@@ -168,21 +208,18 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       return actual?.bytes === expected.bytes && actual.sha256 === expected.sha256
     }
 
-    const reconcile = async (): Promise<void> => {
-      const operations = projects.pending(projectId)
-      if (operations.length === 0) return
-      using observation = await scope.sessionQuery.observeSession(agent.id)
-      for (const item of operations) {
+    const reconcile = async (events: readonly SessionEvent[]): Promise<void> => {
+      for (const item of projects.pending(projectId)) {
         if (item.callId !== undefined && item.state === 'pending') {
           await projects.reconcileOperation(projectId, item.id, 'failed', 'not-dispatched')
           continue
         }
-        const receipt = observation.events.findLast(event => event.type === 'tool/result'
+        const receipt = events.findLast(event => event.type === 'tool/result'
           && event.data.message.toolCallId === item.callId && event.data.turn === item.turn && event.data.step === item.step)
         if (receipt?.type === 'tool/result' && resultOutcome(receipt) !== 'unknown') {
           await projects.reconcileOperation(projectId, item.id, resultOutcome(receipt), 'saved-result', {
             callId: receipt.data.message.toolCallId, seq: receipt.seq,
-          })
+          }, shellCommandFailed(receipt))
           continue
         }
         const expected = item.expectedFile
@@ -207,7 +244,17 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         await projects.reconcileOperation(projectId, item.id, 'unknown', 'effect-not-confirmed')
       }
     }
-    await reconcile()
+    const activeTurns = new Set(projects.readProject(projectId)?.runs.flatMap(run =>
+      run.sessionId === agent.id && run.turn !== undefined
+        && (run.status === 'queued' || run.status === 'provisioning' || run.status === 'running') ? [run.turn] : []))
+    if (activeTurns.size > 0 || projects.pending(projectId).length > 0) {
+      using observation = await scope.sessionQuery.observeSession(agent.id)
+      await reconcile(observation.events)
+      for (const event of observation.events) {
+        if (event.type === 'turn/end' && activeTurns.has(event.data.turn)) await finishTurn(event)
+      }
+    }
+    await projects.interruptRuns(projectId, agent.id)
     scope.on('agent/pre-step', async ({ agent: current, turn, step, signal }, next) => {
       if (current.id === agent.id) {
         await settlements

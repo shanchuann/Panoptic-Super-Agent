@@ -59,6 +59,7 @@ export const operation = z.object({
   callId: z.string().optional(), target: z.string().optional(), inputHash: z.string().nullable().optional(),
   authorization: z.string().optional(), startedAt: timestamp.optional(), committedAt: timestamp.optional(),
   turn: timestamp.optional(), step: timestamp.optional(), reason: text.optional(),
+  commandFailed: z.literal(true).optional(),
   resultRef: z.object({ callId: z.string(), seq: timestamp }).optional(), resultValue: z.json().optional(),
   review: command.extend({ findings: z.string().trim().min(1).max(2000), at: timestamp, approvalId: z.string() }).optional(),
   expectedFile: z.object({ path: z.string(), sha256: z.string(), bytes: z.int().nonnegative() }).optional(),
@@ -106,6 +107,7 @@ export interface ProjectToolReference {
 export const run = command.extend({
   id: runId, taskId, executor: text, model: text.optional(), status: runStates,
   startedAt: timestamp, endedAt: timestamp.optional(), reason: text.optional(), checkpoint: checkpoint.optional(),
+  artifactIds: z.array(artifactId).optional(),
 })
 /** Validates an artifact version and its source receipt. */
 export const artifact = command.extend({

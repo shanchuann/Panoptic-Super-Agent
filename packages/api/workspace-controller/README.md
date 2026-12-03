@@ -48,7 +48,7 @@ Documents lookup holds the registry mutation queue, so other Workspace mutations
 
 `projectGraph` is an owner-only read of project state. With durable tasks it includes their state and run references, attempt statuses, and relative artifact versions. A project without durable tasks keeps the same response fields as before. Imported Session receipts are retained in the project record and are never presented as jump targets in the new conversation.
 
-When available, `recovery` includes the latest paused or interrupted Run, its checkpoint position, up to three outstanding operation references, the latest approved finding, and the next required action. File artifacts registered by the project agent expose their measured byte count.
+When available, `recovery` includes the latest paused or interrupted Run, its checkpoint position, up to three outstanding operation references, the latest approved finding, and the next required action. File artifacts registered by the project agent expose their measured byte count. A Run’s optional artifact IDs link to existing versions it registered again.
 
 <a id="model-experience"></a>
 ## Model Experience

@@ -135,7 +135,9 @@ export class WorkspaceController extends TypertRemoteService {
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
       ...(state === undefined || tasks.length === 0 ? {} : {
-        runs: state.runs.map(({ id, taskId, status }) => ({ id, taskId, status })),
+        runs: state.runs.map(({ id, taskId, status, artifactIds }) => ({
+          id, taskId, status, ...(artifactIds === undefined ? {} : { artifactIds }),
+        })),
         artifacts: state.artifacts.map(({ id, runId, path, version, sha256, bytes, status }) => ({
           id, runId, path, version, sha256, status, ...(bytes === undefined ? {} : { bytes }),
         })),

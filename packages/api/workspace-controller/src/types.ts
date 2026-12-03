@@ -197,6 +197,8 @@ export interface WorkspaceProjectGraph {
     readonly id: ProjectRunId
     readonly taskId: ProjectTaskId
     readonly status: ProjectRunStatus
+    /** Existing versions reused by this Run, in registration order. */
+    readonly artifactIds?: readonly ProjectArtifactId[]
   }[]
   /** Project-relative artifact versions. The graph never resolves or reads their paths. */
   readonly artifacts?: readonly {

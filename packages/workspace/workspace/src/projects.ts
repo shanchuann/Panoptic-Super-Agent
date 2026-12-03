@@ -212,15 +212,17 @@ export class ProjectRegistry {
    * @param state - Outcome established by current evidence.
    * @param reason - Classification recorded with the decision.
    * @param resultRef - Durable Session result, if one was recovered. Omit for filesystem or pre-dispatch checks.
+   * @param commandFailed - The recovered foreground command result reported failure.
    */
   async reconcileOperation(id: WorkspaceId, operationId: string, state: 'committed' | 'failed' | 'unknown', reason: string,
-    resultRef?: ProjectToolReference): Promise<void> {
+    resultRef?: ProjectToolReference, commandFailed: boolean = false): Promise<void> {
     await this.updateExecution(id, (current) => {
       const operation = current.operations.find(item => item.id === operationId)
       if (operation === undefined || !outstandingOperation(operation)) return current
       if (operation.state === 'unknown' && state !== 'committed') return current
       return replaceOperation(current, { ...operation, state, reason,
         ...(state === 'committed' ? { committedAt: Date.now() } : {}), ...(resultRef === undefined ? {} : { resultRef }),
+        ...(commandFailed ? { commandFailed: true as const } : {}),
       })
     })
   }
@@ -293,15 +295,19 @@ export class ProjectRegistry {
    * @param ref - Exact tool call and result event position.
    * @param outcome - Result classification; an aborted or synthetic result remains unknown.
    * @param value - Bounded canonical value for exact replay, absent when only a durable reference is available.
+   * @param commandFailed - The returned foreground command did not complete successfully.
    */
   async recordToolResult(id: WorkspaceId, position: ProjectPosition, ref: ProjectToolReference,
-    outcome: 'committed' | 'failed' | 'unknown', value?: ProjectOperation['resultValue']): Promise<void> {
+    outcome: 'committed' | 'failed' | 'unknown', value?: ProjectOperation['resultValue'], commandFailed: boolean = false): Promise<void> {
     await this.updateExecution(id, (current) => {
-      const operation = current.operations.findLast(item => item.state === 'executing' && item.callId === ref.callId
+      const operation = current.operations.findLast(item => (item.state === 'executing' || item.state === 'pending') && item.callId === ref.callId
         && (item.turn === undefined || item.turn === position.turn) && (item.step === undefined || item.step === position.step))
       const next = operation === undefined ? current : replaceOperation(current, {
-        ...operation, state: outcome, resultRef: ref, ...(outcome === 'committed' ? {
+        ...operation, resultRef: ref,
+        ...(operation.state === 'pending' ? { state: 'failed' as const, reason: 'not-dispatched' } : { state: outcome }),
+        ...(operation.state !== 'pending' && outcome === 'committed' ? {
           committedAt: Date.now(), ...(value === undefined ? {} : { resultValue: value }),
+          ...(commandFailed ? { commandFailed: true as const } : {}),
         } : {}),
       })
       return checkpointRuns(next, position, ref)
@@ -613,7 +619,7 @@ export class ProjectRegistry {
       for (const run of current.runs.filter(outstanding)) {
         const task = requireTask(record, run.taskId, reason)
         const lastEffect = record.operations.findLast(item => item.runId === run.id && item.turn === run.turn)
-        const cause = reason === 'completed' && (lastEffect?.state === 'failed' || lastEffect?.state === 'unknown')
+        const cause = reason === 'completed' && (lastEffect?.state === 'failed' || lastEffect?.state === 'unknown' || lastEffect?.commandFailed === true)
           ? 'tool-error' : reason
         const outcome = cause === 'completed' ? 'paused' : cause === 'user' ? 'cancelled' : 'failed'
         const taskStatus = outcome === 'paused' ? 'waiting_input' : outcome
@@ -734,7 +740,12 @@ export class ProjectRegistry {
         throw new ProjectCommandError('absent', 'draft', 'active-run-required')
       }
       const previous = current.artifacts.findLast(item => item.path === file.path)
-      if (previous?.sha256 === file.sha256 && previous.bytes === file.bytes) return [current, previous]
+      if (previous?.sha256 === file.sha256) {
+        if (previous.runId === run.id || run.artifactIds?.includes(previous.id)) return [current, previous]
+        const runs = current.runs.map(item => item.id === run.id
+          ? { ...item, artifactIds: [...(item.artifactIds ?? []), previous.id] } : item)
+        return [appendAudit({ ...current, runs }, source, 'artifact.reused', previous.id), previous]
+      }
       const parsed = artifactSchema.safeParse({
         ...source, id: artifactId, projectId: id, runId: run.id,
         path: file.path, sha256: file.sha256, bytes: file.bytes, status: 'draft',
@@ -743,8 +754,6 @@ export class ProjectRegistry {
       })
       if (!parsed.success) throw new ProjectCommandError(previous?.status ?? 'absent', 'draft', 'invalid-artifact')
       const item = parsed.data
-      // A prior version may omit bytes. Preserve that version rather than rewriting it.
-      if (previous?.sha256 === item.sha256) return [current, previous]
       return [appendAudit({ ...current, artifacts: [...current.artifacts, item] },
         source, 'artifact.recorded', item.id, previous?.status ?? 'absent', item.status), item]
     })
@@ -1003,6 +1012,8 @@ function validateArchive(archive: ProjectArchive): void {
     }
   }
   const lastVersions = new Map<string, ProjectArtifact>()
+  const artifactIds = new Set(archive.artifacts.map(item => item.id))
+  if (archive.runs.some(run => run.artifactIds?.some(id => !artifactIds.has(id)))) reject('invalid-reference')
   for (const artifact of archive.artifacts) {
     if (artifact.projectId !== archive.projectId || !attempts.has(artifact.runId)) reject('invalid-reference')
     const last = lastVersions.get(artifact.path)
@@ -1038,7 +1049,7 @@ function checkpointRuns(current: ProjectRecord, position: ProjectPosition, lastT
       turn: position.turn, step: position.step,
       ...(last === undefined ? {} : { lastTool: last }),
       outstanding: operations.filter(outstandingOperation).map(item => item.id),
-      artifacts: current.artifacts.filter(item => item.runId === run.id).map(item => item.id),
+      artifacts: [...current.artifacts.filter(item => item.runId === run.id).map(item => item.id), ...(run.artifactIds ?? [])],
       approvals: operations.flatMap(item => item.authorization === undefined ? [] : [{
         id: item.authorization, outcome: 'allowed' as const,
       }]),

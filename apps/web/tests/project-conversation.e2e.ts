@@ -86,6 +86,19 @@ class ProjectAdapter extends LlmAdapter {
   }
 }
 
+class HoldingProjectAdapter extends ProjectAdapter {
+  constructor(private readonly holdsAfter: number, responses: readonly ProjectResponse[]) { super(responses) }
+
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (this.requests.length === this.holdsAfter && options.signal !== undefined) {
+      const signal = options.signal
+      if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
+      return
+    }
+    yield* super.stream(options)
+  }
+}
+
 type ProjectResponse = string | { name: string; args: object } | { error: LlmError }
 
 const recoveryPlan = { name: 'project_plan', args: {
@@ -399,20 +412,16 @@ it.each([
         throw new Error('Injected interruption before dispatch')
       })
     }
-    if (point === 'after dispatch') {
+    if (point !== 'after commit') {
       const original = projects.recordToolResult.bind(projects)
-      vi.spyOn(projects, 'recordToolResult').mockImplementation(async (id, position, ref, outcome, value) => {
-        if (ref.callId !== 'project-3') await original(id, position, ref, outcome, value)
+      vi.spyOn(projects, 'recordToolResult').mockImplementation(async (id, position, ref, outcome, value, commandFailed) => {
+        if (ref.callId !== 'project-3') await original(id, position, ref, outcome, value, commandFailed)
       })
     }
     const first = submitProjectFixture(host, sessionId, 'Start the task and write a marker.')
     await first.accepted
     expect(await first.settled).toBe(sessionId)
     await expect.poll(() => projects.readProject(workspace.id)?.operations[0]?.state, { timeout: 10_000 }).toBe(stored)
-    if (stored === 'pending') {
-      await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.checkpoint?.lastTool?.callId, { timeout: 10_000 })
-        .toBe('project-3')
-    }
     if (stored === 'committed') {
       await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status, { timeout: 10_000 }).toBe('paused')
     }
@@ -543,9 +552,9 @@ it('pauses and resumes the same Run, versions real files, and exposes artifact e
     { writes: projectWrites, bytes: (await stat(projectFile)).size })
 }, 90_000)
 
-it.skipIf(process.platform !== 'win32')('cancels the Run and its PowerShell child before it writes a late marker', async () => {
-  const adapter = new ProjectAdapter([recoveryPlan, startTask, { name: 'pwsh', args: {
-    description: 'Wait before writing a fixture marker', timeoutMs: 60_000,
+it.skipIf(process.platform !== 'win32').each([false, true])('cancels the Run and its PowerShell child (promoted: %s)', async (promoted) => {
+  const adapter = new HoldingProjectAdapter(3, [recoveryPlan, startTask, { name: 'pwsh', args: {
+    description: 'Wait before writing a fixture marker', timeoutMs: promoted ? 3_000 : 60_000,
     command: 'Set-Content -LiteralPath child-pid.txt -Value $PID; Start-Sleep -Seconds 45; Set-Content -LiteralPath late.txt -Value late',
   } }])
   const host = await bootProjectFixture(adapter)
@@ -560,6 +569,10 @@ it.skipIf(process.platform !== 'win32')('cancels the Run and its PowerShell chil
   await expect.poll(async () => existsSync(childPid) ? Number((await readFile(childPid, 'utf8')).trim()) : 0,
     { timeout: 12_000 }).toBeGreaterThan(0)
   const pid = Number((await readFile(childPid, 'utf8')).trim())
+  if (promoted) {
+    await expect.poll(() => host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.operations[0]?.resultValue,
+      { timeout: 12_000 }).toMatchObject({ kind: 'promoted' })
+  }
   host.ctx.sessionController.cancel({ sessionId })
   expect(await result.settled).toBe(sessionId)
   const projects = host.ctx.workspaceRegistry.projects
@@ -572,6 +585,62 @@ it.skipIf(process.platform !== 'win32')('cancels the Run and its PowerShell chil
     }
   }).toBe(false)
   await expect(stat(join(workspace.path, 'late.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+}, 90_000)
+
+it.each(['completed', 'user'] as const)('replays a saved %s ending before interrupting Runs on reopen', async (reason) => {
+  const directory = await mkdtemp(join(tmpdir(), 'pcs-saved-ending-'))
+  const world = { workspaceCwd: join(directory, 'workspace'), persistenceRoot: join(directory, 'sessions') }
+  await mkdir(world.workspaceCwd)
+  await mkdir(world.persistenceRoot)
+  const adapter = new HoldingProjectAdapter(reason === 'user' ? 2 : Infinity, [recoveryPlan, startTask, 'Waiting for verification.'])
+  let host: WebScaffold | undefined
+  try {
+    host = await bootProjectFixture(adapter, world)
+    const workspace = await host.ctx.workspaceRegistry.create(world.workspaceCwd)
+    const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+    const projects = host.ctx.workspaceRegistry.projects
+    const lostWrite = vi.spyOn(projects, 'finishTurn').mockResolvedValue(undefined)
+    const prompt = submitProjectFixture(host, sessionId, 'Start the first task.')
+    await prompt.accepted
+    if (reason === 'user') {
+      await expect.poll(() => projects.readProject(workspace.id)?.runs.at(-1)?.status, { timeout: 10_000 }).toBe('running')
+      host.ctx.sessionController.cancel({ sessionId })
+    }
+    await prompt.settled
+    await expect.poll(() => lostWrite.mock.calls.length, { timeout: 10_000 }).toBe(1)
+    const run = projects.readProject(workspace.id)?.runs.at(-1)
+    expect(run?.status).toBe('running')
+    await host.close()
+    host = undefined
+    host = await bootProjectFixture(adapter, world)
+    const reopened = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+    expect(reopened.sessionId).toBe(sessionId)
+    const project = host.ctx.workspaceRegistry.projects.readProject(workspace.id)
+    expect(project?.runs).toMatchObject([{ id: run?.id, status: reason === 'user' ? 'cancelled' : 'paused' }])
+    expect(project?.tasks[0]?.status).toBe(reason === 'user' ? 'cancelled' : 'waiting_input')
+  } finally {
+    try { await host?.close() } finally { await rm(directory, { recursive: true, force: true }) }
+  }
+}, 90_000)
+
+it.skipIf(process.platform !== 'win32')('fails the Run after a returned nonzero PowerShell command', async () => {
+  const adapter = new ProjectAdapter([recoveryPlan, startTask, { name: 'pwsh', args: {
+    description: 'Write a marker and return failure',
+    command: 'Set-Content -LiteralPath partial.txt -Value partial; exit 7',
+  } }, 'The command did not complete successfully.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
+    request.toolName === 'pwsh' ? Promise.resolve('allowed-once') : next(), { prepend: true }))
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const prompt = submitProjectFixture(host, sessionId, 'Run the failing fixture command.')
+  await prompt.accepted
+  await prompt.settled
+  const projects = host.ctx.workspaceRegistry.projects
+  await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status, { timeout: 10_000 }).toBe('failed')
+  expect(projects.readProject(workspace.id)?.operations[0]).toMatchObject({ state: 'committed', commandFailed: true })
+  expect(await readFile(join(workspace.path, 'partial.txt'), 'utf8')).toContain('partial')
 }, 90_000)
 
 async function revealWorkspaceNavigation(page: Page): Promise<Locator> {
