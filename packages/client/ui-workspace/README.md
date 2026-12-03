@@ -59,7 +59,9 @@ Choose **Open project conversation** from a Workspace's action menu to continue 
 
 In Panoptic, **Projects** presents the registered projects as books using the beUI Bookshelf motion. In wide windows, its back and new-project controls share the height and baseline of the centered workspace toolbar. Open a cover with a click, browse with the arrow keys, or scroll horizontally with the mouse wheel when the shelf is wider than the viewport. If the graph request fails, the graph offers a retry and keeps the most recent data it loaded for the current project.
 
-The bookshelf, node history, and timeline place their titles and actions in the shared workspace header. Their back buttons share the same height and style.
+The bookshelf, node history, timeline, and board place their actions in the shared workspace header. Their back buttons share the same height and style.
+
+Open **Project board** from the left sidebar to group tasks in seven status columns. Select a card to inspect criteria, dependencies, attempts, evidence, and artifact versions. The project artifact action lists versions grouped by path. The board and graph display the same project response. When a refresh fails they retain available data and offer Retry. Task changes start from the main conversation.
 
 The final built-in item in a Session row's "..." menu is Copy Session ID. It closes the menu and copies the complete ID directly, without opening a dialog. Clipboard success or failure appears in the global toast; a failed copy can be retried from the menu. Copying does not retain the Session, load its history, or call the Host.
 

@@ -1,0 +1,89 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { WorkspaceId, WorkspaceProjectGraph, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
+import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { ProjectBoard } from '../src/client/ProjectBoard.tsx'
+import { buildProjectBoard } from '../src/client/project-board.ts'
+import { graphEn } from '../src/client/project-graph-locales.ts'
+
+type Task = WorkspaceProjectGraph['tasks'][number]
+const empty = { tasks: [], constraints: [], decisions: [], pending: [] } satisfies WorkspaceProjectGraph
+const project: WorkspaceView = {
+  workspaceId: 'board-fixture' as WorkspaceId, title: 'Release notes', path: '/fixture',
+  sessionIds: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+}
+const t = makeTranslate(graphEn)
+const options = { project, t, onBack: vi.fn(), openRecord: vi.fn() }
+afterEach(cleanup)
+
+it.each([
+  ['backlog', 'backlog'], ['ready', 'ready'], ['assigned', 'active'], ['running', 'active'],
+  ['waiting_input', 'active'], ['verifying', 'verifying'], ['done', 'done'], ['blocked', 'blocked'],
+  ['failed', 'ended'], ['cancelled', 'ended'],
+] as const)('projects a %s task into %s and keeps its evidence count', (status, column) => {
+  const id = 'sample' as NonNullable<Task['id']>
+  const model = buildProjectBoard({ ...empty, tasks: [{ id, status, title: 'Publish the notes', acceptance: 'Read the notes',
+    criteria: ['Read the notes', 'Confirm output'], evidenceCount: 2 }] })
+  expect(model.total).toBe(1)
+  expect(model.done).toBe(status === 'done' ? 1 : 0)
+  expect(model.byTask.get(id)).toBe(model.columns[column][0])
+  expect(model.columns[column][0]).toMatchObject({ criteria: ['Read the notes', 'Confirm output'], evidenceCount: 2 })
+})
+
+it('orders tasks by update time and associates reused versions with the new attempt', () => {
+  const task = 'first' as NonNullable<Task['id']>
+  const old = 'old-run' as NonNullable<Task['runId']>
+  const current = 'new-run' as NonNullable<Task['runId']>
+  type ArtifactId = NonNullable<WorkspaceProjectGraph['artifacts']>[number]['id']
+  const artifact = 'v1' as ArtifactId
+  const graph: WorkspaceProjectGraph = {
+    ...empty, tasks: [
+      { id: task, status: 'ready', title: 'Earlier', acceptance: 'Open the file', updatedAt: 10 },
+      {
+        id: 'second' as NonNullable<Task['id']>, runId: current, status: 'ready',
+        title: 'Later', acceptance: 'Read the report', updatedAt: 20,
+      },
+    ],
+    runs: [
+      { id: old, taskId: task, status: 'succeeded' },
+      { id: current, taskId: 'second' as NonNullable<Task['id']>, status: 'running', startedAt: 1_000, artifactIds: [artifact] },
+    ],
+    artifacts: [{ id: artifact, runId: old, path: 'report.md', version: 1, sha256: 'a'.repeat(64), status: 'verified' }],
+  }
+  const model = buildProjectBoard(graph, 4_200)
+  expect(model.columns.ready.map(row => row.task.title)).toEqual(['Later', 'Earlier'])
+  expect(model.columns.ready[0]).toMatchObject({ durationSeconds: 3, artifacts: [{ id: artifact }] })
+  expect(model.files[0]?.versions).toBeDefined()
+  expect(model.artifactCount).toBe(1)
+})
+
+it('shows status text in seven regions and restores focus after closing details', async () => {
+  const model = buildProjectBoard({ ...empty, tasks: [{
+    id: 'task-fixture' as NonNullable<Task['id']>, status: 'blocked', title: 'Check the report',
+    acceptance: 'Read the report', missing: ['File path'],
+  }] })
+  render(<ProjectBoard {...options} model={model} loading={false} />)
+  expect(screen.getAllByRole('region')).toHaveLength(7)
+  const lane = screen.getByRole('region', { name: 'Blocked' })
+  const card = within(lane).getByRole('button', { name: /Check the report.*Blocked/ })
+  card.focus()
+  fireEvent.click(card)
+  const detail = screen.getByRole('dialog', { name: 'Check the report' })
+  expect(within(detail).getByText('File path')).toBeDefined()
+  fireEvent.keyDown(detail, { key: 'Escape', code: 'Escape' })
+  await expect.poll(() => screen.queryByRole('dialog')).toBeNull()
+  await expect.poll(() => document.activeElement).toBe(card)
+})
+
+it('distinguishes loading, empty, and retryable failure', () => {
+  const model = buildProjectBoard(undefined)
+  const retry = vi.fn()
+  const { rerender } = render(<ProjectBoard {...options} model={model} loading />)
+  expect(screen.getByRole('status').textContent).toBe('Loading tasks')
+  rerender(<ProjectBoard {...options} model={model} loading={false} />)
+  expect(screen.getByText('Create a plan in the main conversation to see its tasks here.')).toBeDefined()
+  rerender(<ProjectBoard {...options} model={model} loading={false} feedback={<button onClick={retry}>Retry</button>} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+  expect(retry).toHaveBeenCalledOnce()
+})

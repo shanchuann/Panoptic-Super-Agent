@@ -39,7 +39,7 @@ The expanded brand row renders `sidebar.brand.mark` and `sidebar.brand.name` as 
 
 ### Global panel entries
 
-In Panoptic, **New project** opens the directory chooser. **Project timeline** opens the current project’s timeline. The **Projects** action follows **More** in the top bar and opens project selection.
+In Panoptic, **New project** opens the directory chooser. **Project board** opens the current project’s read-only board. Its row above **Project timeline** is supplied by the optional `sidebar.project.board` slot. **Project timeline** opens the current project’s timeline. The **Projects** action follows **More** in the top bar and opens project selection.
 
 The expanded PCS sidebar pairs the Panoptic Super wordmark with a 48px mark, or a 40px mark in the Windows desktop titlebar. When the sidebar closes, the mark moves beside the workspace action bar.
 
