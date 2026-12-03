@@ -236,12 +236,13 @@ export class ProjectRegistry {
    * @param id - Workspace identity.
    * @param revision - Current revision of the primary Session's plan.
    * @param step - Zero-based position in the ordered plan.
-   * @param receipt - Validated Session result generated after the plan.
+   * @param receipt - Validated Session result with inspection call position for a conversation-driven Run.
    * @param command - Attribution; omit for trusted local callers without a Session command.
    */
-  async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence>,
+  async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence> & { callSeq?: number },
     command: ProjectCommand = localCommand(id)): Promise<void> {
     await this.change(id, command, 'verification', id, (current) => {
+      const { callSeq, ...savedEvidence } = receipt
       const latest = current.plans.at(-1)
       const stepToVerify = latest?.steps[step]
       if (latest?.revision !== revision || latest.sourceSessionId !== undefined || receipt.seq <= latest.fromSeq) {
@@ -262,9 +263,12 @@ export class ProjectRegistry {
         if (task.status !== 'running' && task.status !== 'verifying') {
           throw new ProjectCommandError(task.status, 'done', 'start-task-before-verification')
         }
-        const withEvidence = { ...task, evidence: [...task.evidence, { ...receipt, sessionId: current.sessionId }] }
+        const run = task.runId === undefined ? undefined : requireRun(record, task.runId, 'succeeded')
+        if (run?.startSeq !== undefined && (callSeq === undefined || callSeq <= run.startSeq || callSeq >= receipt.seq)) {
+          throw new ProjectCommandError(task.status, 'done', 'cite-inspection-after-run-start')
+        }
+        const withEvidence = { ...task, evidence: [...task.evidence, { ...savedEvidence, sessionId: current.sessionId }] }
         if (task.status === 'running') {
-          const run = task.runId === undefined ? undefined : requireRun(record, task.runId, 'succeeded')
           if (run === undefined) throw new ProjectCommandError(task.status, 'done', 'run-required')
           record = moveRun(record, run, 'succeeded', command).record
           const verifying = moveTask(record, withEvidence, { to: 'verifying' }, command)
@@ -273,7 +277,7 @@ export class ProjectRegistry {
           record = moveTask(record, withEvidence, { to: 'done' }, command).record
         }
       }
-      const steps = latest.steps.map((task, index) => index === step ? { ...task, evidence: { ...receipt } } : task)
+      const steps = latest.steps.map((task, index) => index === step ? { ...task, evidence: savedEvidence } : task)
       return [appendAudit({ ...record, plans: [...current.plans.slice(0, -1), { ...latest, steps }] },
         command, 'verification.recorded', task?.id ?? id), undefined]
     })
@@ -387,7 +391,7 @@ export class ProjectRegistry {
    * Record a new attempt and reserve the task's active run slot.
    * @param id - Workspace identity.
    * @param taskId - Ready task for immediate execution, or assigned task for queuing.
-   * @param input - Executor identity, model if known, and optional initial queue state. Omit the state to start running.
+   * @param input - Executor, optional model, queue state, and primary Session start-call event position.
    * @param command - Command attribution.
    * @returns the durable run. This command does not execute tools.
    */
@@ -395,6 +399,7 @@ export class ProjectRegistry {
     executor: string
     model?: string
     initial?: 'queued' | 'running'
+    startSeq?: number
   }, command: ProjectCommand): Promise<ProjectRun> {
     return this.change(id, command, 'task', taskId, (current) => {
       const state = input.initial ?? 'running'
@@ -408,6 +413,7 @@ export class ProjectRegistry {
       const run = runSchema.parse({
         ...command, id: randomUUID(), taskId, executor: input.executor, status: state, startedAt: Date.now(),
         ...(input.model === undefined ? {} : { model: input.model }),
+        ...(input.startSeq === undefined ? {} : { startSeq: input.startSeq }),
       })
       let next = appendAudit({ ...current, runs: [...current.runs, run] }, command, 'run.created', run.id, undefined, state)
       const assigned = { ...task, runId: run.id }

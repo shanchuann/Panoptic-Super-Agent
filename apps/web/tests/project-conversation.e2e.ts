@@ -29,7 +29,12 @@ const turns = [
     ],
   } },
   { name: 'project_task', args: { action: 'block', revision: 1, step: 0 } },
+  { name: 'project_task', args: { action: 'block', revision: 1, step: 0, missing: ['File name'] } },
+  { name: 'read', args: { file_path: 'project-note.txt' } },
+  'Which file should the task inspect?',
+  { name: 'project_task', args: { action: 'retry', revision: 1, step: 0 } },
   { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } },
+  { name: 'project_verify', args: { revision: 1, step: 0 }, priorRead: true },
   { name: 'read', args: { file_path: 'project-note.txt' } },
   { name: 'project_verify', args: { revision: 1, step: 0 } },
   'The first task has inspection evidence. The summary is still open.',
@@ -42,6 +47,7 @@ const turns = [
 /** Scripted model transport; every response goes through the ordinary Agent loop. */
 class ProjectAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
+  baselineReadSeq?: number
 
   override async listModels(provider: string) {
     return [
@@ -74,7 +80,7 @@ class ProjectAdapter extends LlmAdapter {
       return
     }
     const id = ToolCallId(`project-${String(this.requests.length)}`)
-    const args = JSON.stringify(next.args)
+    const args = JSON.stringify('priorRead' in next ? { ...next.args, result_seq: this.baselineReadSeq } : next.args)
     yield { type: 'block-start', index: 0, blockType: 'tool-call' }
     yield { type: 'tool-call-delta', index: 0, id, name: next.name, argumentsDelta: args }
     yield { type: 'block-end', index: 0, block: { type: 'tool-call', id, name: next.name, arguments: args } }
@@ -269,7 +275,16 @@ it('reuses the project conversation across Host boots and reconciles a missing w
       expect(await readFile(join(workspace.path, 'project-note.txt'), 'utf8')).toBe(NOTE)
       expect(scaffold.ctx.workspaceRegistry.projects.context(workspace.id).plan).toBeUndefined()
 
-      expect(await submit(page, scaffold, 'Plan a review of the note, then read its introduction.')).toBe(first.sessionId)
+      expect(await submit(page, scaffold, 'Plan a review of the note.')).toBe(first.sessionId)
+      expect(scaffold.ctx.workspaceRegistry.projects.listTasks(workspace.id)[0]?.status).toBe('blocked')
+      {
+        using observation = await scaffold.ctx.sessionQuery.observeSession(first.sessionId)
+        const baseline = observation.events.findLast(event => event.type === 'tool/result'
+          && event.data.message.toolCallId === 'project-7')
+        if (baseline === undefined) throw new Error('The pre-run inspection was not stored')
+        adapter.baselineReadSeq = baseline.seq
+      }
+      expect(await submit(page, scaffold, 'Use project-note.txt and verify the first task.')).toBe(first.sessionId)
       const state = scaffold.ctx.workspaceRegistry.projects.readProject(workspace.id)
       expect(state?.tasks.map(task => task.status)).toEqual(['done', 'ready'])
       expect(state?.runs).toMatchObject([{ taskId: state?.tasks[0]?.id, status: 'succeeded', executor: first.sessionId }])
@@ -308,6 +323,9 @@ it('reuses the project conversation across Host boots and reconciles a missing w
         expect(observation.events.some(event => event.type === 'tool/result'
           && event.data.error?.code === 'PROJECT_COMMAND_REJECTED'
           && JSON.stringify(event.data.message).includes('missing-blockers'))).toBe(true)
+        expect(observation.events.some(event => event.type === 'tool/result'
+          && event.data.error?.code === 'PROJECT_COMMAND_REJECTED'
+          && JSON.stringify(event.data.message).includes('cite-inspection-after-run-start'))).toBe(true)
         expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('project_task')
       } finally {
         await restarted.close()

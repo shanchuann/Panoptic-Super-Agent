@@ -212,9 +212,9 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_task',
-      description: 'Start a ready task, block it with a list of missing inputs, or cancel it. Use the current plan revision and its task position.',
+      description: 'Start a ready task, retry a blocked task after its missing inputs are supplied, block it with a list of missing inputs, or cancel it. Use the current plan revision and its task position.',
       parameters: {
-        action: { type: 'string', enum: ['start', 'block', 'cancel'], required: true },
+        action: { type: 'string', enum: ['start', 'retry', 'block', 'cancel'], required: true },
         revision: { type: 'integer', required: true },
         step: { type: 'integer', required: true, description: 'Zero-based task position.' },
         missing: { type: 'array', items: { type: 'string' }, description: 'Inputs or decisions needed before a blocked task can continue.' },
@@ -226,7 +226,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       } }, render: renderReceipt },
       async execute(args, exec) {
         exec.signal.throwIfAborted()
-        const { seq: _seq, ...source } = await commandFor(exec.rootCallId)
+        const { seq: startSeq, ...source } = await commandFor(exec.rootCallId)
         return projectTool(async () => {
           const plan = projects.context(projectId).plan
           const task = projects.listTasks(projectId).find(item => item.plan?.revision === args.revision && item.plan.step === args.step)
@@ -236,11 +236,14 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           if (args.action === 'start') {
             const selection = agent.model.current()
             const run = await projects.startRun(projectId, task.id, {
-              executor: agent.id, ...(selection === undefined ? {} : { model: selection.provider + '/' + selection.model }),
+              executor: agent.id, startSeq, ...(selection === undefined ? {} : { model: selection.provider + '/' + selection.model }),
             }, source)
             return { taskId: task.id, status: 'running', runId: run.id }
           }
-          const to = args.action === 'block' ? 'blocked' : 'cancelled'
+          if (args.action === 'retry' && task.status !== 'blocked') {
+            throw new ProjectCommandError(task.status, 'ready', 'task-is-not-retryable')
+          }
+          const to = args.action === 'block' ? 'blocked' : args.action === 'retry' ? 'ready' : 'cancelled'
           const updated = await projects.transitionTask(projectId, task.id, {
             to, ...(to === 'blocked' && args.missing !== undefined ? { missing: [...args.missing] } : {}),
           }, source)
@@ -251,7 +254,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_verify',
-      description: 'Complete a task in the current plan with a successful file inspection. Omit result_seq to use the latest tool result.',
+      description: 'Complete a task in the current plan with a successful file inspection started after its current Run began. Omit result_seq to use the latest tool result.',
       parameters: {
         revision: { type: 'integer', required: true },
         step: { type: 'integer', required: true, description: 'Zero-based position in the ordered plan.' },
@@ -281,7 +284,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         }
         const { seq: callSeq, ...command } = await commandFor(exec.rootCallId)
         if (seq >= callSeq) throw new HarnessError('Cite an inspection that finished before this command.', 'PROJECT_SOURCE_UNAVAILABLE')
-        const receipt = { seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) }
+        const receipt = { seq, callSeq: call.seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) }
         await projectTool(() => projects.verify(projectId, revision, step, receipt, command))
         return { revision, step, evidence: seq }
       },
