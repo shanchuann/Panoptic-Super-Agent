@@ -197,6 +197,15 @@ export interface WorkspaceProjectGraphTask {
   readonly evidence?: { readonly seq: number; readonly tool: string }
 }
 
+/** An unsettled effect, with metadata when recorded in the execution ledger. */
+export interface WorkspaceProjectGraphPending {
+  readonly id: string
+  readonly tool: string
+  readonly startedAt?: number
+  readonly target?: string
+  readonly reason?: string
+}
+
 /** Project state projected onto the workspace graph. */
 export interface WorkspaceProjectGraph {
   readonly revision?: number
@@ -212,6 +221,8 @@ export interface WorkspaceProjectGraph {
     readonly executor?: string
     readonly startedAt?: number
     readonly endedAt?: number
+    /** Reason recorded when the attempt stopped. */
+    readonly reason?: string
     /** Existing versions reused by this Run, in registration order. */
     readonly artifactIds?: readonly ProjectArtifactId[]
   }[]
@@ -228,6 +239,6 @@ export interface WorkspaceProjectGraph {
     readonly status: ProjectArtifactStatus
   }[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
-  readonly pending: readonly { readonly id: string; readonly tool: string }[]
+  readonly pending: readonly WorkspaceProjectGraphPending[]
   readonly recovery?: WorkspaceProjectRecovery
 }
