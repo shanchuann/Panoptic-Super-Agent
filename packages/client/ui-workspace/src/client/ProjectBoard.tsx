@@ -6,13 +6,13 @@ import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-
 import { Button, IconListPenOutlineRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { boardColumns, type BoardCard, type buildProjectBoard } from './project-board.ts'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
+import { ArtifactList, ProjectTaskDetails } from './ProjectTaskDetails.tsx'
 import type { ProjectView } from './stores.ts'
 import css from './ProjectBoard.module.css'
 import toolbar from './ProjectToolbar.module.css'
 
 type Translate = PropsLocale<'projectGraph'>['t']
 type Board = ReturnType<typeof buildProjectBoard>
-type Artifacts = BoardCard['artifacts']
 
 /**
  * Show a sidebar action while a project can be opened.
@@ -38,18 +38,6 @@ export function ProjectBoardLauncher({ wide, className, useWorkspaces, usePanelI
   </Tooltip>
 }
 
-function ArtifactList({ values, showPath = true, t }: { values: Artifacts; showPath?: boolean; t: Translate }) {
-  if (values.length === 0) return <p>{t('boardLibraryEmpty')}</p>
-  return <ul className={css.detailList}>
-    {values.map(artifact => <li key={artifact.id}>
-      {showPath && <strong>{artifact.path}</strong>}
-      <span>{t('boardVersion', { version: artifact.version })} · {t(`artifactStatus.${artifact.status}`)}</span>
-      <code title={artifact.sha256}>{artifact.sha256.slice(0, 12)}</code>
-      {artifact.bytes !== undefined && <span>{t('boardBytes', { bytes: artifact.bytes })}</span>}
-    </li>)}
-  </ul>
-}
-
 function Card({ row, onOpen, t }: { row: BoardCard; onOpen: () => void; t: Translate }) {
   const { task, criteria, artifacts, evidenceCount, latestRun, durationSeconds } = row
   return <button type="button" className={css.card} data-project-task={task.id} data-task-state={task.status} onClick={onOpen}>
@@ -72,12 +60,6 @@ function Card({ row, onOpen, t }: { row: BoardCard; onOpen: () => void; t: Trans
   </button>
 }
 
-function Entries({ heading, rows, empty }: { heading: string; rows: readonly string[]; empty: string }) {
-  return <section><h3>{heading}</h3>
-    {rows.length ? <ul>{rows.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>{empty}</p>}
-  </section>
-}
-
 /**
  * Show the board from the canvas's current graph response.
  * @param props - Project, derived cards and read-only navigation.
@@ -98,9 +80,6 @@ export function ProjectBoard({ project, model, attentionCount, goal, loading, fe
   const [library, setLibrary] = useState(false)
   const card = selected === undefined ? undefined : model.byTask.get(selected)
   const next = model.columns.ready[0]
-  const noRecords = t('boardNone')
-  const dependencies = card?.task.blockedBy?.map(key => model.byTask.get(key)?.task.title ?? key) ?? []
-  const evidence = card?.task.evidenceItems ?? (card?.task.evidence === undefined ? [] : [card.task.evidence])
   return <main className={css.board} aria-label={t('board')}>
     <ProjectToolbar leading={<Button variant="outline" className={toolbar.button} onClick={onBack}>{t('back')}</Button>}
       trailing={<Button variant="outline" className={toolbar.button} onClick={() => { setLibrary(true) }}>
@@ -131,31 +110,7 @@ export function ProjectBoard({ project, model, attentionCount, goal, loading, fe
       </>}
       <p className={css.readOnly}>{t('boardReadOnly')}</p>
     </div>
-    <Modal open={card !== undefined} title={card?.task.title ?? ''} closeLabel={t('boardClose')} onClose={() => { setSelected(undefined) }}>
-      {card !== undefined && <div className={css.details}>
-        <p className={css.state} data-task-state={card.task.status}>{t(`taskStatus.${card.task.status}`)}</p>
-        <Entries heading={t('boardChecks')} rows={card.criteria} empty={noRecords} />
-        <Entries heading={t('boardDependencies')} rows={dependencies} empty={noRecords} />
-        {card.task.missing !== undefined && <Entries heading={t('boardMissing')} rows={card.task.missing} empty={noRecords} />}
-        <section><h3>{t('boardRuns')}</h3>{card.runs.length === 0 ? <p>{noRecords}</p> :
-          <ul className={css.detailList}>{card.runs.map(run => <li key={run.id}>
-            <span>{t(`runStatus.${run.status}`)}</span>
-            {run.executor !== undefined && <span>{t('boardExecutor', { executor: run.executor })}</span>}
-            {run.startedAt !== undefined && <span>{t('boardRunStart', { time: new Date(run.startedAt).toLocaleString() })}</span>}
-            {run.endedAt !== undefined && <span>{t('boardRunEnd', { time: new Date(run.endedAt).toLocaleString() })}</span>}
-          </li>)}</ul>}
-        </section>
-        <section><h3>{t('boardEvidence')}</h3>{evidence.length === 0 ? <p>{noRecords}</p> :
-          <ul className={css.detailList}>{evidence.map(entry => <li key={entry.seq}>
-            <span>{entry.tool}</span><Button size="sm" variant="outline" onClick={() => { openRecord(card.position, entry.seq) }}>
-              {t('event', { seq: entry.seq })}
-            </Button>
-          </li>)}</ul>}
-        </section>
-        <section><h3>{t('boardTaskFiles')}</h3><ArtifactList values={card.artifacts} t={t} /></section>
-        <Button variant="outline" onClick={() => { openRecord(card.position) }}>{t('boardSource')}</Button>
-      </div>}
-    </Modal>
+    <ProjectTaskDetails card={card} byTask={model.byTask} openRecord={openRecord} t={t} onClose={() => { setSelected(undefined) }} />
     <Modal open={library} title={t('boardLibrary')} closeLabel={t('boardClose')} onClose={() => { setLibrary(false) }}>
       <div className={css.details}>
         {model.files.length === 0 && feedback ? feedback : model.files.length === 0 && <p>{t('boardLibraryEmpty')}</p>}

@@ -40,6 +40,14 @@ const recoveryLabels = {
   'continue-with-reviewed-evidence': 'inboxRecovery.continue',
 } as const satisfies Record<Recovery['next'], string>
 
+interface InboxData {
+  readonly items: readonly InboxItem[]
+  readonly counts: Readonly<Record<Category, number>>
+  readonly total: number
+  readonly updatedAt: number
+  readonly recovery: (typeof recoveryLabels)[Recovery['next']] | undefined
+}
+
 const taskCategories: Partial<Record<BoardCard['task']['status'], 'blocked' | 'waiting' | 'verifying'>> = {
   blocked: 'blocked', waiting_input: 'waiting', verifying: 'verifying',
 }
@@ -78,7 +86,9 @@ function findTaskItem(card: BoardCard, run: Recovery['run']): InboxItem | undefi
  * @param now - Local time at which the snapshot was received.
  * @returns Ordered items, category totals, and an optional recovery message key.
  */
-export function buildProjectInbox(graph: WorkspaceProjectGraph | undefined, board: ReturnType<typeof buildProjectBoard>, now: number) {
+export function buildProjectInbox(
+  graph: WorkspaceProjectGraph | undefined, board: ReturnType<typeof buildProjectBoard>, now: number,
+): InboxData {
   const groups: Record<Category, InboxItem[]> = { review: [], blocked: [], waiting: [], verifying: [], interrupted: [] }
   const operations = new Map<string, Review>()
   for (const { id, tool } of graph?.recovery?.outstanding ?? []) operations.set(id, { id, tool })
