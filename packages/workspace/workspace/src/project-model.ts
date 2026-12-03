@@ -17,7 +17,10 @@ const runId = z.string().min(1).transform(value => brandString<ProjectRunId>(val
 const artifactId = z.string().min(1).transform(value => brandString<ProjectArtifactId>(value))
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
 const timestamp = z.int().nonnegative()
-const command = z.object({ commandId: text, correlationId: text, actor: text })
+const command = z.object({
+  commandId: text, correlationId: text, actor: text,
+  sessionId: sessionId.optional(), turn: timestamp.optional(), step: timestamp.optional(),
+})
 const taskStates = z.enum([
   'backlog', 'ready', 'assigned', 'running', 'waiting_input', 'verifying', 'done', 'blocked', 'cancelled', 'failed',
 ]) satisfies z.ZodType<ProjectTaskStatus>
@@ -77,7 +80,7 @@ export const task = command.extend({
 /** Validates a task attempt and its lifecycle state. */
 export const run = command.extend({
   id: runId, taskId, executor: text, model: text.optional(), status: runStates,
-  startedAt: timestamp, endedAt: timestamp.optional(),
+  startedAt: timestamp, endedAt: timestamp.optional(), reason: text.optional(),
 })
 /** Validates an artifact version and its source receipt. */
 export const artifact = command.extend({
@@ -161,7 +164,7 @@ export const TASK_EDGES: Readonly<Record<ProjectTask['status'], readonly Project
 
 /** Allowed run state changes before command-specific guards. */
 export const RUN_EDGES: Readonly<Record<ProjectRun['status'], readonly ProjectRun['status'][]>> = {
-  queued: ['provisioning', 'cancelled', 'timed_out'],
+  queued: ['provisioning', 'failed', 'cancelled', 'timed_out'],
   provisioning: ['running', 'failed', 'cancelled', 'timed_out'],
   running: ['paused', 'succeeded', 'failed', 'limit_stopped', 'cancelled', 'timed_out'],
   paused: ['running', 'failed', 'limit_stopped', 'cancelled', 'timed_out'],

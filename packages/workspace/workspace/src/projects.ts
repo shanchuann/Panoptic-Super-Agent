@@ -399,7 +399,13 @@ export class ProjectRegistry {
     return this.change(id, command, 'task', taskId, (current) => {
       const state = input.initial ?? 'running'
       const task = requireTask(current, taskId, state)
-      if (current.runs.some(run => run.taskId === taskId && isActiveRun(run.status))) {
+      const active = current.runs.find(run => run.taskId === taskId && isActiveRun(run.status))
+      if (state === 'running' && active?.status === 'paused' && task.status === 'waiting_input'
+        && input.executor === active.executor && command.sessionId === active.sessionId) {
+        const resumed = moveRun(current, active, 'running', command)
+        return [moveTask(resumed.record, task, { to: 'running' }, command).record, resumed.run]
+      }
+      if (active !== undefined) {
         throw new ProjectCommandError(task.status, state, 'active-run')
       }
       if (state === 'queued' ? task.status !== 'assigned' : task.status !== 'ready') {
@@ -416,6 +422,55 @@ export class ProjectRegistry {
       return [next, run]
     })
   }
+
+  /**
+   * Close attempts owned by this exact Session turn. A disposed Host leaves
+   * its attempt open for cold reconciliation.
+   * @param id - Project Workspace identity.
+   * @param command - Durable end-event attribution and Session turn.
+   * @param reason - Normalized turn outcome.
+   */
+  async finishTurn(id: WorkspaceId, command: ProjectCommand & { sessionId: SessionId; turn: number },
+    reason: 'completed' | 'user' | 'disposed' | 'error' | 'interrupted'): Promise<void> {
+    if (reason === 'disposed') return
+    await this.settleRuns(id, command, run => run.sessionId === command.sessionId && run.turn === command.turn, reason)
+  }
+
+  /**
+   * Reconcile the primary Session before a freshly opened Agent can run.
+   * Queued, provisioning and running attempts are interrupted; a deliberate
+   * pause stays resumable.
+   * @param id - Project Workspace identity.
+   * @param sessionId - Fresh Agent's primary Session identity.
+   */
+  async interruptRuns(id: WorkspaceId, sessionId: SessionId): Promise<void> {
+    await this.settleRuns(id, { ...localCommand(sessionId), sessionId }, run => (run.sessionId ?? run.executor) === sessionId,
+      'interrupted')
+  }
+
+  private async settleRuns(id: WorkspaceId, command: ProjectCommand, matches: (run: ProjectRun) => boolean,
+    reason: 'completed' | 'user' | 'error' | 'interrupted'): Promise<void> {
+    const outstanding = (run: ProjectRun) => isActiveRun(run.status) && (reason === 'user' || run.status !== 'paused') && matches(run)
+    if (!this.visibleRecord(id)?.runs.some(outstanding)) return
+    await this.change(id, command, 'run', command.correlationId, (current) => {
+      let record = current
+      for (const run of current.runs.filter(outstanding)) {
+        const task = requireTask(record, run.taskId, reason)
+        const outcome = reason === 'completed' ? 'paused' : reason === 'user' ? 'cancelled' : 'failed'
+        const taskStatus = outcome === 'paused' ? 'waiting_input' : outcome
+        const source = { ...command, ...(command.step === undefined && run.step !== undefined ? { step: run.step } : {}) }
+        record = moveRun(record, run, outcome, source, reason).record
+        if (task.status !== taskStatus) {
+          const change: ProjectTaskTransition = taskStatus === 'waiting_input'
+            ? { to: taskStatus, missing: ['Continue the task or provide verification in the next turn.'] }
+            : { to: taskStatus }
+          record = moveTask(record, task, change, source).record
+        }
+      }
+      return [record, undefined]
+    })
+  }
+
 
   /**
    * Move an active run through queue, provisioning, execution or pause.
@@ -696,12 +751,17 @@ function moveTask(current: ProjectRecord, task: ProjectTask, { to, blockedBy, mi
   return { record, task: next }
 }
 
-function moveRun(current: ProjectRecord, run: ProjectRun, to: ProjectRun['status'], command: ProjectCommand):
+function moveRun(current: ProjectRecord, run: ProjectRun, to: ProjectRun['status'], command: ProjectCommand, reason?: string):
 { record: ProjectRecord; run: ProjectRun } {
   if (!RUN_EDGES[run.status].includes(to)) throw new ProjectCommandError(run.status, to, 'invalid-transition')
-  const next = { ...run, status: to, ...(isActiveRun(to) ? {} : { endedAt: Date.now() }) }
+  const { reason: _reason, ...previous } = run
+  const next = {
+    ...previous, status: to, ...(isActiveRun(to) ? {} : { endedAt: Date.now() }),
+    ...(reason === undefined ? {} : { reason }),
+    ...(to !== 'running' || command.turn === undefined ? {} : { turn: command.turn, step: command.step }),
+  }
   const record = { ...current, runs: current.runs.map(item => item.id === run.id ? next : item) }
-  return { record: appendAudit(record, command, isActiveRun(to) ? 'run.state_changed' : 'run.ended', run.id, run.status, to), run: next }
+  return { record: appendAudit(record, command, isActiveRun(to) ? 'run.state_changed' : 'run.ended', run.id, run.status, to, reason), run: next }
 }
 
 function validateArchive(archive: ProjectArchive): void {

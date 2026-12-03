@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
+import type { TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import { defineTool, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
@@ -28,6 +29,17 @@ async function projectTool<T>(operation: () => Promise<T>): Promise<T> {
     const { from, to, reason } = error
     throw new HarnessError(JSON.stringify({ from, to, reason }), error.code, { cause: error })
   }
+}
+
+function runEndReason(reason: TurnEndReason): 'completed' | 'user' | 'disposed' | 'error' | 'interrupted' {
+  if (reason.kind === 'aborted') {
+    if (reason.reason.kind === 'user') return 'user'
+    if (reason.reason.kind === 'disposed') return 'disposed'
+    return 'error'
+  }
+  if (reason.kind === 'completed' || reason.kind === 'interrupted') return reason.kind
+  // Blocked, output limits and extension-defined endings do not certify task completion.
+  return 'error'
 }
 
 function renderReceipt(_args: object, value: object): [{ type: 'text'; text: string }] {
@@ -58,13 +70,37 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
   if (workspace === undefined) return
 
   await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'fs', 'workingDirectory'], async (scope) => {
+    await projects.interruptRuns(projectId, agent.id)
+    let settlements = Promise.resolve()
+    const queueSettlement = (apply: () => Promise<void>): void => {
+      settlements = settlements.then(async () => {
+        if (!await scope.sessions.flush(agent.session)) {
+          throw new HarnessError('Cannot save the project conversation before settling its run.', 'PROJECT_SOURCE_UNAVAILABLE')
+        }
+        await apply()
+      })
+      // Keep the rejected chain as a barrier to later project work.
+      void settlements.catch((error: unknown) => scope.logger.error('Project execution settlement failed:', error))
+    }
+    scope.on('session/event', (session, event) => {
+      if (session !== agent.session || event.type !== 'turn/end') return
+      const reason = runEndReason(event.data.reason)
+      if (reason === 'disposed') return
+      queueSettlement(() => projects.finishTurn(projectId, {
+        commandId: agent.id + ':' + String(event.seq), correlationId: agent.id,
+        actor: reason === 'user' ? 'local-owner' : agent.id, sessionId: agent.id, turn: event.data.turn,
+      }, reason))
+    })
     const commandFor = async (callId: ToolRunContext['rootCallId']) => {
       using observation = await scope.sessionQuery.observeSession(agent.id)
       const call = observation.events.findLast(event => event.type === 'tool/call' && event.data.callId === callId)
-      if (call === undefined || !await scope.sessions.flush(agent.session)) {
+      if (call?.type !== 'tool/call' || !await scope.sessions.flush(agent.session)) {
         throw new HarnessError('The project command has no saved tool call. Inspect the conversation before continuing.', 'PROJECT_SOURCE_UNAVAILABLE')
       }
-      return { commandId: agent.id + ':' + String(call.seq), correlationId: agent.id, actor: agent.id, seq: call.seq }
+      return {
+        commandId: agent.id + ':' + String(call.seq), correlationId: agent.id, actor: agent.id,
+        sessionId: agent.id, turn: call.data.turn, step: call.data.step, seq: call.seq,
+      }
     }
     const rootTarget = async (signal?: AbortSignal) => {
       const path = scope.fs.processPathFromHostPath(workspace.path)
@@ -98,7 +134,10 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     }
     await reconcile()
     scope.on('agent/pre-step', async ({ agent: current, signal }, next) => {
-      if (current.id === agent.id) await reconcile(signal)
+      if (current.id === agent.id) {
+        await settlements
+        await reconcile(signal)
+      }
       return next()
     })
     scope.effect(() => scope.systemPrompt.section({
@@ -212,9 +251,9 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_task',
-      description: 'Start a ready task, block it with a list of missing inputs, or cancel it. Use the current plan revision and its task position.',
+      description: 'Start or continue a task, make a failed or blocked task ready with retry, list missing inputs with block, or abandon it with cancel. Use the current plan revision and task position.',
       parameters: {
-        action: { type: 'string', enum: ['start', 'block', 'cancel'], required: true },
+        action: { type: 'string', enum: ['start', 'retry', 'block', 'cancel'], required: true },
         revision: { type: 'integer', required: true },
         step: { type: 'integer', required: true, description: 'Zero-based task position.' },
         missing: { type: 'array', items: { type: 'string' }, description: 'Inputs or decisions needed before a blocked task can continue.' },
@@ -240,7 +279,10 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
             }, source)
             return { taskId: task.id, status: 'running', runId: run.id }
           }
-          const to = args.action === 'block' ? 'blocked' : 'cancelled'
+          if (args.action === 'retry' && task.status !== 'failed' && task.status !== 'blocked') {
+            throw new ProjectCommandError(task.status, 'ready', 'task-is-not-retryable')
+          }
+          const to = args.action === 'block' ? 'blocked' : args.action === 'retry' ? 'ready' : 'cancelled'
           const updated = await projects.transitionTask(projectId, task.id, {
             to, ...(to === 'blocked' && args.missing !== undefined ? { missing: [...args.missing] } : {}),
           }, source)
