@@ -15,8 +15,8 @@ import {
 } from './project-model.ts'
 import type {
   ProjectArchive, ProjectArtifact, ProjectArtifactInput, ProjectAudit, ProjectCommand,
-  ProjectEvidence, ProjectGoal, ProjectPlan, ProjectRecord, ProjectRun,
-  ProjectRunOutcome, ProjectTask, ProjectTaskInput, ProjectTaskTransition,
+  ProjectEvidence, ProjectGoal, ProjectPlan, ProjectPosition, ProjectRecord, ProjectRun,
+  ProjectRunOutcome, ProjectTask, ProjectTaskInput, ProjectTaskTransition, ProjectToolReference,
 } from './project-model.ts'
 
 /** Project tool execution record. A pending operation can have applied an effect. */
@@ -119,7 +119,7 @@ export class ProjectRegistry {
       plan: structuredClone(project?.plans.findLast(local)),
       decisions: [...latest.values()].filter(item => item.value !== null),
       pendingOperations: this.pending(id).map(({ id, tool }) => ({ id, tool })),
-      recentOperations: (project?.operations ?? []).filter(item => item.state !== 'pending').slice(-5)
+      recentOperations: (project?.operations ?? []).filter(item => !outstandingOperation(item)).slice(-5)
         .map(({ id, tool, state, expectedFile }) => ({
           id, tool, state, ...(expectedFile === undefined ? {} : { expectedFile: { ...expectedFile } }),
         })),
@@ -132,7 +132,7 @@ export class ProjectRegistry {
    * @returns persisted pending operations in invocation order.
    */
   pending(id: WorkspaceId): ProjectOperation[] {
-    return structuredClone(this.visibleRecord(id)?.operations.filter(item => item.state === 'pending') ?? [])
+    return structuredClone(this.visibleRecord(id)?.operations.filter(outstandingOperation) ?? [])
   }
 
   /**
@@ -142,7 +142,8 @@ export class ProjectRegistry {
    * @returns whether a recovery record matches; callers still verify current file state.
    */
   verifiedWrite(id: WorkspaceId, expected: NonNullable<ProjectOperation['expectedFile']>): boolean {
-    return this.visibleRecord(id)?.operations.some(item => item.state === 'verified-file'
+    return this.visibleRecord(id)?.operations.some(item =>
+      (item.state === 'verified-file' || (item.state === 'committed' && item.reason === 'verified-file'))
       && item.expectedFile?.path === expected.path && item.expectedFile.sha256 === expected.sha256) ?? false
   }
 
@@ -155,7 +156,7 @@ export class ProjectRegistry {
   async begin(id: WorkspaceId, intent: Omit<ProjectOperation, 'state'>, executor?: string): Promise<void> {
     await this.records.update(id, (current) => {
       this.assertRegistered(id)
-      if (current.operations.some(item => item.state === 'pending')) {
+      if (current.operations.some(outstandingOperation)) {
         throw new Error('inspect the unresolved project operation and request human review before writing again')
       }
       if (intent.idempotencyKey !== undefined && current.operations.some(item => item.idempotencyKey === intent.idempotencyKey)) {
@@ -179,7 +180,7 @@ export class ProjectRegistry {
    * @param operationId - the pending operation to settle.
    * @param state - the type of evidence that settled it.
    */
-  async settle(id: WorkspaceId, operationId: string, state: Exclude<ProjectOperation['state'], 'pending'>): Promise<void> {
+  async settle(id: WorkspaceId, operationId: string, state: 'returned' | 'verified-file' | 'reviewed'): Promise<void> {
     await this.records.update(id, (current) => {
       this.assertRegistered(id)
       if (!current.operations.some(item => item.id === operationId && item.state === 'pending')) {
@@ -188,6 +189,97 @@ export class ProjectRegistry {
       return { ...current, operations: current.operations.map(item => item.id === operationId ? { ...item, state } : item) }
     })
   }
+
+  /**
+   * Persist the dispatch boundary before control reaches an effectful tool.
+   * @param id - Project Workspace identity.
+   * @param operationId - Pending operation in that project.
+   */
+  async dispatchOperation(id: WorkspaceId, operationId: string): Promise<void> {
+    await this.updateExecution(id, (current) => {
+      const operation = current.operations.find(item => item.id === operationId)
+      if (operation?.state !== 'pending' || operation.callId === undefined) {
+        throw new ProjectCommandError(operation?.state ?? 'absent', 'executing', 'intent-required')
+      }
+      return replaceOperation(current, { ...operation, state: 'executing', startedAt: Date.now() })
+    })
+  }
+
+  /**
+   * Settle an interrupted or undispatched operation using the Host's cold evidence.
+   * @param id - Project Workspace identity.
+   * @param operationId - Outstanding operation.
+   * @param state - Outcome established by current evidence.
+   * @param reason - Classification recorded with the decision.
+   * @param resultRef - Durable Session result, if one was recovered. Omit for filesystem or pre-dispatch checks.
+   */
+  async reconcileOperation(id: WorkspaceId, operationId: string, state: 'committed' | 'failed' | 'unknown', reason: string,
+    resultRef?: ProjectToolReference): Promise<void> {
+    await this.updateExecution(id, (current) => {
+      const operation = current.operations.find(item => item.id === operationId)
+      if (operation === undefined || !outstandingOperation(operation)) return current
+      if (operation.state === 'unknown' && state !== 'committed') return current
+      return replaceOperation(current, { ...operation, state, reason,
+        ...(state === 'committed' ? { committedAt: Date.now() } : {}), ...(resultRef === undefined ? {} : { resultRef }),
+      })
+    })
+  }
+
+  /**
+   * Save the final tool receipt and advance the active attempts' checkpoints.
+   * @param id - Project Workspace identity.
+   * @param position - Session, turn and step containing the durable result.
+   * @param ref - Exact tool call and result event position.
+   * @param outcome - Result classification; an aborted or synthetic result remains unknown.
+   * @param value - Bounded canonical value for exact replay, absent when only a durable reference is available.
+   */
+  async recordToolResult(id: WorkspaceId, position: ProjectPosition, ref: ProjectToolReference,
+    outcome: 'committed' | 'failed' | 'unknown', value?: ProjectOperation['resultValue']): Promise<void> {
+    await this.updateExecution(id, (current) => {
+      const operation = current.operations.findLast(item => item.state === 'executing' && item.callId === ref.callId
+        && (item.turn === undefined || item.turn === position.turn) && (item.step === undefined || item.step === position.step))
+      const next = operation === undefined ? current : replaceOperation(current, {
+        ...operation, state: outcome, resultRef: ref, ...(outcome === 'committed' ? {
+          committedAt: Date.now(), ...(value === undefined ? {} : { resultValue: value }),
+        } : {}),
+      })
+      return checkpointRuns(next, position, ref)
+    })
+  }
+
+  /**
+   * Save changed checkpoint references before a model step or a turn close.
+   * @param id - Project Workspace identity.
+   * @param position - Exact Session turn and step.
+   */
+  async checkpoint(id: WorkspaceId, position: ProjectPosition): Promise<void> {
+    await this.updateExecution(id, current => checkpointRuns(current, position))
+  }
+
+  /**
+   * Find a previously settled operation by the same durable call identity.
+   * @param id - Project Workspace identity.
+   * @param key - Idempotency key derived from the Session and call event.
+   * @returns A detached operation or undefined.
+   */
+  operationByKey(id: WorkspaceId, key: string): ProjectOperation | undefined {
+    return structuredClone(this.visibleRecord(id)?.operations.find(item => item.idempotencyKey === key))
+  }
+
+  private async updateExecution(id: WorkspaceId, transform: (current: ProjectRecord) => ProjectRecord): Promise<void> {
+    if (this.visibleRecord(id) === undefined) return
+    try {
+      await this.records.update(id, (current) => {
+        this.assertRegistered(id)
+        const next = transform(current)
+        if (next === current) throw noProjectWrite
+        return next
+      })
+    } catch (error) {
+      if (error !== noProjectWrite) throw error
+    }
+  }
+
 
   /**
    * Save a plan and append one goal and ordered tasks as a single project write.
@@ -266,6 +358,9 @@ export class ProjectRegistry {
         if (task.status === 'running') {
           const run = task.runId === undefined ? undefined : requireRun(record, task.runId, 'succeeded')
           if (run === undefined) throw new ProjectCommandError(task.status, 'done', 'run-required')
+          if (record.operations.some(item => item.runId === run.id && outstandingOperation(item))) {
+            throw new ProjectCommandError(task.status, 'done', 'operation-requires-reconciliation')
+          }
           record = moveRun(record, run, 'succeeded', command).record
           const verifying = moveTask(record, withEvidence, { to: 'verifying' }, command)
           record = moveTask(verifying.record, verifying.task, { to: 'done' }, command).record
@@ -456,10 +551,17 @@ export class ProjectRegistry {
       let record = current
       for (const run of current.runs.filter(outstanding)) {
         const task = requireTask(record, run.taskId, reason)
-        const outcome = reason === 'completed' ? 'paused' : reason === 'user' ? 'cancelled' : 'failed'
+        const lastEffect = record.operations.findLast(item => item.runId === run.id && item.turn === run.turn)
+        const cause = reason === 'completed' && (lastEffect?.state === 'failed' || lastEffect?.state === 'unknown')
+          ? 'tool-error' : reason
+        const outcome = cause === 'completed' ? 'paused' : cause === 'user' ? 'cancelled' : 'failed'
         const taskStatus = outcome === 'paused' ? 'waiting_input' : outcome
         const source = { ...command, ...(command.step === undefined && run.step !== undefined ? { step: run.step } : {}) }
-        record = moveRun(record, run, outcome, source, reason).record
+        if (run.sessionId !== undefined && run.turn !== undefined) {
+          record = checkpointRuns(record, { sessionId: run.sessionId, turn: run.turn, step: run.step ?? 0 })
+        }
+        const saved = requireRun(record, run.id, outcome)
+        record = moveRun(record, saved, outcome, source, cause).record
         if (task.status !== taskStatus) {
           const change: ProjectTaskTransition = taskStatus === 'waiting_input'
             ? { to: taskStatus, missing: ['Continue the task or provide verification in the next turn.'] }
@@ -810,4 +912,42 @@ function validateArchive(archive: ProjectArchive): void {
     }
     lastVersions.set(artifact.path, artifact)
   }
+}
+
+const noProjectWrite = Symbol('project record unchanged')
+
+function outstandingOperation(operation: ProjectOperation): boolean {
+  return operation.state === 'pending' || operation.state === 'executing' || operation.state === 'unknown'
+}
+
+function replaceOperation(current: ProjectRecord, operation: ProjectOperation): ProjectRecord {
+  return { ...current, operations: current.operations.map(item => item.id === operation.id ? operation : item) }
+}
+
+function checkpointRuns(current: ProjectRecord, position: ProjectPosition, lastTool?: ProjectToolReference): ProjectRecord {
+  let changed = false
+  const runs = current.runs.map((run) => {
+    if (run.status !== 'running' || run.sessionId !== position.sessionId || run.turn !== position.turn) return run
+    const task = requireTask(current, run.taskId, 'checkpoint')
+    const previous = run.checkpoint
+    const last = lastTool ?? previous?.lastTool
+    const operations = current.operations.filter(item => item.runId === run.id)
+    const checkpoint = {
+      runId: run.id, taskId: task.id, ...(task.plan === undefined ? {} : { planRevision: task.plan.revision }),
+      turn: position.turn, step: position.step,
+      ...(last === undefined ? {} : { lastTool: last }),
+      outstanding: operations.filter(outstandingOperation).map(item => item.id),
+      artifacts: current.artifacts.filter(item => item.runId === run.id).map(item => item.id),
+      approvals: operations.flatMap(item => item.authorization === undefined ? [] : [{
+        id: item.authorization, outcome: 'allowed' as const,
+      }]),
+    }
+    if (previous !== undefined) {
+      const { at: _at, ...refs } = previous
+      if (JSON.stringify(refs) === JSON.stringify(checkpoint)) return run
+    }
+    changed = true
+    return { ...run, step: position.step, checkpoint: { ...checkpoint, at: Date.now() } }
+  })
+  return changed ? { ...current, runs } : current
 }

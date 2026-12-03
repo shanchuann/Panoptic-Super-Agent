@@ -55,7 +55,12 @@ export const decision = z.object({
 /** Validates execution ledger entries without requiring newer metadata. */
 export const operation = z.object({
   id: z.string(), tool: z.string(), argsHash: z.string(),
-  state: z.enum(['pending', 'returned', 'verified-file', 'reviewed']),
+  state: z.enum(['pending', 'returned', 'verified-file', 'reviewed', 'executing', 'committed', 'failed', 'unknown']),
+  callId: z.string().optional(), target: z.string().optional(), inputHash: z.string().nullable().optional(),
+  authorization: z.string().optional(), startedAt: timestamp.optional(), committedAt: timestamp.optional(),
+  turn: timestamp.optional(), step: timestamp.optional(), reason: text.optional(),
+  resultRef: z.object({ callId: z.string(), seq: timestamp }).optional(), resultValue: z.json().optional(),
+  review: command.extend({ findings: z.string().trim().min(1).max(2000), at: timestamp, approvalId: z.string() }).optional(),
   expectedFile: z.object({ path: z.string(), sha256: z.string(), bytes: z.int().nonnegative() }).optional(),
   runId: runId.optional(),
   idempotencyKey: text.optional(),
@@ -77,10 +82,30 @@ export const task = command.extend({
   plan: z.object({ revision: z.int().positive(), step: z.int().nonnegative() }).optional(),
   createdAt: timestamp, updatedAt: timestamp,
 })
+const checkpoint = z.object({
+  runId, taskId, planRevision: timestamp.optional(), turn: timestamp, step: timestamp, at: timestamp,
+  lastTool: z.object({ callId: z.string(), seq: timestamp }).optional(),
+  outstanding: z.array(z.string()), artifacts: z.array(artifactId),
+  approvals: z.array(z.object({ id: z.string(), outcome: z.literal('allowed') })),
+})
+
+/** Session position for checkpoints and tool receipts. */
+export interface ProjectPosition {
+  readonly sessionId: SessionId
+  readonly turn: number
+  readonly step: number
+}
+
+/** Durable tool result reference in the Run's owning Session. */
+export interface ProjectToolReference {
+  readonly callId: string
+  readonly seq: number
+}
+
 /** Validates a task attempt and its lifecycle state. */
 export const run = command.extend({
   id: runId, taskId, executor: text, model: text.optional(), status: runStates,
-  startedAt: timestamp, endedAt: timestamp.optional(), reason: text.optional(),
+  startedAt: timestamp, endedAt: timestamp.optional(), reason: text.optional(), checkpoint: checkpoint.optional(),
 })
 /** Validates an artifact version and its source receipt. */
 export const artifact = command.extend({

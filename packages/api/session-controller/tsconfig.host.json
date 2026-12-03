@@ -57,6 +57,9 @@
       "path": "../../interaction/permission-presets"
     },
     {
+      "path": "../../interaction/user-approval"
+    },
+    {
       "path": "../../jobs/jobs"
     },
     {
