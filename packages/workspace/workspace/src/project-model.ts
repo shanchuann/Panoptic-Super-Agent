@@ -106,8 +106,8 @@ export interface ProjectToolReference {
 /** Validates a task attempt and its lifecycle state. */
 export const run = command.extend({
   id: runId, taskId, executor: text, model: text.optional(), status: runStates,
-  startedAt: timestamp, endedAt: timestamp.optional(), reason: text.optional(), checkpoint: checkpoint.optional(),
-  artifactIds: z.array(artifactId).optional(),
+  startedAt: timestamp, endedAt: timestamp.optional(), startSeq: timestamp.optional(),
+  reason: text.optional(), checkpoint: checkpoint.optional(), artifactIds: z.array(artifactId).optional(),
 })
 /** Validates an artifact version and its source receipt. */
 export const artifact = command.extend({

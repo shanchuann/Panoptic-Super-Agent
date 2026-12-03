@@ -407,7 +407,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_task',
-      description: 'Start or continue a task, make a failed or blocked task ready with retry, list missing inputs with block, or abandon it with cancel. Use the current plan revision and task position.',
+      description: 'Start or continue a task, retry a failed task or a blocked task whose missing inputs are supplied, list missing inputs with block, or abandon it with cancel. Use the current plan revision and task position.',
       parameters: {
         action: { type: 'string', enum: ['start', 'retry', 'block', 'cancel'], required: true },
         revision: { type: 'integer', required: true },
@@ -421,7 +421,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       } }, render: renderReceipt },
       async execute(args, exec) {
         exec.signal.throwIfAborted()
-        const { seq: _seq, ...source } = await commandFor(exec.rootCallId)
+        const { seq: startSeq, ...source } = await commandFor(exec.rootCallId)
         return projectTool(async () => {
           const plan = projects.context(projectId).plan
           const task = projects.listTasks(projectId).find(item => item.plan?.revision === args.revision && item.plan.step === args.step)
@@ -431,7 +431,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           if (args.action === 'start') {
             const selection = agent.model.current()
             const run = await projects.startRun(projectId, task.id, {
-              executor: agent.id, ...(selection === undefined ? {} : { model: selection.provider + '/' + selection.model }),
+              executor: agent.id, startSeq, ...(selection === undefined ? {} : { model: selection.provider + '/' + selection.model }),
             }, source)
             return { taskId: task.id, status: 'running', runId: run.id }
           }
@@ -479,7 +479,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_verify',
-      description: 'Complete a task in the current plan with a successful file inspection. Omit result_seq to use the latest tool result.',
+      description: 'Complete a task in the current plan with a successful file inspection started after its current Run began. Omit result_seq to use the latest tool result.',
       parameters: {
         revision: { type: 'integer', required: true },
         step: { type: 'integer', required: true, description: 'Zero-based position in the ordered plan.' },
@@ -509,7 +509,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         }
         const { seq: callSeq, ...command } = await commandFor(exec.rootCallId)
         if (seq >= callSeq) throw new HarnessError('Cite an inspection that finished before this command.', 'PROJECT_SOURCE_UNAVAILABLE')
-        const receipt = { seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) }
+        const receipt = { seq, callSeq: call.seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) }
         await projectTool(() => projects.verify(projectId, revision, step, receipt, command))
         return { revision, step, evidence: seq }
       },
