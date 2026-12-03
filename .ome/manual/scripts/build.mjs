@@ -15,7 +15,7 @@ let meta = "";
 if (jStart < lines.length && lines[jStart].trim().startsWith("版本")) { meta = lines[jStart].trim(); jStart++; }
 const h2s = lines.filter(l => l.startsWith("## ")).map(l => l.slice(3).trim());
 let html = "";
-html += '<div class="cover"><img class="logo" src="../../../Panoptic Super logo.png" alt="品牌标识">';
+html += '<div class="cover"><img class="logo" src="../../../docs/assets/brand/pcs-logo.png" alt="品牌标识">';
 html += '<div class="cover-kicker">设计说明书</div><h1 class="cover-title">' + inline(title) + '</h1>';
 html += '<div class="cover-sub">开源自用、按项目管理、图优先、可演进</div>';
 html += '<div class="cover-meta">' + inline(meta) + '</div>';

@@ -3,13 +3,13 @@
 English | [中文](README.zh.md)
 
 <div align="center">
-  <img src="Panoptic Super.png" alt="Panoptic Super brand banner" width="100%">
+  <img src="docs/assets/brand/pcs-banner.png" alt="Panoptic Super brand banner" width="100%">
   <p>An open-source, graph-first workspace for personal projects</p>
   <p>
-    <code>MIT</code>
-    <code>TypeScript</code>
-    <code>React + BeUI</code>
-    <code>Design v1.2</code>
+    <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-435E90" alt="MIT"></a>
+    <a href="packages/"><img src="https://img.shields.io/badge/language-TypeScript-3178C6" alt="TypeScript"></a>
+    <a href="packages/client/"><img src="https://img.shields.io/badge/UI-React%20%2B%20BeUI-355A80" alt="React + BeUI"></a>
+    <a href=".ome/DESIGN.md"><img src="https://img.shields.io/badge/design-v1.2-435E90" alt="Design v1.2"></a>
   </p>
 </div>
 
@@ -83,16 +83,16 @@ The client lives in `packages/client`. The [BeUI source, helpers, and MIT licens
 
 ## Repository structure
 
-~~~text
-packages/
-apps/
-vendor/
-native/
-python/
-docs/
-.ome/
-scripts/
-~~~
+| Root entry | Purpose |
+|---|---|
+| `apps/`, `packages/`, `native/`, `vendor/`, `python/` | Product entry points, runtime packages, native extensions, vendored dependencies, and the Python SDK |
+| `docs/`, `.ome/`, `website/` | Contributor docs, project specifications, acceptance evidence, and the documentation site |
+| [`docs/assets/brand/`](docs/assets/brand/) | Brand graphics including the logo, brand mark, and design concept |
+| `package.json`, `pnpm-*.yaml`, `Makefile`, `scripts/` | Workspace dependencies, pinned versions, and developer commands |
+| `tsconfig*.json`, `tsdown.config.ts`, `vitest*.ts`, `pytest.ini` | TypeScript projects, bundling, and tests for the Host and client |
+| `benchmarks/`, `snapshots/` | Benchmarks, recorded sessions, and test fixtures |
+
+Follow the [Python SDK guide](docs/user/guide/python-sdk.md) to run the minimal `jsonrpc-agent` example. Use separate workspaces and sessions for independent benchmark tasks.
 
 The base code was imported as a squash. Panoptic is maintained independently, with security fixes evaluated for selective backporting.
 
