@@ -285,10 +285,17 @@ export class ProjectRegistry {
         && (run.status === 'failed' || run.status === 'limit_stopped' || run.status === 'timed_out' || run.reason === 'interrupted')
     })
     const checkpoint = last?.checkpoint
+    const recoveredTask = last === undefined ? undefined : tasks.get(last.taskId)
     const run = last !== undefined
       ? {
         id: last.id, taskId: last.taskId, status: last.status,
         reason: last.reason ?? (last.status === 'paused' ? 'waiting-input' : last.status),
+        ...(last.status === 'limit_stopped' && last.turn !== undefined && last.step !== undefined ? {
+          limit: {
+            turn: last.turn, step: last.step, admittedSteps: last.steps ?? 0,
+            retainedArtifacts: current.artifacts.filter(item => item.runId === last.id || last.artifactIds?.includes(item.id)).length,
+          },
+        } : {}),
         ...(checkpoint === undefined ? {} : {
           checkpoint: { turn: checkpoint.turn, step: checkpoint.step,
             ...(checkpoint.lastTool === undefined ? {} : { lastTool: { ...checkpoint.lastTool } }),
@@ -306,8 +313,9 @@ export class ProjectRegistry {
     return {
       ...(run === undefined ? {} : { run }), outstanding, ...(review === undefined ? {} : { review }),
       next: outstanding.length > 0 ? 'inspect-and-review'
-        : run !== undefined && tasks.get(run.taskId)?.status === 'waiting_input' ? 'resume-task'
-          : run === undefined ? 'continue-with-reviewed-evidence' : 'retry-task-after-inspection',
+        : recoveredTask?.status === 'waiting_input' ? 'resume-task'
+          : recoveredTask === undefined ? 'continue-with-reviewed-evidence'
+            : this.attemptsRemaining(current, recoveredTask) === 0 ? 'inspect-attempt-limit' : 'retry-task-after-inspection',
     }
   }
 
