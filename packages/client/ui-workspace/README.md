@@ -59,6 +59,8 @@ Choose **Open project conversation** from a Workspace's action menu to continue 
 
 In Panoptic, **Projects** presents the registered projects as books using the beUI Bookshelf motion. In wide windows, its back and new-project controls share the height and baseline of the centered workspace toolbar. Open a cover with a click, browse with the arrow keys, or scroll horizontally with the mouse wheel when the shelf is wider than the viewport. If the graph request fails, the graph offers a retry and keeps the most recent data it loaded for the current project.
 
+Select **New project** from the bookshelf or sidebar and choose a folder. Panoptic opens the project graph and connects its primary conversation so the first message can be sent from that view.
+
 The bookshelf, node history, timeline, and board place their actions in the shared workspace header. Their back buttons share the same height and style.
 
 Open **Project board** from the left sidebar to group tasks in seven status columns. Select a card to inspect criteria, dependencies, attempts, evidence, and artifact versions. The project artifact action lists versions grouped by path.
