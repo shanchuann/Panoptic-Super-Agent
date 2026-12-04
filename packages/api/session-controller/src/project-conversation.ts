@@ -37,10 +37,13 @@ async function projectTool<T>(operation: () => Promise<T>): Promise<T> {
   }
 }
 
-function runEndReason(reason: TurnEndReason): 'completed' | 'user' | 'disposed' | 'error' | 'interrupted' {
+const PROJECT_LIMIT = 'project-limit'
+
+function runEndReason(reason: TurnEndReason): 'completed' | 'user' | 'disposed' | 'error' | 'interrupted' | typeof PROJECT_LIMIT {
   if (reason.kind === 'aborted') {
     if (reason.reason.kind === 'user') return 'user'
     if (reason.reason.kind === 'disposed') return 'disposed'
+    if (reason.reason.kind === 'hook' && reason.reason.reason === PROJECT_LIMIT) return PROJECT_LIMIT
     return 'error'
   }
   if (reason.kind === 'completed' || reason.kind === 'interrupted') return reason.kind
@@ -86,6 +89,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
   await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'fs', 'workingDirectory'], async (scope) => {
     let settlements = Promise.resolve()
+    let position: { sessionId: Agent['id']; turn: number; step: number } | undefined
     const receipts = new Map<string, ToolExecutionSuccess['value']>()
     scope.on('tools/result', (exec, result) => {
       if (exec.parent === undefined && exec.agent?.id === agent.id && !result.isError
@@ -110,10 +114,11 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       if (reason === 'disposed') return
       const { turn } = event.data
       const jobs = scope.get('jobs')
-      if (reason === 'user' && jobs !== undefined) {
+      if ((reason === 'user' || reason === PROJECT_LIMIT) && jobs !== undefined) {
         const project = projects.readProject(projectId)
         const runs = new Set(project?.runs.filter(run => run.sessionId === agent.id && run.turn === turn
-          && (run.status === 'running' || run.status === 'paused')).map(run => run.id))
+          && (run.status === 'running' || run.status === 'paused'
+            || (reason === PROJECT_LIMIT && run.status === 'limit_stopped'))).map(run => run.id))
         const calls = project?.operations.filter(item => item.runId !== undefined && runs.has(item.runId)) ?? []
         if (calls.length > 0) {
           using observation = await scope.sessionQuery.observeSession(agent.id)
@@ -160,8 +165,9 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         }, resultOutcome(event), value, shellCommandFailed(event)))
         return
       }
-      if (event.type === 'turn/end' && runEndReason(event.data.reason) !== 'disposed') {
-        queueSettlement(() => finishTurn(event))
+      if (event.type === 'turn/end') {
+        if (position?.turn === event.data.turn) position = undefined
+        if (runEndReason(event.data.reason) !== 'disposed') queueSettlement(() => finishTurn(event))
       }
     })
     const commandFor = async (callId: ToolRunContext['rootCallId']) => {
@@ -262,12 +268,17 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     }
     await projects.interruptRuns(projectId, agent.id)
     scope.on('agent/pre-step', async ({ agent: current, turn, step, signal }, next) => {
-      if (current.id === agent.id) {
-        await settlements
-        signal.throwIfAborted()
-        await projects.checkpoint(projectId, { sessionId: agent.id, turn, step })
+      if (current.id !== agent.id) return next()
+      await settlements
+      signal.throwIfAborted()
+      const requested = { sessionId: agent.id, turn, step }
+      position = requested
+      const decision = await next()
+      signal.throwIfAborted()
+      if (decision.kind === 'enter' && await projects.guardRun(projectId, requested, 'step')) {
+        agent.cancel({ kind: 'hook', reason: PROJECT_LIMIT })
       }
-      return next()
+      return decision
     })
     scope.effect(() => scope.systemPrompt.section({
       name: 'panoptic-project',
@@ -289,6 +300,15 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     }))
 
     scope.on('tools/pre-execute', async (exec, next) => {
+      const requested = position
+      if (exec.agent?.id === agent.id && requested !== undefined) {
+        await settlements
+        exec.signal.throwIfAborted()
+        if (await projects.guardRun(projectId, requested, 'tool')) {
+          agent.cancel({ kind: 'hook', reason: PROJECT_LIMIT })
+          return { kind: 'deny', reason: 'The project Run reached its execution limit.' }
+        }
+      }
       const decision = await next()
       if (decision.kind !== 'allow' || exec.agent?.id !== agent.id) return decision
       if (registry.get(projectId) === undefined) return { kind: 'deny', reason: 'project registration was removed' }

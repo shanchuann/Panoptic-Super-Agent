@@ -164,14 +164,21 @@ const sameIds = (left: readonly WorkspaceId[], right: readonly WorkspaceId[]): b
 const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
   right.createdAt - left.createdAt || String(left.id).localeCompare(String(right.id))
 
-const projectLimits = z.object({
+/** Deployment defaults for project attempts. */
+export interface Config {
+  /** Maximum admitted model steps in one Run. Defaults to 64. */
+  readonly maxStepsPerRun?: number
+  /** Wall-clock milliseconds from Run start. Defaults to 1,800,000. */
+  readonly maxRunDurationMs?: number
+  /** Total attempts per task ID, including the first. Defaults to 3. */
+  readonly maxRetriesPerTask?: number
+}
+
+const projectLimits: z.ZodType<Required<Config>, Config | undefined> = z.object({
   maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
   maxRetriesPerTask: z.int().positive().default(3).describe('Total Run attempts per task ID, including the first.'),
-})
-
-/** Deployment defaults for project attempts. */
-export type Config = z.input<typeof projectLimits>
+}).prefault({})
 
 /**
  * Durable workspace registry. Startup waits for `sessionPersistence`, builds

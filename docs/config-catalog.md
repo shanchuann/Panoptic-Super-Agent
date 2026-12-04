@@ -4664,12 +4664,18 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `refs`: `z` (`zod`)
-- `source`: [`packages/workspace/workspace/src/index.ts:174`](../packages/workspace/workspace/src/index.ts)
+- `source`: [`packages/workspace/workspace/src/index.ts:168`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for project attempts. */
-export type Config = z.input<typeof projectLimits>
+export interface Config {
+  /** Maximum admitted model steps in one Run. Defaults to 64. */
+  readonly maxStepsPerRun?: number
+  /** Wall-clock milliseconds from Run start. Defaults to 1,800,000. */
+  readonly maxRunDurationMs?: number
+  /** Total attempts per task ID, including the first. Defaults to 3. */
+  readonly maxRetriesPerTask?: number
+}
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
 

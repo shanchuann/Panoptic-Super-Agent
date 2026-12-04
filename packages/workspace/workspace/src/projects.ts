@@ -61,7 +61,7 @@ export class ProjectRegistry {
    * @param now - Wall-clock time in epoch milliseconds.
    */
   constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => { title: string } | undefined,
-    protected readonly limits: RunLimits, protected readonly now: () => number) {}
+    private readonly limits: RunLimits, private readonly now: () => number) {}
 
   /** Open the registry before Workspace consumers can dispatch commands. */
   async initialize(): Promise<void> {
@@ -348,6 +348,57 @@ export class ProjectRegistry {
   }
 
   /**
+   * Admit a model step or check the duration before a tool, settling breached Runs in one write.
+   * @param id - Project Workspace identity.
+   * @param position - Exact Session turn and step requesting admission.
+   * @param boundary - Model steps consume a step. Tool calls only check elapsed time.
+   * @returns Whether the current turn must stop.
+   */
+  async guardRun(id: WorkspaceId, position: ProjectPosition, boundary: 'step' | 'tool'): Promise<boolean> {
+    const matches = (run: ProjectRun) => run.sessionId === position.sessionId && run.turn === position.turn
+    const stopped = (run: ProjectRun) => run.status === 'limit_stopped'
+      && (run.reason === 'step-limit' || run.reason === 'duration-limit')
+    const newStep = (run: ProjectRun) => run.checkpoint?.turn !== position.turn || run.checkpoint.step !== position.step
+    if (!this.visibleRecord(id)?.runs.some(run => matches(run) && (run.status === 'running' || stopped(run)))) return false
+    let stop = false
+    await this.updateExecution(id, (current) => {
+      if (current.runs.some(run => matches(run) && stopped(run))) {
+        stop = true
+        return current
+      }
+      const at = this.now()
+      const active = current.runs.filter(run => matches(run) && run.status === 'running')
+      const exceeded = active.flatMap((run) => {
+        const task = requireTask(current, run.taskId, 'guard')
+        if (at - run.startedAt > (task.limits?.durationMs ?? this.limits.maxRunDurationMs)) {
+          return [{ run, task, reason: 'duration-limit' }]
+        }
+        if (boundary === 'step' && newStep(run)
+          && (run.steps ?? 0) + 1 > (task.limits?.steps ?? this.limits.maxStepsPerRun)) {
+          return [{ run, task, reason: 'step-limit' }]
+        }
+        return []
+      })
+      if (exceeded.length > 0) {
+        stop = true
+        const command = { ...localCommand(position.sessionId), ...position, actor: position.sessionId }
+        let record = current
+        for (const { run, task, reason } of exceeded) {
+          record = moveRun(record, { ...run, step: position.step }, 'limit_stopped', command, reason, at).record
+          record = moveTask(record, task, { to: 'failed' }, command, { at, reason }).record
+        }
+        return record
+      }
+      if (boundary === 'tool' || active.length === 0) return current
+      const runs = current.runs.map(run => matches(run) && run.status === 'running' && newStep(run)
+        ? { ...run, steps: (run.steps ?? 0) + 1 } : run)
+      return runs.some((run, index) => run !== current.runs[index])
+        ? checkpointRuns({ ...current, runs }, position) : current
+    })
+    return stop
+  }
+
+  /**
    * Find a previously settled operation by the same durable call identity.
    * @param id - Project Workspace identity.
    * @param key - Idempotency key derived from the Session and call event.
@@ -623,9 +674,10 @@ export class ProjectRegistry {
    * @param reason - Normalized turn outcome.
    */
   async finishTurn(id: WorkspaceId, command: ProjectCommand & { sessionId: SessionId; turn: number },
-    reason: 'completed' | 'user' | 'disposed' | 'error' | 'interrupted'): Promise<void> {
+    reason: 'completed' | 'user' | 'disposed' | 'error' | 'interrupted' | 'project-limit'): Promise<void> {
     if (reason === 'disposed') return
-    await this.settleRuns(id, command, run => run.sessionId === command.sessionId && run.turn === command.turn, reason)
+    await this.settleRuns(id, command, run => run.sessionId === command.sessionId && run.turn === command.turn,
+      reason === 'project-limit' ? 'error' : reason)
   }
 
   /**
@@ -932,8 +984,8 @@ function localCommand(correlationId: string): ProjectCommand {
 }
 
 function appendAudit(current: ProjectRecord, command: ProjectCommand, action: string, target: string,
-  from?: string, to?: string, reason?: string): ProjectRecord {
-  return { ...current, audit: [...current.audit, { ...command, action, target, at: Date.now(),
+  from?: string, to?: string, reason?: string, at = Date.now()): ProjectRecord {
+  return { ...current, audit: [...current.audit, { ...command, action, target, at,
     ...(from === undefined ? {} : { from }), ...(to === undefined ? {} : { to }), ...(reason === undefined ? {} : { reason }),
   }] }
 }
@@ -955,13 +1007,14 @@ function replaceTask(current: ProjectRecord, task: ProjectTask): ProjectRecord {
 }
 
 function moveTask(current: ProjectRecord, task: ProjectTask, { to, blockedBy, missing }: ProjectTaskTransition,
-  command: ProjectCommand): { record: ProjectRecord; task: ProjectTask } {
+  command: ProjectCommand, detail?: { at: number; reason: string }): { record: ProjectRecord; task: ProjectTask } {
   const reject = (reason: string): never => { throw new ProjectCommandError(task.status, to, reason) }
   if (!TASK_EDGES[task.status].includes(to)) reject('invalid-transition')
   if (blockedBy !== undefined && to !== 'ready') reject('dependencies-only-at-readiness')
   const { missing: _previousMissing, ...previous } = task
   const next: ProjectTask = {
-    ...previous, status: to, updatedAt: Date.now(), blockedBy: blockedBy === undefined ? task.blockedBy : [...new Set(blockedBy)],
+    ...previous, status: to, updatedAt: detail?.at ?? Date.now(),
+    blockedBy: blockedBy === undefined ? task.blockedBy : [...new Set(blockedBy)],
   }
   let record = replaceTask(current, next)
   if (to === 'ready') {
@@ -982,7 +1035,7 @@ function moveTask(current: ProjectRecord, task: ProjectTask, { to, blockedBy, mi
     next.missing = items
   }
   if ((to === 'done' || to === 'verifying') && task.evidence.length === 0) reject('verification-required')
-  record = appendAudit(record, command, 'task.state_changed', task.id, task.status, to)
+  record = appendAudit(record, command, 'task.state_changed', task.id, task.status, to, detail?.reason, detail?.at)
   if (to === 'done') {
     for (const item of record.tasks) {
       if (item.plan === undefined || item.status !== 'backlog' || !item.blockedBy.includes(task.id)) continue
@@ -994,17 +1047,17 @@ function moveTask(current: ProjectRecord, task: ProjectTask, { to, blockedBy, mi
   return { record, task: next }
 }
 
-function moveRun(current: ProjectRecord, run: ProjectRun, to: ProjectRun['status'], command: ProjectCommand, reason?: string):
+function moveRun(current: ProjectRecord, run: ProjectRun, to: ProjectRun['status'], command: ProjectCommand, reason?: string, at = Date.now()):
 { record: ProjectRecord; run: ProjectRun } {
   if (!RUN_EDGES[run.status].includes(to)) throw new ProjectCommandError(run.status, to, 'invalid-transition')
   const { reason: _reason, ...previous } = run
   const next = {
-    ...previous, status: to, ...(isActiveRun(to) ? {} : { endedAt: Date.now() }),
+    ...previous, status: to, ...(isActiveRun(to) ? {} : { endedAt: at }),
     ...(reason === undefined ? {} : { reason }),
     ...(to !== 'running' || command.turn === undefined ? {} : { turn: command.turn, step: command.step }),
   }
   const record = { ...current, runs: current.runs.map(item => item.id === run.id ? next : item) }
-  return { record: appendAudit(record, command, isActiveRun(to) ? 'run.state_changed' : 'run.ended', run.id, run.status, to, reason), run: next }
+  return { record: appendAudit(record, command, isActiveRun(to) ? 'run.state_changed' : 'run.ended', run.id, run.status, to, reason, at), run: next }
 }
 
 function validateArchive(archive: ProjectArchive): void {

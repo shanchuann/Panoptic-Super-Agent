@@ -129,6 +129,8 @@ PCS 主对话提供 `project_plan`、`project_task` 和 `project_verify`。多�
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- 项目在每次模型步骤和工具调用放行前检查墙钟时长。单个在途调用返回前，依靠自身的超时策略。
+
 - 单个摘要、查询提供方自身的枚举、最终排序和响应序列化都可能超出列表时间片目标；它不是 Host 延迟的硬上限。
 - 图片字节上限不校验解码后的尺寸或像素数。
 - follow 恢复失败会对调用方可见，而不会无限重试。
