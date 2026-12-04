@@ -12,6 +12,7 @@ import type { HostObservable, PropsRenderSlots, StoredEntry } from '@deepseek-ai
 import type { ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { RemoteError, StaticRemoteAccess, TestRemote } from '@deepseek-ai/dsh-client-test-runtime'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import { LayoutController, type MainPanelId, type PanelInfo } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { apply, inject } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type { WorkspaceBrowserInjected, WorkspacePickerInjected } from '@deepseek-ai/dsh-client-ui-workspace/client'
 import {
@@ -81,8 +82,14 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     title: 'new', sessionIds: [], createdAt: '0', updatedAt: '0',
   }))
   const rename = vi.fn(async () => ({}))
-  const selectPanel = vi.fn()
-  ctx.provide('layout', { selectPanel, locateProjectHistory: vi.fn(), beginNavigation: () => new AbortController().signal })
+  const panelInfo = createSnapshotStore<PanelInfo>({ activePanelId: null })
+  const selectPanel = vi.fn((activePanelId: MainPanelId | null) => { panelInfo.set({ activePanelId }) })
+  const layout = new LayoutController({
+    selectPanel, locateProjectHistory: vi.fn(), retainMainPanels: vi.fn(),
+    setSidebar: vi.fn(), toggleSidebar: vi.fn(), setViewportWidth: vi.fn(),
+    setRightbar: vi.fn(), openRightbar: vi.fn(), closeRightbar: vi.fn(),
+  }, () => true, panelInfo)
+  ctx.provide('layout', layout)
   const search = vi.fn(async () => ({
     ok: true as const,
     value: { items: [{ sessionId: 'session' as never, snippet: 'match' }], hasMore: false },
@@ -168,7 +175,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   ctx.provide('locale', locale)
   return {
     ctx, slots: ctx.get('slots') as SlotRegistry, locale, create, rename, commands, accessSource, whenResourceAccess, stopGuard,
-    retain, using, selectPanel, search, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
+    retain, using, layout, selectPanel, search, renameSession, binding, fork, pickDirectory, pinSession, unpinSession,
     workspacesSubscribe, initializeDefault, history, scope, sessionOf,
     setWorkspaces: (snapshot: WorkspaceSnapshot): void => { workspaceSnapshot = snapshot },
     setSessions: (snapshot: SessionListState): void => { sessionSnapshot = snapshot },
@@ -218,7 +225,7 @@ function viewInstance(slots: SlotRegistry) {
 const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0) })
 
 describe('ui-workspace apply', () => {
-  it('replaces the project view on navigation and restores the camera when switching projects', async () => {
+  it('replaces the project view without cancelling an opening conversation in the current panel', async () => {
     vi.stubGlobal('__PANOPTIC_PROJECT_HOME__', true)
     onTestFinished(() => { vi.unstubAllGlobals() })
     const b = await bench()
@@ -265,11 +272,18 @@ describe('ui-workspace apply', () => {
     graph.closeProjectView()
     expect(view.getSnapshot()).toBeUndefined()
     board.openBoard()
+    const opening = b.layout.beginNavigation()
     search.openProject(second.workspaceId)
+    expect(opening.aborted).toBe(false)
     expect(view.getSnapshot()).toBeUndefined()
     expect(graph.hooks.projectCamera.getSnapshot().scale).toBe(1)
     timeline.openTimeline()
     expect(view.getSnapshot()).toEqual({ workspaceId: second.workspaceId, kind: 'timeline' })
+    b.layout.selectPanel('panoptic-project-shelf' as MainPanelId)
+    const pending = b.layout.beginNavigation()
+    search.openProject(first.workspaceId)
+    expect(b.layout.panelInfo.getSnapshot().activePanelId).toBeNull()
+    expect(pending.aborted).toBe(true)
   })
 
   it('keeps the host Loader entry inert', () => {
