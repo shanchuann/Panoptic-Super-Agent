@@ -89,6 +89,8 @@ PCS can reserve a primary Session for a workspace. The project registry persists
 
 The project registry stores the execution ledger and one current checkpoint per Run in the v1 project file. An unresolved dispatch blocks additional effects until a saved result, a verified file state, or an approved review resolves it. Checkpoints retain references to the last tool result, outstanding operations, artifact versions, and approvals. An identical checkpoint skips storage. When a new Run registers unchanged contents, it links to the existing artifact version without changing the version’s original Run. A reopened primary conversation marks its interrupted attempts failed and keeps their checkpoints for recovery.
 
+The recovery summary selects the latest eligible attempt for a failed task or a task waiting for input, within the current plan or among standalone tasks. Unresolved operations take priority, and approved findings remain available in subsequent requests.
+
 <details>
 <summary>Implementation internals — click to expand</summary>
 

@@ -55,24 +55,49 @@ it('orders all five categories and reconciles ledger operations and runs by id',
   expect(model.total).toBe(7)
 })
 
-it('uses recovery for older responses and lets a new attempt or finished task supersede a failure', () => {
+it('clears attention when a retried task is ready and still references its failed run', () => {
   const old = { id: runId('old'), taskId: taskId('Continue'), status: 'limit_stopped', reason: 'Step limit' } as const
-  const graph = { ...empty, tasks: [task('Continue', 'ready', 70)],
+  const graph = { ...empty, tasks: [{ ...task('Continue', 'ready', 70), runId: old.id }], runs: [old],
     recovery: { next: 'retry-task-after-inspection', run: old, outstanding: [] } } satisfies WorkspaceProjectGraph
-  expect(build(graph).items).toMatchObject([{ taskId: old.taskId, category: 'interrupted', reasonDetail: 'Step limit' }])
-  const active = { id: runId('active'), taskId: old.taskId, status: 'running' } as const
-  expect(build({ ...graph, runs: [{ ...old, startedAt: 10 }, { ...active, startedAt: 20 }] }).items).toEqual([])
-  expect(build({ ...graph, tasks: [task('Continue', 'done', 80)] }).items).toEqual([])
-  expect(build({ ...graph, tasks: [] }).items).toMatchObject([{ action: 'inboxOpenConversation', reasonDetail: 'Step limit' }])
+  expect(build(graph)).toMatchObject({ items: [], total: 0, recovery: undefined })
+})
+
+it('explains current failed tasks using their own attempt and falls back to general copy without one', () => {
+  const failed = { id: runId('attempt'), taskId: taskId('Inspect'), status: 'failed', reason: 'Read failed' } as const
+  const tasks = [task('Inspect', 'failed', 20), task('Recover', 'failed', 10)]
+  const { items, total } = build({ ...empty, tasks, runs: [failed] })
+  expect(total).toBe(2)
+  expect(items).toMatchObject([
+    { title: 'Inspect', category: 'interrupted', reason: { key: 'inboxReason.run', status: 'failed' }, reasonDetail: 'Read failed' },
+    { title: 'Recover', category: 'interrupted', reason: { key: 'inboxReason.interrupted' } },
+  ])
 })
 
 it.each([
-  ['inspect-and-review', 'inboxRecovery.inspect'],
-  ['resume-task', 'inboxRecovery.resume'],
-  ['retry-task-after-inspection', 'inboxRecovery.retry'],
-  ['continue-with-reviewed-evidence', 'inboxRecovery.continue'],
-] as const)('selects a recovery message for %s', (next, key) => {
-  expect(build({ ...empty, recovery: { next, outstanding: [] } }).recovery).toBe(key)
+  { scenario: 'an empty task projection', tasks: [] },
+  { scenario: 'only the replacement plan', tasks: [task('New plan step', 'ready', 20)] },
+])('ignores recovery for an omitted task with $scenario', ({ tasks }) => {
+  const old = { id: runId('old'), taskId: taskId('Old step'), status: 'failed', reason: 'interrupted' } as const
+  const graph = { ...empty, revision: 2, tasks, runs: [old],
+    recovery: { next: 'retry-task-after-inspection', run: old, outstanding: [] } } satisfies WorkspaceProjectGraph
+  expect(build(graph)).toMatchObject({ items: [], total: 0, recovery: undefined })
+})
+
+it('continues to show a review banner independently of historical runs', () => {
+  const run = { id: runId('old'), taskId: taskId('Old step'), status: 'failed', reason: 'interrupted' } as const
+  expect(build({ ...empty, recovery: {
+    next: 'inspect-and-review', run, outstanding: [{ id: 'effect', tool: 'write', state: 'unknown' }],
+  } })).toMatchObject({ counts: { interrupted: 0, review: 1 }, recovery: 'inboxRecovery.inspect' })
+  expect(build({ ...empty, recovery: { next: 'continue-with-reviewed-evidence', outstanding: [] } }).recovery)
+    .toBe('inboxRecovery.continue')
+})
+
+it.each([
+  ['resume-task', 'waiting_input', 'paused', 'inboxRecovery.resume'],
+  ['retry-task-after-inspection', 'failed', 'failed', 'inboxRecovery.retry'],
+] as const)('selects a recovery message for %s when the current task still needs it', (next, state, status, key) => {
+  const run = { id: runId('attempt'), taskId: taskId('Inspect'), status, reason: 'Test reason' }
+  expect(build({ ...empty, tasks: [task('Inspect', state, 10)], recovery: { next, run, outstanding: [] } }).recovery).toBe(key)
 })
 
 it('accepts an absent graph or a plan saved before durable tasks', () => {

@@ -37,6 +37,10 @@ const domainSpec = defineDomain({
   },
 })
 
+function currentPlanOf(record: ProjectRecord | undefined): ProjectPlan | undefined {
+  return record?.plans.findLast(item => item.sourceSessionId === undefined || item.sourceSessionId === record.sessionId)
+}
+
 /** Owns project state, task attempts, and the primary Session identity of each registered Workspace. */
 export class ProjectRegistry {
   private readonly reservations = new Map<WorkspaceId, Promise<SessionId>>()
@@ -116,7 +120,7 @@ export class ProjectRegistry {
       item.sourceSessionId === undefined || item.sourceSessionId === project?.sessionId
     const latest = new Map(project?.decisions.filter(local).map(item => [item.key, { ...item }]))
     return {
-      plan: structuredClone(project?.plans.findLast(local)),
+      plan: structuredClone(currentPlanOf(project)),
       decisions: [...latest.values()].filter(item => item.value !== null),
       pendingOperations: this.pending(id).map(({ id, tool }) => ({ id, tool })),
       recentOperations: (project?.operations ?? []).filter(item => !outstandingOperation(item)).slice(-5)
@@ -254,18 +258,28 @@ export class ProjectRegistry {
   }
 
   /**
-   * Summarize the most recent incomplete attempt and the recovery action required.
+   * Summarize the latest attempt that still needs recovery in the current plan or a standalone task.
    * @param id - Project Workspace identity.
    * @returns Bounded references and the latest approved review, or undefined when there is no recovery information.
    */
   recoverySummary(id: WorkspaceId): WorkspaceProjectRecovery | undefined {
     const current = this.visibleRecord(id)
     if (current === undefined) return undefined
-    const last = current.runs.at(-1)
+    const revision = currentPlanOf(current)?.revision
+    const tasks = new Map(current.tasks.filter(task => task.plan === undefined || task.plan.revision === revision)
+      .map(task => [task.id, task]))
+    const last = current.runs.findLast((run) => {
+      const task = tasks.get(run.taskId)
+      if (task === undefined || (task.runId !== undefined && task.runId !== run.id)) return false
+      if (task.status === 'waiting_input') return run.status === 'paused'
+      return task.status === 'failed'
+        && (run.status === 'failed' || run.status === 'limit_stopped' || run.status === 'timed_out' || run.reason === 'interrupted')
+    })
     const checkpoint = last?.checkpoint
-    const run = last !== undefined && (last.status === 'paused' || last.reason === 'interrupted')
+    const run = last !== undefined
       ? {
-        id: last.id, taskId: last.taskId, status: last.status, reason: last.reason ?? 'waiting-input',
+        id: last.id, taskId: last.taskId, status: last.status,
+        reason: last.reason ?? (last.status === 'paused' ? 'waiting-input' : last.status),
         ...(checkpoint === undefined ? {} : {
           checkpoint: { turn: checkpoint.turn, step: checkpoint.step,
             ...(checkpoint.lastTool === undefined ? {} : { lastTool: { ...checkpoint.lastTool } }),
@@ -282,8 +296,9 @@ export class ProjectRegistry {
     if (run === undefined && outstanding.length === 0 && review === undefined) return undefined
     return {
       ...(run === undefined ? {} : { run }), outstanding, ...(review === undefined ? {} : { review }),
-      next: outstanding.length > 0 ? 'inspect-and-review' : run?.status === 'paused' ? 'resume-task'
-        : run === undefined ? 'continue-with-reviewed-evidence' : 'retry-task-after-inspection',
+      next: outstanding.length > 0 ? 'inspect-and-review'
+        : run !== undefined && tasks.get(run.taskId)?.status === 'waiting_input' ? 'resume-task'
+          : run === undefined ? 'continue-with-reviewed-evidence' : 'retry-task-after-inspection',
     }
   }
 

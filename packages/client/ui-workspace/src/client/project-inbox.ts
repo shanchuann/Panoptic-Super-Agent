@@ -52,25 +52,17 @@ const taskCategories: Partial<Record<BoardCard['task']['status'], 'blocked' | 'w
   blocked: 'blocked', waiting_input: 'waiting', verifying: 'verifying',
 }
 
-function interrupted(status: RunStatus | undefined): boolean {
-  return status === 'failed' || status === 'limit_stopped' || status === 'timed_out'
-}
-
-function findTaskItem(card: BoardCard, run: Recovery['run']): InboxItem | undefined {
+function findTaskItem(card: BoardCard): InboxItem | undefined {
   const { task, latestRun } = card
-  if (task.status === 'done' || task.status === 'cancelled') return undefined
-  const recoveryRun = run?.taskId === task.id && (latestRun === undefined || latestRun.id === run.id) ? run : undefined
-  const attemptStatus = latestRun?.status ?? recoveryRun?.status
-  const category = taskCategories[task.status]
-    ?? (task.status === 'failed' || interrupted(attemptStatus) ? 'interrupted' : undefined)
+  const category = task.status === 'failed' ? 'interrupted' : taskCategories[task.status]
   if (category === undefined) return undefined
   const missing = task.missing?.join(' · ')
   const reason: Reason = category === 'blocked' && missing
     ? { key: 'inboxReason.note', params: { note: missing } }
-    : category === 'interrupted' && attemptStatus !== undefined && interrupted(attemptStatus)
-      ? { key: 'inboxReason.run', status: attemptStatus }
+    : category === 'interrupted' && latestRun !== undefined
+      ? { key: 'inboxReason.run', status: latestRun.status }
       : { key: `inboxReason.${category}` }
-  const detail = category === 'interrupted' ? latestRun?.reason ?? recoveryRun?.reason : undefined
+  const detail = category === 'interrupted' ? latestRun?.reason : undefined
   const updatedAt = Math.max(task.updatedAt ?? -1, latestRun?.endedAt ?? latestRun?.startedAt ?? -1)
   return {
     id: task.id, category, title: task.title, taskId: task.id, reason, action: 'inboxOpenTask',
@@ -101,16 +93,9 @@ export function buildProjectInbox(
       ...(reason === undefined ? {} : { reasonDetail: reason }),
     })
   }
-  const run = graph?.recovery?.run
   for (const card of board.byTask.values()) {
-    const item = findTaskItem(card, run)
+    const item = findTaskItem(card)
     if (item !== undefined) groups[item.category].push(item)
-  }
-  if (run !== undefined && interrupted(run.status) && !board.byTask.has(run.taskId)) {
-    groups.interrupted.push({
-      id: run.taskId, category: 'interrupted', title: run.taskId,
-      reason: { key: 'inboxReason.run', status: run.status }, reasonDetail: run.reason, action: 'inboxOpenConversation',
-    })
   }
   const counts: Record<Category, number> = { review: 0, blocked: 0, waiting: 0, verifying: 0, interrupted: 0 }
   const items = inboxCategories.flatMap((category) => {
@@ -118,6 +103,10 @@ export function buildProjectInbox(
     counts[category] = group.length
     return group.sort((a, b) => (b.updatedAt ?? -1) - (a.updatedAt ?? -1))
   })
-  const next = graph?.recovery?.next
-  return { items, counts, total: items.length, updatedAt: now, recovery: next === undefined ? undefined : recoveryLabels[next] }
+  const recovery = graph?.recovery
+  const next = recovery?.next
+  const taskState = recovery?.run === undefined ? undefined : board.byTask.get(recovery.run.taskId)?.task.status
+  const staleRun = (next === 'retry-task-after-inspection' && taskState !== 'failed')
+    || (next === 'resume-task' && taskState !== 'waiting_input')
+  return { items, counts, total: items.length, updatedAt: now, recovery: next === undefined || staleRun ? undefined : recoveryLabels[next] }
 }

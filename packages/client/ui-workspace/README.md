@@ -63,7 +63,7 @@ The bookshelf, node history, timeline, and board place their actions in the shar
 
 Open **Project board** from the left sidebar to group tasks in seven status columns. Select a card to inspect criteria, dependencies, attempts, evidence, and artifact versions. The project artifact action lists versions grouped by path.
 
-**Project inbox** groups operations to review, blocked tasks, requests for input, tasks awaiting verification, and interrupted or failed work. Review entries open the primary conversation. Task entries share the board’s details and use evidence to locate conversation history. The graph response supplies both views and their shared attention count. A transient refresh failure keeps available data and offers Retry. An unavailable project clears its displayed items and count. Switching projects returns to the graph.
+**Project inbox** groups operations to review, blocked tasks, requests for input, tasks awaiting verification, and interrupted or failed work. Review entries open the primary conversation. Task entries share the board’s details and use evidence to locate conversation history. The graph response supplies both views and their shared attention count. Only failed tasks in the current projection appear as interrupted or failed. A transient refresh failure keeps available data and offers Retry. An unavailable project clears its displayed items and count. Switching projects returns to the graph.
 
 The final built-in item in a Session row's "..." menu is Copy Session ID. It closes the menu and copies the complete ID directly, without opening a dialog. Clipboard success or failure appears in the global toast; a failed copy can be retried from the menu. Copying does not retain the Session, load its history, or call the Host.
 

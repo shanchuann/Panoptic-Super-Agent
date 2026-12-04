@@ -145,6 +145,16 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await boardEntry.click()
   await board.getByText('4 need your attention', { exact: true }).waitFor()
   console.info('Project inbox fixture:', { before: 5, after: 4, updateMs })
+  await launcher.click()
+  const failedRow = inbox.getByRole('button', { name: /Prepare the announcement/ })
+  await failedRow.waitFor()
+  const retryStart = performance.now()
+  await projects.transitionTask(workspace.id, interrupted.id, { to: 'ready' }, command)
+  await failedRow.waitFor({ state: 'detached', timeout: 1800 })
+  await expect.poll(() => launcher.getAttribute('aria-label'), { timeout: 1800 }).toBe('Project inbox, 3 need attention')
+  expect(performance.now() - retryStart).toBeLessThan(2000)
+  await boardEntry.click()
+  await board.getByText('3 need your attention', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Back to graph', exact: true }).click()
   await graph.waitFor()
   expect(errors).toEqual([])
@@ -152,6 +162,43 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
     await writeFile(join(path, 'counts.json'), JSON.stringify({ before: 5, after: 4, updateMs }, null, 2) + '\n')
   }
 }, 150_000)
+
+it('drops superseded recovery when a replacement plan receives its own item', async () => {
+  const host = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Revised project')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const command = { actor: 'inbox-fixture', commandId: 'replace-plan', correlationId: sessionId }
+  const makePlan = (title: string, seq: number) => projects.plan(id, {
+    goal: title, constraints: [], steps: [
+      { title, acceptance: 'Collect confirmation' },
+      { title: 'Summarize', acceptance: 'Record the confirmation' },
+    ],
+  }, seq, command)
+  await makePlan('Original release step', 10)
+  const step = projects.listTasks(id)[0]!
+  await projects.startRun(id, step.id, { executor: sessionId }, command)
+  await projects.interruptRuns(id, sessionId)
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 900)
+  await page.goto(host.authenticatedUrl)
+  const launcher = page.getByRole('button', { name: /^Project inbox,/ })
+  await launcher.click()
+  const inbox = page.getByRole('main', { name: 'Project inbox', exact: true })
+  const retryHint = inbox.getByText('Inspect the interruption, then continue in the project conversation.', { exact: true })
+  await retryHint.waitFor()
+  await inbox.getByRole('button', { name: /Original release step/ }).waitFor()
+
+  const revision = await makePlan('New release step', 20)
+  const ready = projects.listTasks(id).find(task => task.plan?.revision === revision.revision && task.status === 'ready')!
+  await projects.transitionTask(id, ready.id, { to: 'blocked', missing: ['New release date'] }, command)
+  await inbox.getByRole('button', { name: /New release step.*New release date/ }).waitFor()
+  expect(await inbox.getByRole('region', { name: 'Interrupted or failed' }).getByRole('button').count()).toBe(0)
+  expect(await retryHint.count()).toBe(0)
+  expect(await launcher.getAttribute('aria-label')).toBe('Project inbox, 1 need attention')
+}, 90_000)
 
 it('returns to the graph and drops the previous project count when selecting another project', async () => {
   const host = await launchWebScaffold({ panoptic: true })
