@@ -617,6 +617,9 @@ export class ProjectRegistry {
       if (active !== undefined && (request.to === 'verifying' || request.to === 'failed')) {
         throw new ProjectCommandError(task.status, request.to, 'end-run-first')
       }
+      if (request.to === 'ready' && (task.status === 'failed' || task.status === 'blocked')) {
+        this.requireAttempt(current, task, request.to)
+      }
       const next = moveTask(current, task, request, command)
       const record = active !== undefined && (request.to === 'blocked' || request.to === 'cancelled')
         ? moveRun(next.record, active, 'cancelled', command).record : next.record
@@ -653,6 +656,7 @@ export class ProjectRegistry {
       if (state === 'queued' ? task.status !== 'assigned' : task.status !== 'ready') {
         throw new ProjectCommandError(task.status, state, 'task-not-ready')
       }
+      this.requireAttempt(current, task, state)
       const run = runSchema.parse({
         ...command, id: randomUUID(), taskId, executor: input.executor, status: state, startedAt: this.now(), steps: 0,
         ...(input.model === undefined ? {} : { model: input.model }),
@@ -664,6 +668,16 @@ export class ProjectRegistry {
       else next = replaceTask(next, assigned)
       return [next, run]
     })
+  }
+
+  private attemptsRemaining(current: ProjectRecord, task: ProjectTask): number {
+    const limit = task.limits?.attempts ?? this.limits.maxRetriesPerTask
+    const used = current.runs.filter(run => run.taskId === task.id).length
+    return Math.max(0, limit - used)
+  }
+
+  private requireAttempt(current: ProjectRecord, task: ProjectTask, to: string): void {
+    if (this.attemptsRemaining(current, task) === 0) throw new ProjectCommandError(task.status, to, 'retry-limit-reached')
   }
 
   /**

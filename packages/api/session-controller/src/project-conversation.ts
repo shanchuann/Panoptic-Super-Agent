@@ -33,7 +33,9 @@ async function projectTool<T>(operation: () => Promise<T>): Promise<T> {
   } catch (error) {
     if (!(error instanceof ProjectCommandError)) throw error
     const { from, to, reason } = error
-    throw new HarnessError(JSON.stringify({ from, to, reason }), error.code, { cause: error })
+    const guidance = reason === 'retry-limit-reached'
+      ? 'Inspect the recorded results with the user before deciding whether to revise the plan.' : undefined
+    throw new HarnessError(JSON.stringify({ from, to, reason, guidance }), error.code, { cause: error })
   }
 }
 
