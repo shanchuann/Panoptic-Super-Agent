@@ -41,6 +41,12 @@ function currentPlanOf(record: ProjectRecord | undefined): ProjectPlan | undefin
   return record?.plans.findLast(item => item.sourceSessionId === undefined || item.sourceSessionId === record.sessionId)
 }
 
+interface RunLimits {
+  readonly maxStepsPerRun: number
+  readonly maxRunDurationMs: number
+  readonly maxRetriesPerTask: number
+}
+
 /** Owns project state, task attempts, and the primary Session identity of each registered Workspace. */
 export class ProjectRegistry {
   private readonly reservations = new Map<WorkspaceId, Promise<SessionId>>()
@@ -51,8 +57,11 @@ export class ProjectRegistry {
   /**
    * @param ctx - Workspace registry context and storage lifecycle owner.
    * @param workspace - Lookup of durable Workspace registrations and display names.
+   * @param limits - Deployment limits when a task leaves a field unspecified.
+   * @param now - Wall-clock time in epoch milliseconds.
    */
-  constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => { title: string } | undefined) {}
+  constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => { title: string } | undefined,
+    protected readonly limits: RunLimits, protected readonly now: () => number) {}
 
   /** Open the registry before Workspace consumers can dispatch commands. */
   async initialize(): Promise<void> {
@@ -594,7 +603,7 @@ export class ProjectRegistry {
         throw new ProjectCommandError(task.status, state, 'task-not-ready')
       }
       const run = runSchema.parse({
-        ...command, id: randomUUID(), taskId, executor: input.executor, status: state, startedAt: Date.now(),
+        ...command, id: randomUUID(), taskId, executor: input.executor, status: state, startedAt: this.now(), steps: 0,
         ...(input.model === undefined ? {} : { model: input.model }),
         ...(input.startSeq === undefined ? {} : { startSeq: input.startSeq }),
       })

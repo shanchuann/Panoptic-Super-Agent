@@ -11,6 +11,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { SessionHeader, SessionId } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type { DomainGlobal, KvTable } from '@deepseek-ai/dsh-storage-domain'
+import { z } from 'zod'
 import { WorkspaceEntity } from './entity.ts'
 import type { WorkspaceEntityHost } from './entity.ts'
 
@@ -163,6 +164,15 @@ const sameIds = (left: readonly WorkspaceId[], right: readonly WorkspaceId[]): b
 const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
   right.createdAt - left.createdAt || String(left.id).localeCompare(String(right.id))
 
+const projectLimits = z.object({
+  maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
+  maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
+  maxRetriesPerTask: z.int().positive().default(3).describe('Total Run attempts per task ID, including the first.'),
+})
+
+/** Deployment defaults for project attempts. */
+export type Config = z.input<typeof projectLimits>
+
 /**
  * Durable workspace registry. Startup waits for `sessionPersistence`, builds
  * one canonical-cwd header index, and completes the one-time history
@@ -172,6 +182,7 @@ const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
  */
 export class WorkspaceRegistry extends Service {
   static inject = ['storageDomain', 'sessionPersistence']
+  static Config = projectLimits
 
   /** Durable project conversations attached to Workspace identities. */
   readonly projects: ProjectRegistry
@@ -197,9 +208,14 @@ export class WorkspaceRegistry extends Service {
     },
   }
 
-  constructor(ctx: Context) {
+  /**
+   * @param ctx - Workspace registry context.
+   * @param config - Project resource ceilings and attempt limit.
+   * @param now - Wall-clock time in epoch milliseconds.
+   */
+  constructor(ctx: Context, config: Config = {}, now: () => number = Date.now) {
     super(ctx, 'workspaceRegistry')
-    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id))
+    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), projectLimits.parse(config), now)
   }
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
