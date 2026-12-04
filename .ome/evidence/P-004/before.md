@@ -11,7 +11,7 @@
 - [冷启动时输入框禁用](before-sidebar-disabled.jpg)
 - [同一项目刷新对照](before-sidebar-reload.jpg)
 
-Host 已将该项目及所属主会话写入项目登记和工作区记录，项目与工作区分别指向同一个 Session。输入框的 DOM 为 `contenteditable="false" data-phase="inert" aria-disabled="true"`，可访问名称及占位符均为「选择一个工作区开始」。主对话外层为 `data-phase="active"`，没有打开其他主面板。刷新后是 `contenteditable="true" data-phase="plain"`，占位符为「发消息或创建任务, / 调用指令, @ 文件或对话」。
+Host 已将该项目及所属主会话写入项目登记和工作区记录，项目与工作区分别指向同一个 Session。输入框的 DOM 为 `contenteditable="false" data-phase="inert" aria-disabled="true"`，可访问名称及占位符均为“选择一个工作区开始”。主对话外层为 `data-phase="active"`，没有打开其他主面板。刷新后是 `contenteditable="true" data-phase="plain"`，占位符为“发消息或创建任务, / 调用指令, @ 文件或对话”。
 
 `DSH_SNAPSHOT=replay pnpm run test:web:built apps/web/tests/project-create.e2e.ts --maxWorkers 1` 同时覆盖书架与左栏首次建项。书架用例通过，左栏用例在第 5 秒仍找不到可编辑输入框，Host 已登记该项目的主会话。首次用例曾误把书架创建按钮限定在 `main` 内。修正为共享页头区域后才得到上述结果。
 
