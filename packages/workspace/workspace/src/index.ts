@@ -174,7 +174,7 @@ export interface Config {
   readonly maxRetriesPerTask?: number
 }
 
-const projectLimits: z.ZodType<Required<Config>, Config | undefined> = z.object({
+const projectLimits = z.object({
   maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
   maxRetriesPerTask: z.int().positive().default(3).describe('Total Run attempts per task ID, including the first.'),

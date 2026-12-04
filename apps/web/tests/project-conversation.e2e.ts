@@ -102,13 +102,13 @@ class ProjectAdapter extends LlmAdapter {
 }
 
 class HoldingProjectAdapter extends ProjectAdapter {
-  private held = false
+  hasHeldRequest = false
 
   constructor(private readonly holdsAfter: number, responses: readonly ProjectResponse[]) { super(responses) }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    if (!this.held && this.requests.length === this.holdsAfter && options.signal !== undefined) {
-      this.held = true
+    if (!this.hasHeldRequest && this.requests.length === this.holdsAfter && options.signal !== undefined) {
+      this.hasHeldRequest = true
       const signal = options.signal
       if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
       return
@@ -127,8 +127,12 @@ const recoveryPlan = { name: 'project_plan', args: {
 } }
 const startTask = { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } }
 
-async function bootProjectFixture(adapter: ProjectAdapter, world?: { workspaceCwd: string; persistenceRoot: string }) {
-  const host = await launchWebScaffold(world === undefined ? { panoptic: true } : { panoptic: true, world })
+async function bootProjectFixture(
+  adapter: ProjectAdapter, world?: { workspaceCwd: string; persistenceRoot: string }, extraOverlayPath?: string,
+) {
+  const host = await launchWebScaffold({
+    panoptic: true, ...(world === undefined ? {} : { world }), ...(extraOverlayPath === undefined ? {} : { extraOverlayPath }),
+  })
   try {
     host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
     await host.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
@@ -154,6 +158,71 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   await input.press('Enter')
   return await settled
 }
+
+it('stops a project at its step limit, retains evidence, and refuses an exhausted retry', async () => {
+  const retry = { name: 'project_task', args: { action: 'retry', revision: 1, step: 0 } }
+  const read = { name: 'read', args: { file_path: 'deliverable.txt' } }
+  const adapter = new ProjectAdapter([
+    recoveryPlan, startTask, read, { name: 'project_artifact', args: { path: 'deliverable.txt' } },
+    retry, startTask, read, read, retry, 'Both attempts reached their limits.',
+  ])
+  const overlay = fileURLToPath(new URL('./fixtures/project-run-limits.overlay.yml', import.meta.url))
+  const host = await bootProjectFixture(adapter, undefined, overlay)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Run limits')
+  await writeFile(join(workspace.path, 'deliverable.txt'), 'Existing project evidence\n')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  await page.goto(host.authenticatedUrl)
+  expect(await submit(page, host, 'Inspect the deliverable and retain the result.')).toBe(sessionId)
+  expect(adapter.requests).toHaveLength(4)
+  expect(JSON.stringify(adapter.requests[0]?.messages)).toContain('A limit stop retains the last checkpoint and artifacts.')
+
+  const projects = host.ctx.workspaceRegistry.projects
+  const saved = projects.readProject(workspace.id)
+  expect(saved?.tasks[0]?.status).toBe('failed')
+  expect(saved?.runs).toMatchObject([{ status: 'limit_stopped', reason: 'step-limit', steps: 2 }])
+  expect(saved?.runs[0]?.checkpoint?.lastTool?.seq).toBeTypeOf('number')
+  expect(saved?.artifacts).toMatchObject([{ path: 'deliverable.txt', runId: saved?.runs[0]?.id }])
+  expect(saved?.audit.slice(-2)).toMatchObject([
+    { action: 'run.ended', reason: 'step-limit' }, { action: 'task.state_changed', reason: 'step-limit' },
+  ])
+  const launcher = page.getByRole('button', { name: 'Project inbox, 1 need attention' })
+  await launcher.click()
+  const inbox = page.getByRole('main', { name: 'Project inbox', exact: true })
+  const interrupted = inbox.getByRole('region', { name: 'Interrupted or failed' })
+  const item = interrupted.getByRole('button', { name: /Save the deliverable.*Model step limit reached/ })
+  await item.click()
+  const detail = page.getByRole('dialog', { name: 'Save the deliverable' })
+  await detail.getByText('Model step limit reached', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await detail.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Back to graph', exact: true }).click()
+  await inbox.waitFor({ state: 'hidden' })
+
+  expect(await submit(page, host, 'Review the first attempt and try once more.')).toBe(sessionId)
+  const recovery = JSON.stringify(adapter.requests[4]?.messages)
+  expect(recovery).toContain('The limit record identifies the stopped turn and step')
+  expect(recovery).toMatch(/admittedSteps\\?"\s*:\s*2/)
+  expect(recovery).toMatch(/retainedArtifacts\\?"\s*:\s*1/)
+  expect(recovery).toContain('retry-task-after-inspection')
+  expect(projects.readProject(workspace.id)?.runs).toMatchObject([
+    { status: 'limit_stopped', steps: 2 }, { status: 'limit_stopped', steps: 2 },
+  ])
+  expect(await submit(page, host, 'Check whether this task can be retried again.')).toBe(sessionId)
+  expect(JSON.stringify(adapter.requests[8]?.messages)).toContain('inspect-attempt-limit')
+  expect(JSON.stringify(adapter.requests[9]?.messages)).toContain('retry-limit-reached')
+  expect(projects.readProject(workspace.id)?.tasks[0]?.status).toBe('failed')
+  expect(projects.readProject(workspace.id)?.runs).toHaveLength(2)
+  using history = await host.ctx.sessionQuery.observeSession(sessionId)
+  expect(history.events.filter(event => event.type === 'turn/end' && event.data.reason.kind === 'aborted')
+    .map(event => event.type === 'turn/end' ? event.data.reason : undefined)).toEqual([
+    { kind: 'aborted', reason: { kind: 'hook', reason: 'project-limit' } },
+    { kind: 'aborted', reason: { kind: 'hook', reason: 'project-limit' } },
+  ])
+}, 120_000)
 
 async function openProject(page: Page): Promise<void> {
   const row = page.getByRole('treeitem').filter({ hasText: 'project-one' }).first()
@@ -603,6 +672,7 @@ it.skipIf(process.platform !== 'win32').each(['foreground', 'promoted', 'slow sh
   if (promoted) {
     await expect.poll(() => host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.operations[0]?.resultValue,
       { timeout: 12_000 }).toMatchObject({ kind: 'promoted' })
+    await expect.poll(() => adapter.hasHeldRequest, { timeout: 12_000 }).toBe(true)
   }
   let simulatedDeadline = false
   if (mode === 'slow shutdown') {

@@ -661,10 +661,10 @@ export class ProjectRegistry {
       if (active !== undefined) {
         throw new ProjectCommandError(task.status, state, 'active-run')
       }
+      this.requireAttempt(current, task, state)
       if (state === 'queued' ? task.status !== 'assigned' : task.status !== 'ready') {
         throw new ProjectCommandError(task.status, state, 'task-not-ready')
       }
-      this.requireAttempt(current, task, state)
       const run = runSchema.parse({
         ...command, id: randomUUID(), taskId, executor: input.executor, status: state, startedAt: this.now(), steps: 0,
         ...(input.model === undefined ? {} : { model: input.model }),

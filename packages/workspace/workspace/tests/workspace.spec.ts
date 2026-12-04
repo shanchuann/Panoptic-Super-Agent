@@ -19,7 +19,7 @@ import WorkspaceRegistry, {
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
 } from '../src/index.ts'
-import type { WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
+import type { Config, WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
 import * as workspacePaths from '../src/paths.ts'
 
@@ -39,6 +39,8 @@ interface HarnessOptions {
   liveSessions?: SessionHeader[]
   sessionStore?: boolean
   backend?: StorageBackend
+  config?: Config
+  now?: () => number
 }
 
 /** Boot the real storage/domain/registry composition over controllable header-only peers. */
@@ -70,7 +72,11 @@ async function harness(options: HarnessOptions = {}) {
 
   const changes: DomainChanged[] = []
   ctx.on('domain/changed', (change) => { changes.push(change) })
-  const fiber = await ctx.plugin(WorkspaceRegistry)
+  const fiber = options.now === undefined
+    ? await ctx.plugin(WorkspaceRegistry, options.config)
+    : await ctx.plugin(class extends WorkspaceRegistry {
+      constructor(context: Context, config?: Config) { super(context, config, options.now) }
+    }, options.config)
   const initChanges = [...changes]
   changes.length = 0
   return {
@@ -371,14 +377,136 @@ describe('project tasks and runs', () => {
     ],
   }
 
-  async function open(name: string) {
-    const host = await harness()
+  async function open(name: string, options?: HarnessOptions) {
+    const host = await harness(options)
     onTestFinished(() => host.ctx.fiber.dispose())
     const workspace = await host.registry.create(await makeDir(name))
     const projects = host.registry.projects
     const primary = await projects.reserve(workspace.id)
     return { ...host, workspace, projects, primary }
   }
+
+  it('defaults to 64 admitted steps, a thirty-minute duration, and three total attempts', () => {
+    expect(WorkspaceRegistry.Config.parse(undefined)).toEqual({
+      maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRetriesPerTask: 3,
+    })
+    expect(WorkspaceRegistry.Config.safeParse({ maxRetriesPerTask: 0 }).success).toBe(false)
+  })
+
+  it('honors a task step override and settles the Run and task in one write', async () => {
+    const { projects, workspace, primary, changes } = await open('step-limit', { config: { maxStepsPerRun: 4 } })
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = await projects.createTask(id, {
+      goalId: projects.listTasks(id)[0]!.goalId, title: 'Inspect', acceptance: ['Read'], limits: { steps: 1 },
+    }, command)
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    const position = { sessionId: primary, turn: 3, step: 1 }
+    const run = await projects.startRun(id, task.id, { executor: primary }, { ...command, ...position })
+    const first = { ...position, step: 2 }
+    expect(await projects.guardRun(id, first, 'step')).toBe(false)
+    expect(await projects.guardRun(id, first, 'step')).toBe(false)
+    await projects.recordToolResult(id, first, { callId: 'read-1', seq: 18 }, 'committed')
+    const checkpoint = projects.readProject(id)?.runs[0]?.checkpoint
+    const before = changes.length
+    const second = { ...position, step: 3 }
+    expect(await projects.guardRun(id, second, 'step')).toBe(true)
+    expect(changes.slice(before)).toHaveLength(1)
+    const stopped = projects.readProject(id)
+    expect(stopped?.runs).toMatchObject([{ id: run.id, status: 'limit_stopped', reason: 'step-limit', steps: 1, step: 3, checkpoint }])
+    expect(stopped?.tasks.find(item => item.id === task.id)?.status).toBe('failed')
+    expect(stopped?.audit.slice(-2)).toMatchObject([
+      { action: 'run.ended', reason: 'step-limit' }, { action: 'task.state_changed', reason: 'step-limit' },
+    ])
+    expect(await projects.guardRun(id, second, 'tool')).toBe(true)
+    await projects.finishTurn(id, { ...command, ...second }, 'project-limit')
+    expect(projects.readProject(id)).toEqual(stopped)
+  })
+
+  it.each(['step', 'tool'] as const)('uses the injected clock at the %s duration boundary', async (boundary) => {
+    let now = 1_000
+    const { projects, workspace, primary } = await open('duration-limit', {
+      config: { maxRunDurationMs: 500 }, now: () => now,
+    })
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = await projects.createTask(id, {
+      goalId: projects.listTasks(id)[0]!.goalId, title: 'Read', acceptance: ['Read'], limits: { durationMs: 10 },
+    }, command)
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    const position = { sessionId: primary, turn: 3, step: 1 }
+    await projects.startRun(id, task.id, { executor: primary }, { ...command, ...position })
+    now += 10
+    expect(await projects.guardRun(id, { ...position, step: 2 }, boundary)).toBe(false)
+    now += 1
+    expect(await projects.guardRun(id, { ...position, step: 3 }, boundary)).toBe(true)
+    expect(projects.readProject(id)?.runs[0]).toMatchObject({
+      status: 'limit_stopped', reason: 'duration-limit', startedAt: 1_000, endedAt: 1_011, steps: boundary === 'step' ? 1 : 0,
+    })
+  })
+
+  it('continues the saved step count when a paused Run resumes after reopening storage', async () => {
+    const config = { maxStepsPerRun: 2, maxRetriesPerTask: 1 }
+    const first = await open('step-limit-reopen', { config })
+    const id = first.workspace.id
+    await first.projects.plan(id, draft, 10, command)
+    const task = first.projects.listTasks(id)[0]!
+    const position = { sessionId: first.primary, turn: 2, step: 1 }
+    const initial = await first.projects.startRun(id, task.id, { executor: first.primary }, { ...command, ...position })
+    await first.projects.guardRun(id, { ...position, step: 2 }, 'step')
+    await first.projects.finishTurn(id, { ...command, ...position }, 'completed')
+    await first.ctx.fiber.dispose()
+    const reloaded = await harness({ pool: first.pool, config })
+    onTestFinished(() => reloaded.ctx.fiber.dispose())
+    const { projects } = reloaded.registry
+    expect(projects.readProject(id)?.runs[0]).toMatchObject({ status: 'paused', steps: 1 })
+    const next = { ...position, turn: 3 }
+    expect(await projects.startRun(id, task.id, { executor: first.primary }, { ...command, ...next })).toMatchObject({
+      id: initial.id, status: 'running', steps: 1,
+    })
+    expect(await projects.guardRun(id, { ...next, step: 2 }, 'step')).toBe(false)
+    expect(await projects.guardRun(id, { ...next, step: 3 }, 'step')).toBe(true)
+    expect(projects.readProject(id)?.runs[0]).toMatchObject({ status: 'limit_stopped', steps: 2 })
+  })
+
+  it('enforces task attempt overrides and retains exhausted tasks in recovery', async () => {
+    const { projects, workspace, primary } = await open('attempt-limit', { config: { maxRetriesPerTask: 1 } })
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = await projects.createTask(id, {
+      goalId: projects.listTasks(id)[0]!.goalId, title: 'Inspect', acceptance: ['Read'], limits: { attempts: 2 },
+    }, command)
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    const first = await projects.startRun(id, task.id, { executor: primary }, command)
+    await projects.endRun(id, first.id, 'failed', command)
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    const second = await projects.startRun(id, task.id, { executor: primary }, command)
+    await projects.endRun(id, second.id, 'failed', command)
+    await expect(projects.transitionTask(id, task.id, { to: 'ready' }, command)).rejects.toMatchObject({
+      code: 'PROJECT_COMMAND_REJECTED', reason: 'retry-limit-reached',
+    })
+    await expect(projects.startRun(id, task.id, { executor: primary }, command)).rejects.toMatchObject({
+      code: 'PROJECT_COMMAND_REJECTED', reason: 'retry-limit-reached',
+    })
+    expect(projects.recoverySummary(id)).toMatchObject({ next: 'inspect-attempt-limit', run: { id: second.id } })
+    expect(projects.readProject(id)?.runs).toHaveLength(2)
+  })
+
+  it('rejects starting a ready task with a lowered attempt limit after restart', async () => {
+    const first = await open('ready-after-cap-change', { config: { maxRetriesPerTask: 2 } })
+    const id = first.workspace.id
+    await first.projects.plan(id, draft, 10, command)
+    const task = first.projects.listTasks(id)[0]!
+    const run = await first.projects.startRun(id, task.id, { executor: first.primary }, command)
+    await first.projects.endRun(id, run.id, 'failed', command)
+    await first.projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    await first.ctx.fiber.dispose()
+    const reloaded = await harness({ pool: first.pool, config: { maxRetriesPerTask: 1 } })
+    onTestFinished(() => reloaded.ctx.fiber.dispose())
+    await expect(reloaded.registry.projects.startRun(id, task.id, { executor: first.primary }, command))
+      .rejects.toMatchObject({ reason: 'retry-limit-reached', from: 'ready', to: 'running' })
+    expect(reloaded.registry.projects.readProject(id)?.runs).toHaveLength(1)
+  })
 
   it.each([
     ['completed', 'paused', 'waiting_input'],
