@@ -1,0 +1,124 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { afterEach, expect, it, vi } from 'vitest'
+import type { WorkspaceId, WorkspaceProjectGraph, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
+import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { ProjectInbox, ProjectInboxLauncher } from '../src/client/ProjectInbox.tsx'
+import { ProjectGraph, defaultGraphCamera } from '../src/client/ProjectGraph.tsx'
+import { buildProjectBoard } from '../src/client/project-board.ts'
+import { buildProjectInbox } from '../src/client/project-inbox.ts'
+import { graphEn } from '../src/client/project-graph-locales.ts'
+
+const workspaceId = 'one' as WorkspaceId
+const project: WorkspaceView = {
+  workspaceId, title: 'Release', path: '/release', sessionIds: [],
+  createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+}
+const t = makeTranslate(graphEn)
+type Task = WorkspaceProjectGraph['tasks'][number]
+const empty: WorkspaceProjectGraph = { tasks: [], constraints: [], decisions: [], pending: [] }
+const graph: WorkspaceProjectGraph = {
+  ...empty,
+  tasks: [['Release date', 'blocked'], ['Respond', 'waiting_input'], ['Sign off', 'verifying'], ['Recover', 'failed']]
+    .map(([title, status], index) => ({
+      title: title!, status: status as NonNullable<Task['status']>, id: title as NonNullable<Task['id']>,
+      acceptance: 'Check the notes', updatedAt: 200 - index,
+      ...(status === 'blocked' ? { missing: ['Date confirmation'], evidenceItems: [{ seq: 17, tool: 'read' }] } : {}),
+    })),
+  pending: [{ id: 'write-1', tool: 'write', target: 'release.md', startedAt: 120 }],
+  recovery: { next: 'inspect-and-review', outstanding: [] },
+}
+const workspaceSnapshot: WorkspaceSnapshot = {
+  items: [project], state: 'idle', phase: 'ready', error: null, pinnedSessionIds: [], archivedSessionIds: [],
+}
+const usePanelInfo: PropsRuntime<'sidebar.project.inbox'>['usePanelInfo'] = selector =>
+  selector({ activePanelId: null } as never)
+const view = { workspaceId, kind: 'inbox' } as const
+
+afterEach(cleanup)
+
+it('opens the primary conversation or task details, locates evidence and restores keyboard focus', async () => {
+  const board = buildProjectBoard(graph, 200)
+  const model = buildProjectInbox(graph, board, 200)
+  const openConversation = vi.fn()
+  const openRecord = vi.fn()
+  render(<ProjectInbox {...{ project, t, board, model, openConversation, openRecord }} loading={false} onBack={vi.fn()} />)
+  expect(screen.getAllByRole('region').map(region => within(region).getByRole('heading').textContent))
+    .toEqual(['Needs review', 'Blocked', 'Waiting for input', 'Awaiting verification', 'Interrupted or failed'])
+  expect(screen.getByText('Review unsettled operations before continuing the project.')).toBeDefined()
+  fireEvent.click(screen.getByRole('button', { name: /Needs review.*write.*needs review.*release.md.*Open project conversation/ }))
+  expect(openConversation).toHaveBeenCalledOnce()
+  const row = screen.getByRole('button', { name: /Blocked.*Release date.*Date confirmation.*View task details/ })
+  row.focus()
+  fireEvent.click(row)
+  const dialog = screen.getByRole('dialog', { name: 'Release date' })
+  expect(within(dialog).getByText('Check the notes')).toBeDefined()
+  fireEvent.click(within(dialog).getByRole('button', { name: /View record.*17/ }))
+  expect(openRecord).toHaveBeenCalledExactlyOnceWith(0, 17)
+  fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
+  await expect.poll(() => screen.queryByRole('dialog')).toBeNull()
+  await expect.poll(() => document.activeElement).toBe(row)
+})
+
+it('tracks loading, cached failure, offline, retry, unavailable and empty without extra requests for the count', async () => {
+  const publishInboxCount = vi.fn()
+  let resolveInitial: (value: WorkspaceProjectGraph) => void = () => {}
+  const initial = new Promise<WorkspaceProjectGraph>((resolve) => { resolveInitial = resolve })
+  const readGraph = vi.fn(async (): Promise<WorkspaceProjectGraph | 'unavailable'> => empty)
+    .mockReturnValueOnce(initial)
+    .mockRejectedValueOnce(new Error('offline fixture'))
+    .mockResolvedValueOnce('unavailable')
+    .mockRejectedValueOnce(new Error('failure fixture'))
+  const online = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false)
+  try {
+    render(<ProjectGraph t={t} usePanelInfo={usePanelInfo} useWorkspaces={selector => selector(workspaceSnapshot)}
+      useProjectGraphSelection={selector => selector(workspaceId)} useProjectView={selector => selector(view)}
+      useProjectCamera={selector => selector(defaultGraphCamera)} sessionId={undefined} inputActions={undefined}
+      publishInboxCount={publishInboxCount} readGraph={readGraph} closeHistory={vi.fn()} closeProjectView={vi.fn()}
+      updateCamera={vi.fn()} openConversation={vi.fn()} />)
+    expect(screen.getByText('Loading items that need attention')).toBeDefined()
+    resolveInitial(graph)
+    await screen.findByText('Needs attention: 5')
+    expect(publishInboxCount).toHaveBeenCalledExactlyOnceWith({ workspaceId, total: 5 })
+    expect(readGraph).toHaveBeenCalledTimes(1)
+    const retry = () => fireEvent.click(screen.getByRole('button', { name: 'Retry', exact: true }))
+    await screen.findByText(graphEn.boardOffline, {}, { timeout: 2500 })
+    expect(screen.getAllByRole('region')).toHaveLength(5)
+    expect(publishInboxCount).toHaveBeenCalledTimes(1)
+    retry()
+    await screen.findByText(graphEn.boardUnavailable)
+    expect(screen.queryAllByRole('region')).toHaveLength(0)
+    expect(publishInboxCount).toHaveBeenLastCalledWith({ workspaceId, total: 0 })
+    online.mockReturnValue(true)
+    retry()
+    await screen.findByText(graphEn.failure)
+    expect(screen.getByText(graphEn.failureEmpty)).toBeDefined()
+    retry()
+    await screen.findByText('Nothing needs your attention right now')
+    expect(readGraph).toHaveBeenCalledTimes(5)
+  } finally {
+    online.mockRestore()
+  }
+})
+
+it('announces the current project count and hides a zero badge', () => {
+  const openInbox = vi.fn()
+  const launcher = (total: number, selected: boolean, countId = workspaceId) =>
+    <ProjectInboxLauncher wide className="fixture" t={t} usePanelInfo={usePanelInfo} openInbox={openInbox}
+      useWorkspaces={selector => selector(workspaceSnapshot)}
+      useProjectGraphSelection={selector => selector(workspaceId)}
+      useProjectView={selector => selector(selected ? view : undefined)}
+      useInboxCount={selector => selector({ workspaceId: countId, total })} />
+  const { rerender } = render(launcher(5, true))
+  const entry = screen.getByRole('button', { name: 'Project inbox, 5 need attention' })
+  expect(entry.getAttribute('aria-current')).toBe('page')
+  expect(within(entry).getByText('5').getAttribute('aria-hidden')).toBe('true')
+  fireEvent.click(entry)
+  expect(openInbox).toHaveBeenCalledOnce()
+  rerender(launcher(5, false, 'other' as WorkspaceId))
+  const inactive = screen.getByRole('button', { name: 'Project inbox, 0 need attention' })
+  expect(inactive.hasAttribute('aria-current')).toBe(false)
+  expect(within(inactive).queryByText('0')).toBeNull()
+})

@@ -12,7 +12,10 @@ import type { graphZh } from './project-graph-locales.ts'
 import { attachProjectRipple } from './project-ripple.ts'
 import { ProjectTimeline } from './ProjectTimeline.tsx'
 import { ProjectBoard } from './ProjectBoard.tsx'
+import { ProjectInbox, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { buildProjectBoard } from './project-board.ts'
+import { buildProjectInbox } from './project-inbox.ts'
+import type { ProjectView } from './stores.ts'
 import css from './ProjectGraph.module.css'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import toolbar from './ProjectToolbar.module.css'
@@ -28,12 +31,11 @@ type GraphFace = {
   hooks: {
     projectGraphSelection: HostObservable<WorkspaceId | undefined>
     projectCamera: HostObservable<GraphCamera>
-    timelineProject: HostObservable<WorkspaceId | undefined>
-    projectBoard: HostObservable<WorkspaceId | undefined>
+    projectView: HostObservable<ProjectView | undefined>
   }
   updateCamera: UpdateCamera
-  closeTimeline: () => void
-  closeBoard: () => void
+  closeProjectView: () => void
+  publishInboxCount: (value: ProjectInboxCount) => void
   closeHistory: () => void
   openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => void
   readGraph: (id: WorkspaceId, signal: AbortSignal) => Promise<WorkspaceProjectGraph | 'unavailable'>
@@ -64,26 +66,36 @@ const maxScale = 2.4
 const refreshMs = 1000
 
 type GraphFailure = 'error' | 'offline' | 'unavailable'
-type GraphView = { id: WorkspaceId; data?: WorkspaceProjectGraph; failed?: GraphFailure }
+type GraphProjection = {
+  data: WorkspaceProjectGraph
+  board: ReturnType<typeof buildProjectBoard>
+  inbox: ReturnType<typeof buildProjectInbox>
+}
+type GraphView = { id: WorkspaceId; projection?: GraphProjection; failed?: GraphFailure }
+const emptyBoard = buildProjectBoard(undefined, 0)
+const emptyInbox = buildProjectInbox(undefined, emptyBoard, 0)
 
 function zoomCamera(camera: GraphCamera, amount: number): GraphCamera {
   return { ...camera, scale: Math.min(maxScale, Math.max(minScale, camera.scale * amount)) }
 }
 
 type ZoomProps = PropsLocale<'projectGraph'> & Pick<PropsRuntime<'sidebar.settings.trailing'>, 'usePanelInfo'>
-  & PropsHooks<Pick<GraphFace['hooks'], 'projectCamera' | 'timelineProject' | 'projectBoard'>> & { updateCamera: UpdateCamera }
+  & PropsHooks<Pick<GraphFace['hooks'], 'projectCamera' | 'projectView'>> & {
+    updateCamera: UpdateCamera
+    useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>
+  }
 
 /**
  * Control the current graph from the sidebar settings row.
  * @param props - graph camera, navigation state, and labels.
  * @returns three zoom controls when the graph is visible.
  */
-export function ProjectGraphZoom({ useProjectCamera, useTimelineProject, useProjectBoard, usePanelInfo, updateCamera, t }: ZoomProps) {
+export function ProjectGraphZoom({ useProjectCamera, useProjectView, useWorkspaces, usePanelInfo, updateCamera, t }: ZoomProps) {
   const scale = useProjectCamera(camera => camera.scale)
   const visible = usePanelInfo(info => info.activePanelId === null && info.projectHistory === undefined)
-  const timelineOpen = useTimelineProject(id => id !== undefined)
-  const boardOpen = useProjectBoard(id => id !== undefined)
-  if (!visible || timelineOpen || boardOpen) return null
+  const view = useProjectView(value => value)
+  const viewProjectExists = useWorkspaces(state => state.items.some(item => item.workspaceId === view?.workspaceId))
+  if (!visible || (view !== undefined && view.kind !== 'graph' && viewProjectExists)) return null
   return (
     <div className={css.camera} role="group" aria-label={t('zoom')}>
       <button type="button" aria-label={t('zoomOut')} disabled={scale <= minScale} onClick={() => { updateCamera(camera => zoomCamera(camera, 1 / 1.2)) }}>−</button>
@@ -264,8 +276,8 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  * @returns the main panel.
  */
 export function ProjectGraph({
-  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useTimelineProject, useProjectBoard, updateCamera, usePanelInfo,
-  sessionId, inputActions, closeHistory, closeTimeline, closeBoard, openConversation, readGraph,
+  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, updateCamera, usePanelInfo,
+  sessionId, inputActions, closeHistory, closeProjectView, openConversation, readGraph, publishInboxCount,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
@@ -275,8 +287,8 @@ export function ProjectGraph({
     ? info.projectHistory : undefined)
   const historyOpen = history !== undefined
   const workspaceId = project?.workspaceId
-  const timelineOf = useTimelineProject(id => id)
-  const boardOf = useProjectBoard(id => id)
+  const view = useProjectView(value => value)
+  const viewKind = !historyOpen && view?.workspaceId === workspaceId ? view?.kind : undefined
   const [loaded, setLoaded] = useState<GraphView>()
   const [retry, setRetry] = useState(0)
   const [retrying, setRetrying] = useState(false)
@@ -292,11 +304,20 @@ export function ProjectGraph({
       const started = performance.now()
       try {
         const data = await readGraph(workspaceId, abort.signal)
-        if (!abort.signal.aborted) setLoaded(data === 'unavailable'
-          ? { id: workspaceId, failed: 'unavailable' } : { id: workspaceId, data })
+        if (abort.signal.aborted) return
+        if (data === 'unavailable') {
+          setLoaded({ id: workspaceId, failed: 'unavailable' })
+          publishInboxCount({ workspaceId, total: 0 })
+        } else {
+          const now = Date.now()
+          const board = buildProjectBoard(data, now)
+          const inbox = buildProjectInbox(data, board, now)
+          setLoaded({ id: workspaceId, projection: { data, board, inbox } })
+          publishInboxCount({ workspaceId, total: inbox.total })
+        }
       } catch (error: unknown) {
         if (!abort.signal.aborted) setLoaded(previous => ({ id: workspaceId,
-          ...(previous?.id === workspaceId && previous.data !== undefined ? { data: previous.data } : {}),
+          ...(previous?.id === workspaceId && previous.projection !== undefined ? { projection: previous.projection } : {}),
           failed: navigator.onLine ? 'error' : 'offline' }))
         if (!abort.signal.aborted) console.warn('Could not load project graph', error)
       } finally {
@@ -308,12 +329,14 @@ export function ProjectGraph({
     }
     void refresh()
     return () => { abort.abort(); clearTimeout(timer) }
-  }, [workspaceId, readGraph, retry])
+  }, [workspaceId, readGraph, publishInboxCount, retry])
 
   const snapshot = workspaceId !== undefined && loaded?.id === workspaceId ? loaded : undefined
-  const board = useMemo(() => buildProjectBoard(snapshot?.data), [snapshot?.data])
+  const data = snapshot?.projection?.data
+  const board = snapshot?.projection?.board ?? emptyBoard
+  const inbox = snapshot?.projection?.inbox ?? emptyInbox
   const { nodes, edges } = useMemo(() => project === undefined ? { nodes: [], edges: [] }
-    : layout(project, snapshot?.data, board, t), [project, snapshot?.data, board, t])
+    : layout(project, data, board, t), [project, data, board, t])
   const node = history?.node
   const select = (item: GraphNode): void => {
     if (workspaceId !== undefined) {
@@ -333,14 +356,21 @@ export function ProjectGraph({
     if (inputActions.insertQuote(quote)) closeHistory()
     else setReferenceFailed(true)
   }
-  const boardOpen = !historyOpen && project !== undefined && boardOf === project.workspaceId
+  const openRecord = (position: number, seq?: number): void => {
+    const item = nodes.find(node => node.id === 'task:' + String(position))
+    if (item === undefined) return
+    closeProjectView()
+    select(seq === undefined ? item : { ...item, seq })
+  }
+  const boardOpen = viewKind === 'board'
+  const inboxOpen = viewKind === 'inbox'
   const notice = snapshot?.failed === undefined ? undefined : (
-    <div className={css.notice} data-inline={boardOpen || undefined} role="status">
+    <div className={css.notice} data-inline={boardOpen || inboxOpen || undefined} role="status">
       <IconWarningOutlineRegular size={16} className={css.noticeIcon} />
       <div className={css.noticeCopy}>
         <strong>{t(snapshot.failed === 'offline' ? 'boardOffline' : 'failure')}</strong>
         <span>{t(snapshot.failed === 'unavailable' ? 'boardUnavailable'
-          : snapshot.data === undefined ? 'failureEmpty' : 'failureCached')}</span>
+          : data === undefined ? 'failureEmpty' : 'failureCached')}</span>
       </div>
       <Button type="button" size="sm" variant="outline" disabled={retrying} onClick={() => {
         setRetrying(true)
@@ -349,28 +379,31 @@ export function ProjectGraph({
     </div>
   )
   if (boardOpen && project !== undefined) {
-    return <ProjectBoard key={project.workspaceId} project={project} model={board}
-      {...snapshot?.data?.goal === undefined ? {} : { goal: snapshot.data.goal }}
-      loading={snapshot === undefined} feedback={notice} onBack={closeBoard} openRecord={(position, seq) => {
-        const item = nodes.find(node => node.id === 'task:' + String(position))
-        if (item === undefined) return
-        closeBoard()
-        select(seq === undefined ? item : { ...item, seq })
+    return <ProjectBoard key={project.workspaceId} project={project} model={board} attentionCount={inbox.total}
+      {...data?.goal === undefined ? {} : { goal: data.goal }}
+      loading={snapshot === undefined} feedback={notice} onBack={closeProjectView} openRecord={openRecord} t={t} />
+  }
+  if (inboxOpen && project !== undefined) {
+    return <ProjectInbox key={project.workspaceId} project={project} model={inbox} board={board}
+      loading={snapshot === undefined} feedback={notice} onBack={closeProjectView} openRecord={openRecord}
+      openConversation={() => {
+        closeProjectView()
+        openConversation(project.workspaceId)
       }} t={t} />
   }
-  if (!historyOpen && project !== undefined && timelineOf === project.workspaceId) {
+  if (project !== undefined && viewKind === 'timeline') {
     const milestones = nodes.filter(node => node.seq !== undefined
       && (node.kind === 'project' || node.kind === 'decision' || node.kind === 'evidence'))
       .sort((left, right) => (left.seq ?? 0) - (right.seq ?? 0))
       .map(item => ({
         id: item.id,
-        title: item.kind === 'project' ? snapshot?.data?.goal ?? item.label : item.label,
+        title: item.kind === 'project' ? data?.goal ?? item.label : item.label,
         ...item.seq === undefined ? {} : { seq: item.seq },
         ...item.detail === undefined || item.kind === 'project' ? {} : { detail: item.detail },
-        inspect: () => { closeTimeline(); select(item) },
+        inspect: () => { closeProjectView(); select(item) },
       }))
     return <ProjectTimeline key={project.workspaceId} project={project} milestones={milestones}
-      onBack={closeTimeline} t={t} />
+      onBack={closeProjectView} t={t} />
   }
   return (
     <main className={css.page} aria-label={t('graph')}>

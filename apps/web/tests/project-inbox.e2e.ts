@@ -1,0 +1,239 @@
+/** Keyless PCS inbox navigation, count reconciliation, and update latency. */
+import { mkdir, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { chromium } from 'playwright'
+import { expect, it, onTestFinished } from 'vitest'
+import { launchWebScaffold } from './scaffold.ts'
+import { newEnglishPage } from './support.ts'
+
+it('opens five kinds of attention items from the sidebar and shares the graph projection', async () => {
+  const host = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Release workspace')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const command = { actor: 'inbox-fixture', commandId: 'seed', correlationId: sessionId }
+  await projects.plan(workspace.id, { goal: 'Release the notes', constraints: [], steps: [
+    { title: 'Check release notes', acceptance: 'Check the version number' },
+    { title: 'Publish release notes', acceptance: 'Confirm the release is visible' },
+  ] }, 10, command)
+  const first = projects.listTasks(workspace.id)[0]
+  if (first === undefined) throw new Error('Expected the first plan task')
+  const verification = await projects.startRun(workspace.id, first.id, { executor: sessionId }, command)
+  const evidence = { seq: 18, tool: 'read', sha256: 'b'.repeat(64), sessionId }
+  await projects.recordArtifact(workspace.id, {
+    runId: verification.id, path: 'reports/release.md', sha256: 'a'.repeat(64), status: 'draft', evidence,
+  }, command)
+  await projects.endRun(workspace.id, verification.id, 'succeeded', command, evidence)
+  const create = (title: string) => projects.createTask(workspace.id, {
+    goalId: first.goalId, title, acceptance: ['Confirm the release details'],
+  }, command)
+  const blocked = await create('Choose a release window')
+  await projects.transitionTask(workspace.id, blocked.id, { to: 'blocked', missing: ['Release date'] }, command)
+  const waiting = await create('Confirm the audience')
+  await projects.transitionTask(workspace.id, waiting.id, { to: 'ready' }, command)
+  const turn = { ...command, sessionId, turn: 1 }
+  await projects.startRun(workspace.id, waiting.id, { executor: sessionId }, turn)
+  await projects.finishTurn(workspace.id, turn, 'completed')
+  const interrupted = await create('Prepare the announcement')
+  await projects.transitionTask(workspace.id, interrupted.id, { to: 'ready' }, command)
+  await projects.startRun(workspace.id, interrupted.id, { executor: sessionId }, command)
+  await projects.interruptRuns(workspace.id, sessionId)
+
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 900)
+  const errors: string[] = []
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
+  page.on('pageerror', (error) => { errors.push(error.message) })
+  await page.goto(host.authenticatedUrl)
+  const graph = page.getByRole('main', { name: 'Project graph', exact: true })
+  await graph.getByRole('button', { name: /Check release notes.*To verify/ }).waitFor()
+  await projects.begin(workspace.id, {
+    id: 'verify-write', tool: 'write', argsHash: 'draft-args', startedAt: Date.now(), target: 'reports/release.md',
+  })
+  const projection = host.ctx.workspaceController.projectGraph(workspace.id, new AbortController().signal)
+  expect(projection.pending).toMatchObject([{ id: 'verify-write', target: 'reports/release.md' }])
+  expect(projection.tasks.filter(task => ['blocked', 'waiting_input', 'verifying', 'failed'].includes(task.status ?? '')).length
+    + projection.pending.length).toBe(5)
+  const sidebar = page.locator('[data-project-sidebar]')
+  const launcher = sidebar.getByRole('button', { name: /^Project inbox,/ })
+  await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Project inbox, 5 need attention')
+  const boardEntry = sidebar.getByRole('button', { name: 'Project board', exact: true })
+  expect(await launcher.or(boardEntry).evaluateAll(entries => entries.map(entry => entry.getAttribute('aria-label'))))
+    .toEqual(['Project inbox, 5 need attention', 'Project board'])
+  await launcher.press('Enter')
+  expect(await launcher.getAttribute('aria-current')).toBe('page')
+  const inbox = page.getByRole('main', { name: 'Project inbox', exact: true })
+  await inbox.getByText('Needs attention: 5', { exact: true }).waitFor()
+  const groups = ['Needs review', 'Blocked', 'Waiting for input', 'Awaiting verification', 'Interrupted or failed']
+  expect(await inbox.getByRole('region').locator('h2').allTextContents()).toEqual(groups)
+  await inbox.getByText('Review unsettled operations before continuing the project.').waitFor()
+  await inbox.getByText(/Run status: Failed.*interrupted/).waitFor()
+  const path = process.env.PCS_INBOX_EVIDENCE_PATH
+  if (path !== undefined) await mkdir(path, { recursive: true })
+  const capture = async (name: string) => {
+    if (path !== undefined) await page.screenshot({ animations: 'disabled', path: join(path, name + '.png') })
+  }
+  const composer = page.locator('[data-composer-seat]')
+  const checkVisibleGroups = async () => {
+    await expect.poll(async () => {
+      const last = await inbox.getByRole('region', { name: 'Interrupted or failed' }).boundingBox()
+      const input = await composer.boundingBox()
+      return last !== null && input !== null && last.y + last.height <= input.y
+    }).toBe(true)
+  }
+  await checkVisibleGroups()
+  await capture('light-1680')
+
+  const review = inbox.getByRole('region', { name: 'Needs review' }).getByRole('button', { name: /write.*reports\/release.md/ })
+  await review.press('Enter')
+  await graph.waitFor()
+  await page.locator('[data-composer-input]').first().waitFor()
+  expect(await page.locator('[data-project-history]').isVisible()).toBe(false)
+  expect(workspace.sessionIds).toEqual([sessionId])
+  await launcher.click()
+  const verifying = inbox.getByRole('region', { name: 'Awaiting verification' })
+    .getByRole('button', { name: /Check release notes/ })
+  await verifying.press('Space')
+  const details = page.getByRole('dialog', { name: 'Check release notes' })
+  await details.getByText('Check the version number').waitFor()
+  await details.getByText('reports/release.md', { exact: true }).waitFor()
+  await details.getByRole('button', { name: /View record.*18/ }).waitFor()
+  await capture('details-1680')
+  await page.keyboard.press('Escape')
+  await details.waitFor({ state: 'hidden' })
+  await expect.poll(() => verifying.evaluate(element => document.activeElement === element)).toBe(true)
+  await verifying.press('Enter')
+  await details.getByRole('button', { name: /View record.*18/ }).click()
+  await page.locator('[data-project-history]').waitFor()
+  await page.getByRole('button', { name: 'Back to graph', exact: true }).click()
+  await sidebar.getByRole('button', { name: 'Project timeline', exact: true }).click()
+  await page.getByRole('main', { name: 'Project timeline', exact: true }).waitFor()
+  await boardEntry.click()
+  const board = page.getByRole('main', { name: 'Project board', exact: true })
+  await board.getByText('5 need your attention', { exact: true }).waitFor()
+  await launcher.click()
+  await inbox.waitFor()
+  expect(await board.count()).toBe(0)
+
+  const nav = page.getByRole('navigation', { name: 'Global panels', exact: true })
+  const dark = page.getByRole('button', { name: 'Switch to dark mode', exact: true })
+  const light = page.getByRole('button', { name: 'Switch to light mode', exact: true })
+  await nav.hover()
+  await dark.click()
+  await light.waitFor()
+  await capture('dark-1680')
+  await page.setViewportSize({ width: 860, height: 900 })
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(860)
+  await checkVisibleGroups()
+  await capture('dark-860')
+  await nav.hover()
+  await light.click()
+  await dark.waitFor()
+  await capture('light-860')
+
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await page.getByRole('button', { name: 'Close left', exact: true }).waitFor()
+  await boardEntry.click({ trial: true })
+  const start = performance.now()
+  await projects.transitionTask(workspace.id, blocked.id, { to: 'ready' }, command)
+  await inbox.getByRole('button', { name: /Choose a release window/ }).waitFor({ state: 'detached', timeout: 1800 })
+  await expect.poll(() => launcher.getAttribute('aria-label'), { timeout: 1800 }).toBe('Project inbox, 4 need attention')
+  const updateMs = performance.now() - start
+  expect(updateMs).toBeLessThan(2000)
+  await boardEntry.click()
+  await board.getByText('4 need your attention', { exact: true }).waitFor()
+  console.info('Project inbox fixture:', { before: 5, after: 4, updateMs })
+  await launcher.click()
+  const failedRow = inbox.getByRole('button', { name: /Prepare the announcement/ })
+  await failedRow.waitFor()
+  const retryStart = performance.now()
+  await projects.transitionTask(workspace.id, interrupted.id, { to: 'ready' }, command)
+  await failedRow.waitFor({ state: 'detached', timeout: 1800 })
+  await expect.poll(() => launcher.getAttribute('aria-label'), { timeout: 1800 }).toBe('Project inbox, 3 need attention')
+  expect(performance.now() - retryStart).toBeLessThan(2000)
+  await boardEntry.click()
+  await board.getByText('3 need your attention', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Back to graph', exact: true }).click()
+  await graph.waitFor()
+  expect(errors).toEqual([])
+  if (path !== undefined) {
+    await writeFile(join(path, 'counts.json'), JSON.stringify({ before: 5, after: 4, updateMs }, null, 2) + '\n')
+  }
+}, 150_000)
+
+it('drops superseded recovery when a replacement plan receives its own item', async () => {
+  const host = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Revised project')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const command = { actor: 'inbox-fixture', commandId: 'replace-plan', correlationId: sessionId }
+  const makePlan = (title: string, seq: number) => projects.plan(id, {
+    goal: title, constraints: [], steps: [
+      { title, acceptance: 'Collect confirmation' },
+      { title: 'Summarize', acceptance: 'Record the confirmation' },
+    ],
+  }, seq, command)
+  await makePlan('Original release step', 10)
+  const step = projects.listTasks(id)[0]!
+  await projects.startRun(id, step.id, { executor: sessionId }, command)
+  await projects.interruptRuns(id, sessionId)
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 900)
+  await page.goto(host.authenticatedUrl)
+  const launcher = page.getByRole('button', { name: /^Project inbox,/ })
+  await launcher.click()
+  const inbox = page.getByRole('main', { name: 'Project inbox', exact: true })
+  const retryHint = inbox.getByText('Inspect the interruption, then continue in the project conversation.', { exact: true })
+  await retryHint.waitFor()
+  await inbox.getByRole('button', { name: /Original release step/ }).waitFor()
+
+  const revision = await makePlan('New release step', 20)
+  const ready = projects.listTasks(id).find(task => task.plan?.revision === revision.revision && task.status === 'ready')!
+  await projects.transitionTask(id, ready.id, { to: 'blocked', missing: ['New release date'] }, command)
+  await inbox.getByRole('button', { name: /New release step.*New release date/ }).waitFor()
+  expect(await inbox.getByRole('region', { name: 'Interrupted or failed' }).getByRole('button').count()).toBe(0)
+  expect(await retryHint.count()).toBe(0)
+  expect(await launcher.getAttribute('aria-label')).toBe('Project inbox, 1 need attention')
+}, 90_000)
+
+it('returns to the graph and drops the previous project count when selecting another project', async () => {
+  const host = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => host.close())
+  const paths = ['Release alpha', 'Release beta'].map(name => join(host.workspaceCwd, name))
+  for (const path of paths) await mkdir(path)
+  const alpha = await host.ctx.workspaceRegistry.create(paths[0]!, 'Release alpha')
+  const beta = await host.ctx.workspaceRegistry.create(paths[1]!, 'Release beta')
+  await host.ctx.sessionController.create({ workspaceId: alpha.id, projectConversation: true })
+  await host.ctx.sessionController.create({ workspaceId: beta.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 900)
+  await page.goto(host.authenticatedUrl)
+  const graph = page.getByRole('main', { name: 'Project graph', exact: true })
+  await graph.waitFor()
+  const openProject = async (title: string) => {
+    const nav = page.getByRole('navigation', { name: 'Global panels', exact: true })
+    await nav.hover()
+    await nav.getByRole('button', { name: 'Projects', exact: true }).click()
+    const shelf = page.getByRole('main', { name: 'Projects', exact: true })
+    const book = shelf.getByRole('button', { name: title, exact: true })
+    if (await book.getAttribute('aria-pressed') !== 'true') await book.click()
+    await shelf.getByRole('button', { name: 'Open project', exact: true }).click()
+    await graph.getByRole('button', { name: 'Project · ' + title, exact: true }).waitFor()
+  }
+  await openProject('Release alpha')
+  await host.ctx.workspaceRegistry.projects.begin(alpha.id, { id: 'effect', tool: 'write', argsHash: 'args' })
+  const launcher = page.getByRole('button', { name: /^Project inbox,/ })
+  await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Project inbox, 1 need attention')
+  await launcher.click()
+  await page.getByRole('main', { name: 'Project inbox', exact: true }).waitFor()
+  await openProject('Release beta')
+  expect(await launcher.getAttribute('aria-current')).toBeNull()
+  expect(await launcher.getAttribute('aria-label')).toBe('Project inbox, 0 need attention')
+  await launcher.click()
+  await page.getByText('Nothing needs your attention right now', { exact: true }).waitFor()
+}, 90_000)

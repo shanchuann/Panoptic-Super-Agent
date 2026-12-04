@@ -1,10 +1,11 @@
 /** Project timeline navigation and recorded milestones. */
 import { useState } from 'react'
-import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
+import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import { BeUiTimeline, Button, IconClockOutlineRegular, IconWorkspaceTreeOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
+import type { ProjectView } from './stores.ts'
 import css from './ProjectTimeline.module.css'
 import toolbar from './ProjectToolbar.module.css'
 
@@ -12,16 +13,16 @@ import toolbar from './ProjectToolbar.module.css'
  * @returns a timeline launcher while a project is available.
  */
 export function ProjectTimelineLauncher({
-  wide, className, useWorkspaces, usePanelInfo, useTimelineProject, openTimeline, t,
+  wide, className, useWorkspaces, usePanelInfo, useProjectView, openTimeline, t,
 }: PropsRuntime<'sidebar.project.timeline'> & PropsLocale<'projectGraph'> & {
   useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>
-  useTimelineProject: SnapshotSelectorHook<WorkspaceId | undefined>
+  useProjectView: SnapshotSelectorHook<ProjectView | undefined>
   openTimeline: () => void
 }) {
-  const hasProjects = useWorkspaces(s => s.items.length > 0)
+  const items = useWorkspaces(s => s.items)
   const visible = usePanelInfo(info => info.activePanelId === null && info.projectHistory === undefined)
-  const current = useTimelineProject(id => id !== undefined)
-  if (!hasProjects) return null
+  const current = useProjectView(view => view?.kind === 'timeline' && items.some(item => item.workspaceId === view.workspaceId))
+  if (items.length === 0) return null
   return <Tooltip label={t('timeline')} disabled={wide}>
     <button type="button" className={className} aria-label={t('timeline')}
       aria-current={visible && current ? 'page' : undefined} onClick={openTimeline}>

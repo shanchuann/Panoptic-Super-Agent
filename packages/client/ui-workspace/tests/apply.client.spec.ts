@@ -28,6 +28,8 @@ import { RowActionToast } from '../src/client/session-actions/RowActionToast.tsx
 import type { ArchiveToastInjected, ToastDisplayInjected } from '../src/client/contract/toast.ts'
 import { SessionIdMenuItem } from '../src/client/session-actions/SessionId.tsx'
 import { WorkspacePicker } from '../src/client/WorkspacePicker.tsx'
+import type { ProjectView } from '../src/client/stores.ts'
+import { ProjectInboxLauncher, type ProjectInboxCount } from '../src/client/ProjectInbox.tsx'
 import { FLAT_SESSION_ORDER_KEY } from '../src/client/stores.ts'
 import { UNGROUPED_KEY } from '../src/client/tree.ts'
 import { apply as hostApply } from '../src/index.ts'
@@ -80,7 +82,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
   }))
   const rename = vi.fn(async () => ({}))
   const selectPanel = vi.fn()
-  ctx.provide('layout', { selectPanel, beginNavigation: () => new AbortController().signal })
+  ctx.provide('layout', { selectPanel, locateProjectHistory: vi.fn(), beginNavigation: () => new AbortController().signal })
   const search = vi.fn(async () => ({
     ok: true as const,
     value: { items: [{ sessionId: 'session' as never, snippet: 'match' }], hasMore: false },
@@ -216,6 +218,60 @@ function viewInstance(slots: SlotRegistry) {
 const settled = (): Promise<void> => new Promise((resolve) => { setTimeout(resolve, 0) })
 
 describe('ui-workspace apply', () => {
+  it('replaces the project view on navigation and restores the camera when switching projects', async () => {
+    vi.stubGlobal('__PANOPTIC_PROJECT_HOME__', true)
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const b = await bench()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    b.ctx.provide('remote.workspace', {} as never)
+    const first = workspace('one', [])
+    const second = workspace('two', [])
+    b.setWorkspaces(workspaceState([first, second]))
+    b.slots.register({
+      name: 'root',
+      children: {
+        'conversation.projectGraph': { kind: 'single', scope: 'session-maybe' },
+        'sidebar.project.search': { kind: 'single', scope: 'root' },
+        'sidebar.project.board': { kind: 'single', scope: 'root' },
+        'sidebar.project.inbox': { kind: 'single', scope: 'root' },
+        'sidebar.project.timeline': { kind: 'single', scope: 'root' },
+      },
+    } as never, () => null)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const graph = faceOf(b.slots.entries('conversation.projectGraph')[0]!) as {
+      hooks: { projectView: HostObservable<ProjectView | undefined>; projectCamera: HostObservable<{ scale: number }> }
+      closeProjectView: () => void
+      updateCamera: (update: (camera: { scale: number }) => { scale: number }) => void
+      publishInboxCount: (value: ProjectInboxCount) => void
+    }
+    const board = faceOf(b.slots.entries('sidebar.project.board')[0]!) as { openBoard: () => void }
+    const timeline = faceOf(b.slots.entries('sidebar.project.timeline')[0]!) as { openTimeline: () => void }
+    const inboxEntry = b.slots.entries('sidebar.project.inbox')[0]!
+    expect(inboxEntry.component).toBe(ProjectInboxLauncher)
+    const inbox = faceOf(inboxEntry) as { openInbox: () => void; hooks: { inboxCount: HostObservable<ProjectInboxCount | undefined> } }
+    const search = faceOf(b.slots.entries('sidebar.project.search')[0]!) as { openProject: (id: WorkspaceId) => void }
+    const view = graph.hooks.projectView
+    graph.updateCamera(camera => ({ ...camera, scale: 2 }))
+    board.openBoard()
+    expect(view.getSnapshot()).toEqual({ workspaceId: first.workspaceId, kind: 'board' })
+    timeline.openTimeline()
+    expect(view.getSnapshot()).toEqual({ workspaceId: first.workspaceId, kind: 'timeline' })
+    inbox.openInbox()
+    expect(view.getSnapshot()).toEqual({ workspaceId: first.workspaceId, kind: 'inbox' })
+    expect(inbox.hooks.inboxCount.getSnapshot()).toBeUndefined()
+    graph.publishInboxCount({ workspaceId: first.workspaceId, total: 5 })
+    expect(inbox.hooks.inboxCount.getSnapshot()).toEqual({ workspaceId: first.workspaceId, total: 5 })
+    expect(graph.hooks.projectCamera.getSnapshot().scale).toBe(2)
+    graph.closeProjectView()
+    expect(view.getSnapshot()).toBeUndefined()
+    board.openBoard()
+    search.openProject(second.workspaceId)
+    expect(view.getSnapshot()).toBeUndefined()
+    expect(graph.hooks.projectCamera.getSnapshot().scale).toBe(1)
+    timeline.openTimeline()
+    expect(view.getSnapshot()).toEqual({ workspaceId: second.workspaceId, kind: 'timeline' })
+  })
+
   it('keeps the host Loader entry inert', () => {
     expect(hostApply).not.toThrow()
   })

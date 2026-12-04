@@ -461,21 +461,80 @@ describe('project tasks and runs', () => {
     expect(projects.listTasks(id)[0]?.status).toBe('failed')
   })
 
+  it('clears interrupted recovery once a retry makes the task ready', async () => {
+    const { projects, workspace, primary } = await open('recovery-retried-task')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const run = await projects.startRun(id, task.id, { executor: primary }, command)
+    await projects.interruptRuns(id, primary)
+    expect(projects.recoverySummary(id)).toMatchObject({ run: { id: run.id }, next: 'retry-task-after-inspection' })
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    expect(projects.listTasks(id)[0]).toMatchObject({ runId: run.id, status: 'ready' })
+    expect(projects.recoverySummary(id)).toBeUndefined()
+  })
+
+  it('ignores superseded plan attempts and keeps failure recovery for the current plan', async () => {
+    const { projects, workspace, primary } = await open('recovery-superseded-plan')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const old = projects.listTasks(id)[0]!
+    const oldRun = await projects.startRun(id, old.id, { executor: primary }, command)
+    await projects.interruptRuns(id, primary)
+    await projects.plan(id, draft, 20, command)
+    expect(projects.readProject(id)?.runs).toMatchObject([{ id: oldRun.id, status: 'failed' }])
+    expect(projects.recoverySummary(id)).toBeUndefined()
+    const next = projects.listTasks(id).find(task => task.plan?.revision === 2 && task.status === 'ready')!
+    const run = await projects.startRun(id, next.id, { executor: primary }, command)
+    await projects.endRun(id, run.id, 'timed_out', command)
+    expect(projects.recoverySummary(id)).toMatchObject({
+      run: { id: run.id, taskId: next.id, status: 'timed_out' }, next: 'retry-task-after-inspection',
+    })
+  })
+
+  it('finds the most recent resumable task when a newer attempt has completed', async () => {
+    const { projects, workspace, primary } = await open('recovery-paused-standalone')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const step = projects.listTasks(id)[0]!
+    const standalone = await projects.createTask(id, { goalId: step.goalId, title: 'Confirm audience', acceptance: ['Get name'] }, command)
+    await projects.transitionTask(id, standalone.id, { to: 'ready' }, command)
+    const anchor = { ...command, sessionId: primary, turn: 3, step: 2 }
+    const paused = await projects.startRun(id, standalone.id, { executor: primary }, anchor)
+    await projects.finishTurn(id, anchor, 'completed')
+    const newer = await projects.startRun(id, step.id, { executor: primary }, command)
+    await projects.endRun(id, newer.id, 'succeeded', command, { ...receipt, sessionId: primary })
+    expect(projects.recoverySummary(id)).toMatchObject({ run: { id: paused.id, status: 'paused' }, next: 'resume-task' })
+  })
 
   it('lets the owner clear an unknown effect with a recorded approval and retains its finding', async () => {
     const { projects, workspace, primary } = await open('review-unknown-operation')
     const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const run = await projects.startRun(id, task.id, { executor: primary }, command)
+    await projects.interruptRuns(id, primary)
     await projects.begin(id, { id: 'opaque', callId: 'opaque-call', tool: 'pwsh', argsHash: 'args' })
     await projects.dispatchOperation(id, 'opaque')
     await projects.reconcileOperation(id, 'opaque', 'unknown', 'effect-not-confirmed')
+    expect(projects.recoverySummary(id)).toMatchObject({
+      run: { id: run.id }, next: 'inspect-and-review', outstanding: [{ id: 'opaque' }],
+    })
     await expect(projects.begin(id, { id: 'another', tool: 'write', argsHash: 'args' })).rejects.toThrow('unresolved project operation')
     const source = { ...command, sessionId: primary, turn: 1, step: 3 }
     await projects.reviewOperation(id, 'opaque', 'Read the destination; no output was found.', 'approval-1', source)
     expect(projects.pending(id)).toEqual([])
-    expect(projects.recoverySummary(id)?.review).toMatchObject({
-      operationId: 'opaque', findings: 'Read the destination; no output was found.', approvalId: 'approval-1',
+    expect(projects.recoverySummary(id)?.next).toBe('retry-task-after-inspection')
+    await projects.transitionTask(id, task.id, { to: 'ready' }, command)
+    const recovery = projects.recoverySummary(id)
+    expect(recovery).toMatchObject({
+      next: 'continue-with-reviewed-evidence', outstanding: [],
+      review: { operationId: 'opaque', findings: 'Read the destination; no output was found.', approvalId: 'approval-1' },
     })
-    expect(projects.readProject(id)?.audit.at(-1)).toMatchObject({ action: 'operation.reviewed', target: 'opaque', actor: 'fixture' })
+    expect(recovery?.run).toBeUndefined()
+    expect(projects.readProject(id)?.audit).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'operation.reviewed', target: 'opaque', actor: 'fixture' }),
+    ]))
   })
 
   it('registers a file version only from an active current run and reuses unchanged bytes', async () => {

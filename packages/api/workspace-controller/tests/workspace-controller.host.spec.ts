@@ -185,6 +185,30 @@ describe('WorkspaceController commands', () => {
       .projectGraph(workspaceId, signal)).toThrow(expect.objectContaining({ code: 'workspace/not-found' }))
   })
 
+  it('projects unsettled effects with the recorded details and preserves legacy entries', async () => {
+    const { controller, ctx, root } = await harness()
+    const { workspace: { workspaceId } } = await controller.create({ path: stageDir(root, 'operations') })
+    const projects = ctx.workspaceRegistry.projects
+    const signal = new AbortController().signal
+    const pending = () => controller.projectGraph(workspaceId, signal).pending
+    await projects.reserve(workspaceId)
+    expect(pending()).toEqual([])
+    await projects.begin(workspaceId, { id: 'old', tool: 'write', argsHash: 'old-args' })
+    expect(pending()).toEqual([{ id: 'old', tool: 'write' }])
+    await projects.settle(workspaceId, 'old', 'returned')
+    expect(pending()).toEqual([])
+
+    const details = { id: 'current', tool: 'write', target: 'report.txt', startedAt: 160, reason: 'requires inspection' }
+    await projects.begin(workspaceId, { ...details, argsHash: 'new-args', callId: 'effect' })
+    expect(pending()).toEqual([details])
+    await projects.dispatchOperation(workspaceId, details.id)
+    expect(pending()).toEqual([{ ...details, startedAt: expect.any(Number) }])
+    await projects.reconcileOperation(workspaceId, details.id, 'unknown', 'no receipt')
+    expect(pending()).toEqual([{ ...details, startedAt: expect.any(Number), reason: 'no receipt' }])
+    await projects.reconcileOperation(workspaceId, details.id, 'committed', 'verified-file')
+    expect(pending()).toEqual([])
+  })
+
   it('maps invalid paths, blank names, conflicts, and unknown ids to stable failures', async () => {
     const { controller, root } = await harness()
     const first = await controller.create({ path: stageDir(root, 'first') })

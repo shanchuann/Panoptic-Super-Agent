@@ -34,7 +34,6 @@ interface ProjectBoardData {
   byTask: ReadonlyMap<TaskId, BoardCard>
   done: number
   total: number
-  pending: number
   artifactCount: number
   files: { path: string; versions: Artifact[] }[]
 }
@@ -96,7 +95,6 @@ export function buildProjectBoard(data: WorkspaceProjectGraph | undefined, now: 
     byTask,
     done: columns.done.length,
     total: byTask.size,
-    pending: data?.pending.length ?? 0,
     artifactCount: artifacts.length,
     files: [...files].map(([path, versions]) => ({ path, versions: versions.toSorted((a, b) => b.version - a.version) })),
   }

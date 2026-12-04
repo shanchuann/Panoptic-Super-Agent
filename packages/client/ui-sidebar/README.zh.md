@@ -39,7 +39,7 @@ PCS 将全局面板、「更多」「项目」和「设置」放在工作区底�
 
 ### 全局面板入口
 
-在 Panoptic 中，「新项目」打开目录选择器，项目看板打开当前项目的只读看板。可选的 `sidebar.project.board` 插槽在项目时间线上方提供这一行。项目时间线打开当前项目的时间线。顶部「项目」入口紧跟「更多」，点击后进入项目选择页。
+在 Panoptic 中，新项目打开目录选择器。`sidebar.project.inbox`、`sidebar.project.board` 和 `sidebar.project.timeline` 依次提供收件箱、看板和时间线。收件箱显示当前项目的待处理计数。工作区操作栏的项目入口打开项目选择页。
 
 PCS 展开侧栏时，Panoptic Super 字标左侧使用 48px 的品牌图标，Windows 桌面标题栏内使用 40px。侧栏收起后，品牌图标移到工作区工具栏旁边。
 

@@ -48,6 +48,7 @@
     "tests/scaffold.ts",
     "tests/project-conversation.e2e.ts",
     "tests/project-board.e2e.ts",
+    "tests/project-inbox.e2e.ts",
     "tests/clock.e2e.ts",
     "tests/connection-recovery.e2e.ts",
     "tests/server-restart.e2e.ts",

@@ -107,7 +107,7 @@ export class WorkspaceController extends TypertRemoteService {
       throw new RemoteError('workspace/not-found', 'Project workspace is unavailable', { workspaceId })
     }
     const projects = this.ctx.workspaceRegistry.projects
-    const { plan, decisions, pendingOperations } = projects.context(workspaceId)
+    const { plan, decisions } = projects.context(workspaceId)
     const state = projects.readProject(workspaceId)
     const recovery = projects.recoverySummary(workspaceId)
     const tasks = state?.tasks ?? []
@@ -143,8 +143,9 @@ export class WorkspaceController extends TypertRemoteService {
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
       ...(state === undefined || tasks.length === 0 ? {} : {
-        runs: state.runs.map(({ id, taskId, status, executor, startedAt, endedAt, artifactIds }) => ({
+        runs: state.runs.map(({ id, taskId, status, executor, startedAt, endedAt, reason, artifactIds }) => ({
           id, taskId, status, executor, startedAt, ...(endedAt === undefined ? {} : { endedAt }),
+          ...(reason === undefined ? {} : { reason }),
           ...(artifactIds === undefined ? {} : { artifactIds }),
         })),
         artifacts: state.artifacts.map(({ id, runId, path, version, sha256, bytes, status }) => {
@@ -154,7 +155,11 @@ export class WorkspaceController extends TypertRemoteService {
         }),
       }),
       decisions: decisions.flatMap(({ key, value, sourceSeq }) => value === null ? [] : [{ key, value, sourceSeq }]),
-      pending: pendingOperations,
+      pending: (state?.operations ?? []).flatMap(({ id, tool, state, startedAt, target, reason }) =>
+        state === 'pending' || state === 'executing' || state === 'unknown' ? [{
+          id, tool, ...(startedAt === undefined ? {} : { startedAt }),
+          ...(target === undefined ? {} : { target }), ...(reason === undefined ? {} : { reason }),
+        }] : []),
       ...(recovery === undefined ? {} : { recovery }),
     }
   }
