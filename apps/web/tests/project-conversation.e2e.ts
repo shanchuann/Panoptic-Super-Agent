@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { setTimeout as wait } from 'node:timers/promises'
 import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -60,7 +61,10 @@ class ProjectAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   baselineReadSeq?: number
 
-  constructor(private readonly responses: readonly ProjectResponse[] = turns) { super() }
+  constructor(
+    private readonly responses: readonly ProjectResponse[] = turns,
+    private readonly beforeResponse?: (index: number) => Promise<void>,
+  ) { super() }
 
   override async listModels(provider: string) {
     return [
@@ -82,6 +86,7 @@ class ProjectAdapter extends LlmAdapter {
   }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (this.beforeResponse !== undefined) await this.beforeResponse(this.requests.length)
     this.requests.push(options)
     const next = this.responses[this.requests.length - 1]
     if (next === undefined) throw new Error('unexpected model request in project scenario')
@@ -223,6 +228,88 @@ it('stops a project at its step limit, retains evidence, and refuses an exhauste
     { kind: 'aborted', reason: { kind: 'hook', reason: 'project-limit' } },
   ])
 }, 120_000)
+
+it('preserves accepted queue and steering input when a model step reaches the limit', async () => {
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const adapter = new ProjectAdapter([
+    recoveryPlan, startTask, { name: 'read', args: { file_path: 'sample.txt' } },
+    { name: 'read', args: { file_path: 'sample.txt' } },
+  ], async (index) => {
+    if (index !== 3) return
+    entered.resolve(undefined)
+    await release.promise
+  })
+  const overlay = fileURLToPath(new URL('./fixtures/project-run-limits.overlay.yml', import.meta.url))
+  const host = await bootProjectFixture(adapter, undefined, overlay)
+  onTestFinished(async () => { release.resolve(undefined); await host.close() })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Pending project input')
+  await writeFile(join(workspace.path, 'sample.txt'), 'Test evidence\n')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const first = submitProjectFixture(host, sessionId, 'Start the inspection.')
+  await first.accepted
+  await Promise.race([entered.promise, first.settled.then(() => { throw new Error('The turn ended before its last admitted step.') })])
+  const queued = 'Summarize the findings when ready.'
+  const steering = 'Check the appendix as well.'
+  try {
+    for (const [mode, text] of [['queue', queued], ['steer', steering]] as const) {
+      await expect(host.ctx.sessionController.prompt({
+        sessionId, requestId: randomUUID() as SessionRequestId, mode, content: [{ type: 'text', text }],
+      }, new AbortController().signal)).resolves.toMatchObject({ accepted: true })
+    }
+  } finally { release.resolve(undefined) }
+  await first.settled
+  const agent = host.ctx.agents.get(sessionId)
+  if (agent === undefined) throw new Error('Expected the project Agent')
+  await agent.whenIdle()
+  expect(adapter.requests).toHaveLength(4)
+  expect(agent.inbox.nextStep).toHaveLength(0)
+  expect(agent.inbox.nextTurn.map(message => message.content)).toEqual([
+    [{ type: 'text', text: steering }], [{ type: 'text', text: queued }],
+  ])
+  expect(host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.runs[0]).toMatchObject({
+    status: 'limit_stopped', reason: 'step-limit', steps: 2,
+  })
+}, 90_000)
+
+it('stops an approved tool before dispatch when approval outlasts the run deadline', async () => {
+  const name = 'project_fixture_late_approval'
+  const execute = vi.fn(async () => 1)
+  const adapter = new ProjectAdapter([recoveryPlan, startTask, { name, args: {} }])
+  const overlay = fileURLToPath(new URL('./fixtures/project-run-deadline.overlay.yml', import.meta.url))
+  const host = await bootProjectFixture(adapter, undefined, overlay)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Late approval')
+  const projects = host.ctx.workspaceRegistry.projects
+  host.ctx.effect(() => host.ctx.tools.register({
+    name,
+    description: 'Return a fixture value after approval.',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'integer' }, render: () => [] },
+    execute,
+  }))
+  const approve = vi.fn(async (signal?: AbortSignal) => {
+    const run = projects.readProject(workspace.id)?.runs[0]
+    if (run === undefined) throw new Error('Expected a running project task')
+    const remaining = run.startedAt + 5_001 - Date.now()
+    if (remaining <= 0) throw new Error('Expected approval to begin before the deadline')
+    await wait(remaining, undefined, signal === undefined ? undefined : { signal })
+    return 'allowed-once' as const
+  })
+  host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
+    request.toolName === name ? approve(request.signal) : next(), { prepend: true }))
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const turn = submitProjectFixture(host, sessionId, 'Start the task and request the fixture operation.')
+  await turn.accepted
+  await turn.settled
+  expect(approve).toHaveBeenCalledTimes(1)
+  expect(execute).not.toHaveBeenCalled()
+  expect(projects.readProject(workspace.id)).toMatchObject({
+    runs: [{ status: 'limit_stopped', reason: 'duration-limit', steps: 1 }],
+    tasks: [{ status: 'failed' }, { status: 'backlog' }],
+    operations: [],
+  })
+}, 90_000)
 
 async function openProject(page: Page): Promise<void> {
   const row = page.getByRole('treeitem').filter({ hasText: 'project-one' }).first()

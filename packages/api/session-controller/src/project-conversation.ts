@@ -10,7 +10,7 @@ import type {} from '@deepseek-ai/dsh-jobs'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
-import { TOOL_ABORTED, defineTool, type ToolExecutionSuccess, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, type ToolExecutionSuccess, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
 
@@ -40,6 +40,7 @@ async function projectTool<T>(operation: () => Promise<T>): Promise<T> {
 }
 
 const PROJECT_LIMIT = 'project-limit'
+const PROJECT_LIMIT_MESSAGE = 'The project Run reached its execution limit.'
 
 function runEndReason(reason: TurnEndReason): 'completed' | 'user' | 'disposed' | 'error' | 'interrupted' | typeof PROJECT_LIMIT {
   if (reason.kind === 'aborted') {
@@ -270,7 +271,17 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
     }
     await projects.interruptRuns(projectId, agent.id)
-    scope.on('agent/pre-step', async ({ agent: current, turn, step, signal }, next) => {
+    const stopForLimit = () => agent.cancel({ kind: 'hook', reason: PROJECT_LIMIT }, { keepInbox: true })
+    const checkToolLimit = async (exec: Pick<ToolRunContext, 'agent' | 'signal'>): Promise<boolean> => {
+      const requested = position
+      if (exec.agent?.id !== agent.id || requested === undefined) return false
+      await settlements
+      exec.signal.throwIfAborted()
+      if (!await projects.guardRun(projectId, requested, 'tool')) return false
+      stopForLimit()
+      return true
+    }
+    scope.on('agent/pre-step', async ({ agent: current, messages, turn, step, signal }, next) => {
       if (current.id !== agent.id) return next()
       await settlements
       signal.throwIfAborted()
@@ -279,7 +290,10 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       const decision = await next()
       signal.throwIfAborted()
       if (decision.kind === 'enter' && await projects.guardRun(projectId, requested, 'step')) {
-        agent.cancel({ kind: 'hook', reason: PROJECT_LIMIT })
+        signal.throwIfAborted()
+        const userInput = messages.filter(message => message.source.kind === 'user')
+        if (userInput.length > 0) agent.inbox.splice('next-turn', 0, 0, userInput)
+        stopForLimit()
       }
       return decision
     })
@@ -306,15 +320,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     }))
 
     scope.on('tools/pre-execute', async (exec, next) => {
-      const requested = position
-      if (exec.agent?.id === agent.id && requested !== undefined) {
-        await settlements
-        exec.signal.throwIfAborted()
-        if (await projects.guardRun(projectId, requested, 'tool')) {
-          agent.cancel({ kind: 'hook', reason: PROJECT_LIMIT })
-          return { kind: 'deny', reason: 'The project Run reached its execution limit.' }
-        }
-      }
+      if (await checkToolLimit(exec)) return { kind: 'deny', reason: PROJECT_LIMIT_MESSAGE }
       const decision = await next()
       if (decision.kind !== 'allow' || exec.agent?.id !== agent.id) return decision
       if (registry.get(projectId) === undefined) return { kind: 'deny', reason: 'project registration was removed' }
@@ -334,6 +340,13 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     })
 
     scope.on('tools/execute', async (exec, next) => {
+      if (await checkToolLimit(exec)) {
+        return {
+          isError: true,
+          error: { message: PROJECT_LIMIT_MESSAGE, info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } },
+          content: [{ type: 'text', text: PROJECT_LIMIT_MESSAGE }],
+        }
+      }
       if (exec.parent !== undefined || exec.agent?.id !== agent.id
         || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name) || PROJECT_TOOLS.has(exec.name)) return next()
       await settlements

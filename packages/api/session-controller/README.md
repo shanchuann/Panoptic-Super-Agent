@@ -129,7 +129,7 @@ No direct effect; model requests remain owned by the Agent and LLM packages.
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Project wall-clock limits are checked before each model step and tool admission. A single in-flight call relies on its own timeout policy until it returns.
+- Project wall-clock limits are checked before model steps and tool admission, and again at dispatch after any approval. An in-flight tool relies on its own timeout policy. A project limit stop preserves pending prompts and returns user messages claimed by the denied step to the next-turn queue.
 
 - A single summary, the query provider's own enumeration, final sorting, and response serialization can exceed the list work-slice target; it is not a hard Host latency bound.
 - The image byte cap does not validate decoded dimensions or pixel count.
