@@ -16,8 +16,8 @@ export function formatRunReason(reason: string, t: PropsLocale<'projectGraph'>['
 
 /** Simplified Chinese project graph dictionary. */
 export const graphZh = {
-  workbench: '多智能体协作', workbenchMembers: '团队成员', workbenchFeed: '协作事件流', workbenchTasks: '团队任务',
-  workbenchType: '事件类型', workbenchAll: '全部', workbenchHistory: '项目历史', workbenchReturn: '返回协作工作台', workbenchScopes: '写入范围',
+  workbench: '协作工作台', workbenchMembers: '团队成员', workbenchFeed: '协作事件流', workbenchTasks: '团队任务',
+  workbenchType: '事件类型', workbenchAll: '全部', workbenchHistory: '工作区历史', workbenchReturn: '返回协作工作台', workbenchScopes: '写入范围',
   workbenchEmpty: '还没有团队活动，可在下方和项目主智能体继续对话。', workbenchLoading: '正在读取协作记录',
   workbenchFailed: '无法读取协作记录', workbenchNoEvents: '没有符合条件的事件', workbenchOriginalUnavailable: '原文不可用',
   'workbench.member.idle': '空闲', 'workbench.member.running': '运行中', 'workbench.member.inactive': '未运行',
@@ -143,8 +143,8 @@ export const graphZh = {
 
 /** English project graph dictionary. */
 export const graphEn: Record<keyof typeof graphZh, string> = {
-  workbench: 'Multi-agent collaboration', workbenchMembers: 'Members', workbenchFeed: 'Collaboration feed', workbenchTasks: 'Team tasks',
-  workbenchType: 'Event type', workbenchAll: 'All', workbenchHistory: 'Project history', workbenchReturn: 'Back to the workbench', workbenchScopes: 'Write scopes',
+  workbench: 'Workbench', workbenchMembers: 'Members', workbenchFeed: 'Collaboration feed', workbenchTasks: 'Team tasks',
+  workbenchType: 'Event type', workbenchAll: 'All', workbenchHistory: 'Workspace history', workbenchReturn: 'Back to the workbench', workbenchScopes: 'Write scopes',
   workbenchEmpty: 'No team activity yet. You can continue with the project Lead below.', workbenchLoading: 'Loading collaboration',
   workbenchFailed: 'Could not load collaboration', workbenchNoEvents: 'No matching events', workbenchOriginalUnavailable: 'Original unavailable',
   'workbench.member.idle': 'Idle', 'workbench.member.running': 'Running', 'workbench.member.inactive': 'Inactive',

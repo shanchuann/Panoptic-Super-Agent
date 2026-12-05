@@ -53,7 +53,7 @@ On devices without hover, Workspace rows keep their menu and New Session control
 
 ### Project collaboration
 
-The opt-in project workbench appears between the project inbox and board. It uses the primary project conversation's composer and keeps the team roster, collaboration feed, and team tasks read-only. The client shows an empty team until a live team projection is connected.
+The Workbench appears between Inbox and Board only when a Host-loaded plugin publishes an enabled workbench projection. It uses the workspace's primary conversation composer and shows the team roster, collaboration feed, and team tasks as read-only. The first phase uses a test-only provider; the shipped profile has no workbench provider.
 
 ### Search
 

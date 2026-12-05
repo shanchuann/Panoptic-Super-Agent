@@ -6,23 +6,27 @@ import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-
 import { Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import { type ProjectView } from './stores.ts'
-import { emptyWorkbench, workbenchEventKinds, workbenchFeed, type WorkbenchEvent, type WorkbenchRead, type WorkbenchTask } from './project-workbench.ts'
+import { emptyWorkbench, workbenchEventKinds, workbenchFeed, type WorkbenchEvent, type WorkbenchRead, type WorkbenchSnapshot, type WorkbenchTask } from './project-workbench.ts'
 import css from './ProjectWorkbench.module.css'
 import toolbar from './ProjectToolbar.module.css'
 
 /** @param props - sidebar row, current view, and workbench navigation.
  * @returns a workbench launcher when a project exists.
  */
-export function ProjectWorkbenchLauncher({ wide, className, useWorkspaces, usePanelInfo, useProjectView, openWorkbench, t }:
+export function ProjectWorkbenchLauncher({
+  wide, className, useWorkspaces, usePanelInfo, useProjectView, useWorkbenchSnapshot, openWorkbench, t,
+}:
   PropsRuntime<'sidebar.project.workbench'> & PropsLocale<'projectGraph'> & {
     useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot>
     useProjectView: SnapshotSelectorHook<ProjectView | undefined>
+    useWorkbenchSnapshot: SnapshotSelectorHook<WorkbenchSnapshot>
     openWorkbench: () => void
   }) {
   const items = useWorkspaces(state => state.items)
   const visible = usePanelInfo(info => info.activePanelId === null && info.projectHistory === undefined)
   const current = useProjectView(view => view?.kind === 'workbench' && items.some(item => item.workspaceId === view.workspaceId))
-  if (items.length === 0) return null
+  const enabled = useWorkbenchSnapshot(snapshot => snapshot.enabled)
+  if (!enabled || items.length === 0) return null
   return <Tooltip label={t('workbench')} disabled={wide}>
     <button type="button" className={className} aria-label={t('workbench')}
       aria-current={visible && current ? 'page' : undefined} onClick={openWorkbench}>

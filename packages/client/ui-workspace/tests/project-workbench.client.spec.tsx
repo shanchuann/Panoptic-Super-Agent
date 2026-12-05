@@ -62,7 +62,7 @@ it('filters, locates records and restores keyboard focus after inspecting a task
   fireEvent.keyDown(dialog, { key: 'Escape', code: 'Escape' })
   await expect.poll(() => screen.queryByRole('dialog')).toBeNull()
   await expect.poll(() => document.activeElement).toBe(trigger)
-  fireEvent.click(screen.getByRole('button', { name: 'Project history' }))
+  fireEvent.click(screen.getByRole('button', { name: 'Workspace history' }))
   expect(openHistory).toHaveBeenCalledOnce()
 })
 

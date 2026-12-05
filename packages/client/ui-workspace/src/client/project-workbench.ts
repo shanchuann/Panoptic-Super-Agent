@@ -1,5 +1,7 @@
 /** Data read by the workbench from team and project projections. */
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
 
 /** A member identity that can open its existing session. */
 export interface WorkbenchMember {
@@ -57,6 +59,32 @@ export type WorkbenchRead =
   | { readonly status: 'loading' | 'unavailable' }
   | { readonly status: 'ready'; readonly projection: WorkbenchProjection }
   | { readonly status: 'error' | 'offline'; readonly projection?: WorkbenchProjection }
+
+/** Read-only availability and per-workspace collaboration data. */
+export interface WorkbenchSnapshot {
+  readonly enabled: boolean
+  readonly projects: ReadonlyMap<WorkspaceId, WorkbenchRead>
+}
+
+/** Optional provider; a Host-composed plugin supplies the client projection. */
+export interface WorkbenchSource {
+  readonly snapshot: HostObservable<WorkbenchSnapshot>
+  /**
+   * Request another read after a projection failure.
+   * @param workspaceId - Workspace whose snapshot can be retried.
+   */
+  retry(workspaceId: WorkspaceId): void
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Collaboration data and availability from the optional provider. */
+    projectWorkbench: WorkbenchSource
+  }
+}
+
+/** Hidden workbench when the Host has composed no provider. */
+export const disabledWorkbench: WorkbenchSnapshot = { enabled: false, projects: new Map() }
 
 /** Projection for a project with no connected team. */
 export const emptyWorkbench: WorkbenchProjection = { members: [], tasks: [], teamEvents: [], projectEvents: [] }

@@ -13,7 +13,7 @@ import { attachProjectRipple } from './project-ripple.ts'
 import { ProjectTimeline } from './ProjectTimeline.tsx'
 import { ProjectBoard } from './ProjectBoard.tsx'
 import { ProjectWorkbench } from './ProjectWorkbench.tsx'
-import { emptyWorkbench, type WorkbenchRead } from './project-workbench.ts'
+import type { WorkbenchRead, WorkbenchSnapshot } from './project-workbench.ts'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import { ProjectInbox, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { buildProjectBoard } from './project-board.ts'
@@ -35,12 +35,14 @@ type GraphFace = {
     projectGraphSelection: HostObservable<WorkspaceId | undefined>
     projectCamera: HostObservable<GraphCamera>
     projectView: HostObservable<ProjectView | undefined>
+    workbenchSnapshot: HostObservable<WorkbenchSnapshot>
   }
   updateCamera: UpdateCamera
   closeProjectView: () => void
-  workbench?: {
+  workbench: {
     openHistory: (workspaceId: WorkspaceId) => void
     openSession: (session: SessionTarget, seq?: number) => void
+    retry: (workspaceId: WorkspaceId) => void
   }
   publishInboxCount: (value: ProjectInboxCount) => void
   closeHistory: () => void
@@ -283,13 +285,16 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  * @returns the main panel.
  */
 export function ProjectGraph({
-  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, updateCamera, usePanelInfo,
+  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, useWorkbenchSnapshot, updateCamera, usePanelInfo,
   sessionId, inputActions, closeHistory, closeProjectView, openConversation, readGraph, publishInboxCount, workbench,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
   const camera = useProjectCamera(value => value)
   const view = useProjectView(value => value)
+  const workbenchRead = useWorkbenchSnapshot(snapshot => snapshot.enabled && view?.kind === 'workbench'
+    ? snapshot.projects.get(view.workspaceId) : undefined)
+  const workbenchEnabled = useWorkbenchSnapshot(snapshot => snapshot.enabled)
   const project = items.find(item => item.workspaceId === selection) ?? (view?.kind === 'workbench' ? undefined : items[0])
   const history = usePanelInfo(info => sessionId !== undefined && info.projectHistory?.sessionId === sessionId
     ? info.projectHistory : undefined)
@@ -385,18 +390,14 @@ export function ProjectGraph({
       }}>{t(retrying ? 'retrying' : 'retry')}</Button>
     </div>
   )
-  if (workbench !== undefined && view?.kind === 'workbench' && !historyOpen) {
-    let read: WorkbenchRead
-    if (workspaceId !== view.workspaceId || snapshot?.failed === 'unavailable') read = { status: 'unavailable' }
-    else if (snapshot?.failed !== undefined) read = { status: snapshot.failed }
-    else if (snapshot === undefined) read = { status: 'loading' }
-    else read = { status: 'ready', projection: emptyWorkbench }
+  if (workbenchEnabled && view?.kind === 'workbench' && !historyOpen) {
+    const read: WorkbenchRead = workspaceId === view.workspaceId ? workbenchRead ?? { status: 'loading' } : { status: 'unavailable' }
     return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
       read={read} onBack={closeProjectView} openHistory={() => { workbench.openHistory(view.workspaceId) }}
       openSession={workbench.openSession} openRecord={(position, seq) => {
         const item = nodes.find(node => node.id === 'task:' + String(position))
         if (item !== undefined) select(seq === undefined ? item : { ...item, seq })
-      }} retry={() => { setRetry(n => n + 1) }} t={t} />
+      }} retry={() => { workbench.retry(view.workspaceId) }} t={t} />
   }
   if (boardOpen && project !== undefined) {
     return <ProjectBoard key={project.workspaceId} project={project} model={board} attentionCount={inbox.total}
