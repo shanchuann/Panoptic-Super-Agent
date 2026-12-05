@@ -114,6 +114,44 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await details.getByText('reports/release.md', { exact: true }).waitFor()
   await details.getByRole('button', { name: /View record.*18/ }).waitFor()
   await capture('details-1680')
+  const checkDetailsSizing = async (theme: 'light' | 'dark' | 'accent') => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    expect((await details.boundingBox())?.width).toBe(640)
+    if (theme === 'light') await capture('details-light-1280')
+
+    const shortHeight = 320
+    await page.setViewportSize({ width: 860, height: shortHeight })
+    const close = details.getByRole('button', { name: 'Close', exact: true })
+    const closeBeforeScroll = await close.boundingBox()
+    expect(closeBeforeScroll?.y).toBeGreaterThanOrEqual(0)
+    expect(closeBeforeScroll === null ? Infinity : closeBeforeScroll.y + closeBeforeScroll.height).toBeLessThanOrEqual(shortHeight)
+    const panel = await details.boundingBox()
+    expect(panel?.width).toBe(640)
+    expect(panel === null ? Infinity : panel.y + panel.height).toBeLessThanOrEqual(shortHeight)
+    if (theme !== 'light') await capture(`details-${theme}-860`)
+    const rail = await details.evaluate((dialog) => {
+      const scroll = [...dialog.querySelectorAll('div')].find(element => getComputedStyle(element).overflowY === 'auto')
+      if (scroll === undefined) throw new Error('Task details have no scrollable body')
+      const { scrollHeight, clientHeight } = scroll
+      scroll.scrollTop = scrollHeight
+      return {
+        scrollTop: scroll.scrollTop,
+        scrollHeight,
+        clientHeight,
+        width: getComputedStyle(scroll, '::-webkit-scrollbar').width,
+        thumb: getComputedStyle(scroll, '::-webkit-scrollbar-thumb').backgroundColor,
+        track: getComputedStyle(scroll, '::-webkit-scrollbar-track').backgroundColor,
+      }
+    })
+    expect(rail.scrollHeight).toBeGreaterThan(rail.clientHeight)
+    expect(rail.scrollTop).toBeGreaterThan(0)
+    expect(rail).toMatchObject({ width: '8px', track: 'rgba(0, 0, 0, 0)' })
+    expect(await close.boundingBox()).toEqual(closeBeforeScroll)
+    if (theme === 'light') await capture('details-light-860')
+    await page.setViewportSize({ width: 1680, height: 900 })
+    return rail.thumb
+  }
+  const lightDetailsThumb = await checkDetailsSizing('light')
   await page.keyboard.press('Escape')
   await details.waitFor({ state: 'hidden' })
   await expect.poll(() => verifying.evaluate(element => document.activeElement === element)).toBe(true)
@@ -146,12 +184,24 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   const accentRail = await readInboxRail()
   expect(accentRail.thumb).not.toBe(darkRail.thumb)
   expect(accentRail.width).toBe(darkRail.width)
+  const checkThemedDetails = async (theme: 'dark' | 'accent') => {
+    await verifying.press('Space')
+    await details.waitFor()
+    const thumb = await checkDetailsSizing(theme)
+    await page.keyboard.press('Escape')
+    await details.waitFor({ state: 'hidden' })
+    return thumb
+  }
+  const accentDetailsThumb = await checkThemedDetails('accent')
   await capture('accent-dark-1680')
   await page.evaluate(() => {
     document.body.style.removeProperty('--pcs-accent')
     document.body.removeAttribute('data-pcs-accent')
   })
   expect(await readInboxRail()).toEqual(darkRail)
+  const darkDetailsThumb = await checkThemedDetails('dark')
+  expect(darkDetailsThumb).not.toBe(lightDetailsThumb)
+  expect(accentDetailsThumb).not.toBe(darkDetailsThumb)
   await capture('dark-1680')
   await page.setViewportSize({ width: 860, height: 900 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(860)

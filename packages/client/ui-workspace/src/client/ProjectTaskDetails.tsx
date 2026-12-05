@@ -45,7 +45,8 @@ export function ProjectTaskDetails({ card, byTask, openRecord, recordLabel, onCl
   const noRecords = t('boardNone')
   const dependencies = card?.task.blockedBy?.map(key => byTask.get(key)?.task.title ?? key) ?? []
   const evidence = card?.task.evidenceItems ?? (card?.task.evidence === undefined ? [] : [card.task.evidence])
-  return <Modal open={card !== undefined} title={card?.task.title ?? ''} closeLabel={t('boardClose')} onClose={onClose}>
+  return <Modal open={card !== undefined} title={card?.task.title ?? ''} closeLabel={t('boardClose')} onClose={onClose}
+    className={css.taskDialog ?? ''} contentClassName={css.taskDialogContent ?? ''}>
     {card !== undefined && <div className={css.details}>
       <p className={css.state} data-task-state={card.task.status}>{t(`taskStatus.${card.task.status}`)}</p>
       <Entries heading={t('boardChecks')} rows={card.criteria} empty={noRecords} />

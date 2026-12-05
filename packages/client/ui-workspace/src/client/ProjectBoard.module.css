@@ -14,7 +14,6 @@
   min-height: 0;
   overflow: auto;
   padding: clamp(16px, 3vw, 36px);
-  scrollbar-width: thin;
 }
 
 .heading {
@@ -36,7 +35,6 @@
   gap: 10px;
   overflow-x: auto;
   padding: 3px 3px 12px;
-  scrollbar-width: thin;
 }
 .lane {
   min-width: 0;
@@ -102,6 +100,19 @@
 .empty { padding-block: 30px; }
 .next { margin-block: 12px 6px; font-size: 13px; }
 .readOnly { margin-block: 10px 0; font-size: 12px; }
+
+.taskDialog[role='dialog'] {
+  width: min(640px, 100%);
+  max-height: 100%;
+}
+
+.taskDialogContent { min-height: 0; }
+
+/* Keep the title and close button above the scrollable details. */
+.taskDialogContent > :has(> .details) {
+  min-height: 0;
+  overflow-y: auto;
+}
 
 .details { display: grid; gap: 14px; overflow-wrap: anywhere; }
 .details :is(h3, p, ul) { margin: 0; }
