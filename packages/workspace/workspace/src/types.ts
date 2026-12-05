@@ -24,6 +24,34 @@ export type ProjectRunId = Branded<'ProjectRunId'>
 /** Project-local artifact version identity. */
 export type ProjectArtifactId = Branded<'ProjectArtifactId'>
 
+/** Trusted project role derived from the Team roster and the Session's parent. */
+export interface ProjectTeamActor {
+  readonly sessionId: SessionId
+  readonly teamId: SessionId
+  readonly role: 'lead' | 'member'
+}
+
+/** Cancel cause for closing a child after its Agent and jobs have drained. */
+export const projectChildClosure = 'project-child-closure'
+
+/** Host provider for the optional project's Team membership. */
+export interface ProjectTeamIdentity {
+  /**
+   * Resolve the actor from the live Lead roster.
+   * @param sessionId - Exact Session id published by the Host Agent registry.
+   * @param leadId - Candidate Lead from the immutable parent, or the Session itself.
+   * @returns The actor, if the enabled Team recognizes the Session.
+   */
+  actorOf(sessionId: SessionId, leadId: SessionId): ProjectTeamActor | undefined
+  /**
+   * Drain active owners and settle the mapped child tasks before parent closure.
+   * @param leadId - Primary Session authorizing child cleanup.
+   * @param parentId - Project task whose child work must close.
+   * @param reason - The owner approved cancellation or a replacement plan.
+   */
+  closeChildren(leadId: SessionId, parentId: ProjectTaskId, reason: 'cancelled' | 'superseded'): Promise<void>
+}
+
 /** Durable project task state. */
 export type ProjectTaskStatus =
   | 'backlog' | 'ready' | 'assigned' | 'running' | 'waiting_input' | 'verifying' | 'done' | 'blocked' | 'cancelled' | 'failed'
@@ -89,6 +117,12 @@ declare module '@deepseek-ai/dsh-typert-protocol' {
  * runtime), and `schedule` (the Schedule plugin).
  */
 export interface SessionActivityKindMap {}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    projectTeamIdentity: ProjectTeamIdentity
+  }
+}
 
 /** One activity family key. */
 export type SessionActivityKind = keyof SessionActivityKindMap

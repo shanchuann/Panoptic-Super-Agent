@@ -31,6 +31,10 @@ Run `dsh --profile web` for browser chat, model and settings management, and ses
 
 Start the GUI, open your browser, and start talking to the agent. The flags fine-tune the invocation.
 
+### Project workbench
+
+The project workbench is off by default. In a PCS Web profile, enable the experimental Agent Teams bundle through Plugins; then start from the checkout with `pnpm run start:web -- --port 3080 --patch ./packages/bundle/web-app/workbench.patch.yml`. In a project, the sidebar's Workbench entry opens the team roster, activity feed, and tasks over the existing project composer. Close PCS and omit the patch to hide the project workbench on the next start.
+
 ### Starting the Web GUI
 
 ```sh

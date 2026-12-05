@@ -1,0 +1,29 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-1a-recovery
+
+ ❯ apps/web/tests/project-workbench.e2e.ts (3 tests | 1 failed | 2 skipped) 36280ms
+   × records a member write under the assigned Run and reconciles the Run after restart 36279ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart
+TimeoutError: locator.hover: Timeout 30000ms exceeded.
+Call log:
+  - waiting for getByRole('button', { name: '1 subagent', exact: true })
+
+ ❯ apps/web/tests/project-workbench.e2e.ts:295:80
+    293|       const ownerPage = await newEnglishPage(ownerBrowser, 1260)
+    294|       await ownerPage.goto(first.authenticatedUrl)
+    295|       await ownerPage.getByRole('button', { name: '1 subagent', exact:…
+       |                                                                                ^
+    296|       await ownerPage.getByRole('button', { name: 'Open Review the pro…
+    297|       const memberChat = ownerPage.locator('[data-sidebar-chat]')
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  00:16:45
+   Duration  39.89s (transform 1.29s, setup 0ms, import 3.39s, tests 36.28s, environment 0ms)

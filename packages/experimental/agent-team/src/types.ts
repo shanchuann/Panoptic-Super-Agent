@@ -4,6 +4,7 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { ProjectTaskId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 /** Identifies the implicit team rooted at one top-level Session. */
 export type TeamId = Branded<'TeamId'>
@@ -118,23 +119,57 @@ export interface TeamProjection {
   readonly failure?: string
 }
 
+/** One bounded event from a project's Lead Session. */
+export interface TeamWorkbenchEvent {
+  readonly seq: number
+  readonly at: number
+  readonly kind: 'member' | 'task' | 'message'
+  readonly title: string
+  readonly summary?: string
+  readonly senderId?: SessionId
+  readonly targetId?: SessionId
+  readonly messageId?: TeamMessageId
+  readonly taskId?: TeamTaskId
+}
+
+/** Opt-in Lead timeline; members and tasks come from the existing Team projection. */
+export interface TeamWorkbenchProjection {
+  readonly enabled: true
+  readonly workspaceId?: WorkspaceId
+  readonly projectTasks?: Readonly<Record<string, ProjectTaskId>>
+  readonly events: readonly TeamWorkbenchEvent[]
+}
+
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
     /** Durable roster and non-deleted task board of the Team rooted at the projected Session. */
     agentTeam: TeamProjection
+    /** Bounded timeline and Host availability. */
+    teamWorkbench: TeamWorkbenchProjection
   }
 }
 
-/** One peer message recorded by the historical Team mailbox. */
+/** One peer message recorded by the Team timeline; the target Session owns delivery. */
 export interface TeamMessageSnapshot {
   readonly id: TeamMessageId
   readonly senderId: SessionId
   readonly senderName: string
   readonly targetId: SessionId
-  readonly content: ContentBlock[]
+  readonly content: TeamTimelineBlock[]
 }
 
-/** Source recorded by a target Session for one historical Team mailbox delivery. */
+/** Metadata stored after a truncated Team message excerpt, outside model-visible content. */
+export interface TeamMessageTruncation {
+  readonly type: 'team-message-truncation'
+  readonly truncated: true
+  readonly storedChars: number
+  readonly originalBytes: number
+}
+
+/** Team event body blocks. The truncation marker never enters model input. */
+export type TeamTimelineBlock = ContentBlock | TeamMessageTruncation
+
+/** Source recorded by a target Session for one Team delivery. */
 export interface TeamMessageSource {
   readonly kind: 'team-message'
   readonly teamId: TeamId
@@ -151,6 +186,8 @@ declare module '@deepseek-ai/dsh-llm' {
 
 /** Team-service deployment limits. */
 export interface Config {
+  /** Enable the experimental project workbench projection and message timeline. Default false. */
+  readonly enabled?: boolean
   /** Maximum immutable teammate names retained by one Team. */
   readonly maxMembers?: number
   /** Maximum non-deleted tasks retained by one Team. */
@@ -190,6 +227,8 @@ export interface SendTeamMessageResult {
 
 /** Input for creating one shared task. */
 export interface CreateTeamTaskRequest {
+  /** Project parent required when the project workbench is enabled. */
+  readonly parentTaskId?: string
   readonly subject: string
   readonly description: string
   readonly blockedBy?: readonly TeamTaskId[]
@@ -230,9 +269,9 @@ declare module '@deepseek-ai/dsh-session/types' {
     'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot }
     /** Whole shared-task value, stored only in the Team Lead Session. */
     'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot }
-    /** Historical mailbox enqueue; new sends use the target Agent inbox. */
+    /** Queued message excerpt recorded by the Lead; the target inbox receives the original. */
     'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot }
-    /** Historical acknowledgement that the target Session recorded a queued message. */
+    /** Acknowledgement that the target Agent accepted a queued message. */
     'team/message/delivered': {
       version: 2
       teamId: TeamId

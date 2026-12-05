@@ -116,6 +116,8 @@ The controller settles the active Run from the primary conversation’s saved tu
 
 The first model request after reopening includes the latest recovery references and required next action when available. `project_review_operation` saves findings after the review receives explicit approval. `project_artifact` records the relative path, SHA-256, byte count, and source call of a file inside the workspace for the current Run. The same path and content reuse the current version.
 
+When the project workbench is enabled, the controller installs project guards for verified Team members. In-workspace member operations subject to approval request a one-shot project owner decision, including when the session has the default delegation pin. The ledger attributes the approved operation to its member session and Run.
+
 <a id="model-experience"></a>
 ## Model Experience
 

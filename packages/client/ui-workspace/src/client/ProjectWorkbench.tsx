@@ -1,10 +1,12 @@
 /** Read-only collaboration workbench and its project sidebar entry. */
 import { useId, useMemo, useState } from 'react'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionWorkbenchRecord, SessionWorkbenchRecords } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
-import { TaskDetailDialog } from './ProjectTaskDetails.tsx'
+import { ArtifactList, TaskDetailDialog } from './ProjectTaskDetails.tsx'
+import type { BoardCard } from './project-board.ts'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import { type ProjectView } from './stores.ts'
 import { emptyWorkbench, workbenchEventKinds, workbenchFeed, type WorkbenchEvent, type WorkbenchRead, type WorkbenchSnapshot, type WorkbenchTask } from './project-workbench.ts'
@@ -40,9 +42,14 @@ export function ProjectWorkbenchLauncher({
 type Translate = PropsLocale<'projectGraph'>['t']
 type EventReference = NonNullable<WorkbenchEvent['reference']>
 
-function TaskDetails({ task, labels, t, close }: {
+function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, followEvidence, t, close }: {
   task: WorkbenchTask
-  labels: ReadonlyMap<string, string>
+  card?: BoardCard
+  taskLabels: ReadonlyMap<string, string>
+  memberLabels: ReadonlyMap<string, string>
+  ledger: readonly SessionWorkbenchRecord[]
+  evidence: SessionWorkbenchRecords['evidence']
+  followEvidence: (entry: SessionWorkbenchRecords['evidence'][number]) => (() => void) | undefined
   t: Translate
   close: () => void
 }) {
@@ -50,19 +57,43 @@ function TaskDetails({ task, labels, t, close }: {
     <p>{t(`workbench.task.${task.status}`)}</p>
     {task.description !== undefined && <p>{task.description}</p>}
     {task.blockedBy.length > 0 && <><h3>{t('boardDependencies')}</h3>
-      <ul>{task.blockedBy.map(id => <li key={id}>{labels.get(id) ?? id}</li>)}</ul></>}
+      <ul>{task.blockedBy.map(id => <li key={id}>{taskLabels.get(id) ?? id}</li>)}</ul></>}
     {task.writeScopes.length > 0 && <><h3>{t('workbenchScopes')}</h3>
       <ul>{task.writeScopes.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
     {task.conflict !== undefined && <p><IconWarningOutlineRegular size={16} aria-hidden="true" /> {task.conflict}</p>}
+    {card !== undefined && <>
+      <h3>{t('boardRuns')}</h3>
+      {card.runs.length === 0 ? <p>{t('boardNone')}</p> : <ul>{card.runs.map(run => <li key={run.id}>
+        {t(`runStatus.${run.status}`)} · <code>{run.id}</code>
+        {run.executor !== undefined && <span> · {t('boardExecutor', { executor: memberLabels.get(run.executor) ?? run.executor })}</span>}
+      </li>)}</ul>}
+      <h3>{t('workbenchLedger')}</h3>
+      {ledger.length === 0 ? <p>{t('boardNone')}</p> : <ul>{ledger.map(entry => <li key={entry.id}>
+        {entry.action}{entry.detail === undefined ? '' : ` · ${entry.detail}`}
+      </li>)}</ul>}
+      <h3>{t('boardEvidence')}</h3>
+      {evidence.length === 0 ? <p>{t('boardNone')}</p> : <ul>{evidence.map((entry) => {
+        const open = followEvidence(entry)
+        return <li key={`${entry.sessionId}:${String(entry.seq)}`}>{entry.tool} {open === undefined
+          ? <small>{t('workbenchOriginalUnavailable')}</small>
+          : <Button size="sm" variant="outline" onClick={open}>{t('event', { seq: entry.seq })}</Button>}</li>
+      })}</ul>}
+      <h3>{t('boardTaskFiles')}</h3>
+      <ArtifactList values={card.artifacts} t={t} />
+    </>}
   </TaskDetailDialog>
 }
 
 /** @param props - read state and actions that navigate to existing records.
  * @returns the read-only workbench in the project conversation canvas.
  */
-export function ProjectWorkbench({ projectTitle, read, onBack, openHistory, openSession, openRecord, retry, t }: {
+export function ProjectWorkbench({
+  projectTitle, read, projectCards, projectRecords, onBack, openHistory, openSession, openRecord, retry, t,
+}: {
   projectTitle?: string
   read: WorkbenchRead
+  projectCards: ReadonlyMap<NonNullable<WorkbenchTask['projectTaskId']>, BoardCard>
+  projectRecords?: SessionWorkbenchRecords
   onBack: () => void
   openHistory: () => void
   openSession: (session: SessionTarget, seq?: number) => void
@@ -74,11 +105,35 @@ export function ProjectWorkbench({ projectTitle, read, onBack, openHistory, open
   const [taskId, setTaskId] = useState<string>()
   const heading = useId()
   const projection = ('projection' in read ? read.projection : undefined) ?? emptyWorkbench
-  const feed = useMemo(() => workbenchFeed(projection), [projection])
+  const teamTasks = projection.tasks.map((task) => {
+    const state = task.projectTaskId === undefined ? undefined : projectCards.get(task.projectTaskId)?.task.status
+    if (state === 'cancelled' || state === 'done') {
+      return { ...task, status: state === 'done' ? 'completed' as const : 'cancelled' as const }
+    }
+    return task
+  })
+  const eventTarget = (sessionId: SessionWorkbenchRecords['lead']): SessionTarget | undefined =>
+    sessionId === projectRecords?.lead ? sessionId : projection.members.find(member => member.id === sessionId)?.session
+  const feed = workbenchFeed({ ...projection, projectEvents: [
+    ...projection.projectEvents,
+    ...(projectRecords?.events.map((entry): WorkbenchEvent => {
+      const task = teamTasks.find(task => task.projectTaskId === entry.taskId && entry.taskId !== undefined)
+      const target = entry.sessionId === undefined ? undefined : eventTarget(entry.sessionId)
+      const reference: WorkbenchEvent['reference'] = task !== undefined ? { kind: 'task', id: task.id }
+        : target === undefined ? undefined : { kind: 'session', session: target, ...(entry.seq === undefined ? {} : { seq: entry.seq }) }
+      return {
+        id: entry.id, at: entry.at, recordedAt: entry.at, kind: entry.kind, title: entry.action,
+        ...(entry.detail === undefined ? {} : { summary: entry.detail }),
+        ...(entry.sessionId === undefined ? {} : { from: entry.sessionId }),
+        ...(reference === undefined ? {} : { reference }),
+      }
+    }) ?? []),
+  ] })
   const members = useMemo(() => new Map(projection.members.map(item => [item.id, item.name])), [projection.members])
   const tasks = useMemo(() => new Map(projection.tasks.map(item => [item.id, item.title])), [projection.tasks])
   const activeMember = members.has(member) ? member : ''
-  const selectedTask = projection.tasks.find(task => task.id === taskId)
+  const selectedTask = teamTasks.find(task => task.id === taskId)
+  const selectedCard = selectedTask?.projectTaskId === undefined ? undefined : projectCards.get(selectedTask.projectTaskId)
   const visible = feed.filter(item => (kind === '' || item.kind === kind)
     && (activeMember === '' || item.from === activeMember || item.to === activeMember))
   const showProjection = projection.members.length > 0 || projection.tasks.length > 0 || feed.length > 0
@@ -134,13 +189,14 @@ export function ProjectWorkbench({ projectTitle, read, onBack, openHistory, open
           {visible.length === 0 && <p className={css.notice}>{t('workbenchNoEvents')}</p>}
           <ol>{visible.map((item) => {
             const reference = item.reference
+            const title = item.kind === 'message' && item.title === '' ? t('workbenchDelivered') : item.title
             const date = new Date(item.at)
             const from = item.from === undefined ? undefined : members.get(item.from) ?? item.from
             const to = item.to === undefined ? undefined : members.get(item.to) ?? item.to
             return <li className={css.row} key={item.id}>
               <small>{t(`workbench.event.${item.kind}`)} · <time dateTime={date.toISOString()}>{date.toLocaleString()}</time></small>
               {reference === undefined || reference.kind === 'unavailable' || (reference.kind === 'task' && !tasks.has(reference.id))
-                ? <span>{item.title}</span> : <button type="button" onClick={() => { visit(reference) }}>{item.title}</button>}
+                ? <span>{title}</span> : <button type="button" onClick={() => { visit(reference) }}>{title}</button>}
               {(from !== undefined || to !== undefined) && <small>{[from, to].filter(value => value !== undefined).join(' → ')}</small>}
               {item.summary !== undefined && <p>{item.summary}</p>}
               {item.severity !== undefined && <small><IconWarningOutlineRegular size={14} aria-hidden="true" /> {t(`workbench.severity.${item.severity}`)}</small>}
@@ -150,7 +206,7 @@ export function ProjectWorkbench({ projectTitle, read, onBack, openHistory, open
         </section>
         <section aria-label={t('workbenchTasks')}>
           <h2>{t('workbenchTasks')}</h2>
-          <ul>{projection.tasks.map(task => <li className={css.row} key={task.id}>
+          <ul>{teamTasks.map(task => <li className={css.row} key={task.id}>
             <button type="button" onClick={() => { setTaskId(task.id) }}>{task.title}</button>
             <small>{t(`workbench.task.${task.status}`)}{task.ownerId === undefined ? '' : ` · ${members.get(task.ownerId) ?? task.ownerId}`}</small>
             {task.conflict !== undefined && <small><IconWarningOutlineRegular size={14} aria-hidden="true" /> {task.conflict}</small>}
@@ -158,6 +214,14 @@ export function ProjectWorkbench({ projectTitle, read, onBack, openHistory, open
         </section>
       </div>}
     </div>
-    {selectedTask !== undefined && <TaskDetails task={selectedTask} labels={tasks} t={t} close={() => { setTaskId(undefined) }} />}
+    {selectedTask !== undefined && <TaskDetails task={selectedTask} {...selectedCard === undefined ? {} : { card: selectedCard }}
+      taskLabels={tasks} memberLabels={members} t={t} close={() => { setTaskId(undefined) }}
+      ledger={projectRecords?.events.filter(entry => entry.taskId === selectedTask.projectTaskId && entry.taskId !== undefined) ?? []}
+      evidence={projectRecords?.evidence.filter(entry => entry.taskId === selectedTask.projectTaskId) ?? []}
+      followEvidence={(entry) => {
+        const target = eventTarget(entry.sessionId)
+        if (target === undefined) return undefined
+        return () => { setTaskId(undefined); openSession(target, entry.seq) }
+      }} /> }
   </main>
 }

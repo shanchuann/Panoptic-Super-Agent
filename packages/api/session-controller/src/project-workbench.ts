@@ -1,0 +1,49 @@
+/** Read-only collaboration data from the durable project record. */
+import type { Context } from '@deepseek-ai/cordis'
+import type { ProjectTaskId } from '@deepseek-ai/dsh-workspace/types'
+import type { SessionWorkbenchRecord, SessionWorkbenchRecords } from './types.ts'
+
+type ProjectRecord = NonNullable<ReturnType<Context['workspaceRegistry']['projects']['readProject']>>
+
+/**
+ * Project existing audit, effects and member evidence without creating new records.
+ * @param record - Project record selected by the owning connection.
+ * @returns A bounded event list and recorded member checks.
+ */
+export function workbenchRecords(record: ProjectRecord): SessionWorkbenchRecords {
+  const tasks = new Map<string, ProjectTaskId>(record.tasks.map(task => [task.id, task.id]))
+  const runs = new Map<string, ProjectTaskId>(record.runs.map(run => [run.id, run.taskId]))
+  const artifacts = new Map(record.artifacts.map(artifact => [String(artifact.id), artifact]))
+  const operations = new Map(record.operations.map(operation => [operation.id, operation]))
+  const events: SessionWorkbenchRecord[] = record.audit.map((row, index) => {
+    const artifact = artifacts.get(row.target)
+    const operation = operations.get(row.target)
+    const taskId = tasks.get(row.target) ?? runs.get(row.target) ?? runs.get(artifact?.runId ?? operation?.runId ?? '')
+    const kind = artifact !== undefined ? 'artifact' : row.reason === 'project-limit' ? 'limit'
+      : row.reason === 'interrupted' ? 'recovery'
+        : row.action === 'authority.denied' || operation !== undefined ? 'approval' : 'task'
+    const detail = row.reason ?? artifact?.path ?? row.to
+    return {
+      id: `audit:${index}`, kind, at: row.at, action: row.action,
+      ...(detail === undefined ? {} : { detail }), ...(taskId === undefined ? {} : { taskId }),
+      ...(row.sessionId === undefined ? {} : { sessionId: row.sessionId }),
+    }
+  })
+  for (const operation of record.operations) {
+    if (operation.teamActor === undefined || operation.startedAt === undefined) continue
+    const taskId = runs.get(operation.runId ?? '')
+    events.push({
+      id: `effect:${operation.id}`, kind: operation.state === 'unknown' ? 'recovery' : 'approval',
+      at: operation.startedAt, action: operation.tool, detail: operation.reason ?? operation.state,
+      sessionId: operation.teamActor.sessionId,
+      ...(operation.resultRef === undefined ? {} : { seq: operation.resultRef.seq }),
+      ...(taskId === undefined ? {} : { taskId }),
+    })
+  }
+  events.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+  return {
+    lead: record.sessionId, events: events.slice(-200),
+    evidence: record.tasks.flatMap(task => task.teamTask === undefined ? []
+      : task.evidence.map(({ sessionId, seq, tool }) => ({ taskId: task.id, sessionId, seq, tool }))),
+  }
+}

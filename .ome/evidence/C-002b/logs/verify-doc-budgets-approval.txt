@@ -1,0 +1,2 @@
+$ tsx scripts/verify-doc-budgets.ts
+verify-doc-budgets: 7 budgeted docs within ceiling.

@@ -132,6 +132,16 @@ setPolicy(agent: Agent, policy: ApprovalPolicy): void
 async request(req: ApprovalRequest): Promise<ApprovalOutcome>
 
 /**
+ * Ask for a verified project member operation without switching the session policy.
+ * The Host caller must verify live project membership and that the current
+ * override is the delegation pin. The request follows the usual audit and
+ * cancellation rules and requires a fresh decision for this operation.
+ * @param req - the operation already admitted to project owner review.
+ * @returns the same one-shot outcome as {@link request}.
+ */
+async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<ApprovalOutcome>
+
+/**
  * Read the session override without applying the configured default.
  * @param session - session whose log supplies the override.
  * @returns the last logged policy, or `undefined` without one.

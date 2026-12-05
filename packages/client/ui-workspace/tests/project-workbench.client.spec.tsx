@@ -9,6 +9,7 @@ import { emptyWorkbench, workbenchFeed, type WorkbenchEvent, type WorkbenchProje
 import { graphEn } from '../src/client/project-graph-locales.ts'
 
 const t = makeTranslate(graphEn)
+const projectCards = new Map()
 const session = 'member-session' as SessionId
 const event = (id: string, recordedAt: number): WorkbenchEvent => ({ id, at: 1000 - recordedAt, recordedAt, kind: 'message', title: id })
 const projection: WorkbenchProjection = {
@@ -41,7 +42,7 @@ it('keeps the newest 200 merged events', () => {
 it('filters, locates records and restores keyboard focus after inspecting a task', async () => {
   const openSession = vi.fn()
   const openHistory = vi.fn()
-  render(<ProjectWorkbench {...{ t, openSession, openHistory }} projectTitle="Example"
+  render(<ProjectWorkbench {...{ t, openSession, openHistory, projectCards }} projectTitle="Example"
     read={{ status: 'ready', projection }} onBack={vi.fn()} openRecord={vi.fn()} retry={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Reviewer' }))
   expect(openSession).toHaveBeenCalledWith(session)
@@ -68,18 +69,18 @@ it('filters, locates records and restores keyboard focus after inspecting a task
 
 it('reports loading, empty, unavailable, offline and error while retaining the last projection', () => {
   const actions = { onBack: vi.fn(), openHistory: vi.fn(), openSession: vi.fn(), openRecord: vi.fn(), retry: vi.fn() }
-  const { rerender } = render(<ProjectWorkbench {...actions} t={t} read={{ status: 'loading' }} />)
+  const { rerender } = render(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'loading' }} />)
   expect(screen.getByRole('status').textContent).toContain('Loading collaboration')
-  rerender(<ProjectWorkbench {...actions} t={t} read={{ status: 'ready', projection: emptyWorkbench }} />)
+  rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'ready', projection: emptyWorkbench }} />)
   expect(screen.getByRole('status').textContent).toContain('No team activity yet')
-  rerender(<ProjectWorkbench {...actions} t={t} read={{ status: 'offline', projection }} />)
+  rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'offline', projection }} />)
   expect(screen.getByRole('status').textContent).toContain('Connection lost')
   expect(screen.getByRole('button', { name: 'Review result' })).toBeDefined()
-  rerender(<ProjectWorkbench {...actions} t={t} read={{ status: 'error', projection }} />)
+  rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'error', projection }} />)
   expect(screen.getByRole('status').textContent).toContain('Could not load collaboration')
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(actions.retry).toHaveBeenCalledOnce()
-  rerender(<ProjectWorkbench {...actions} t={t} read={{ status: 'unavailable' }} />)
+  rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'unavailable' }} />)
   expect(screen.getByRole('status').textContent).toContain('This workspace is unavailable')
   expect(screen.queryByRole('button', { name: 'Review result' })).toBeNull()
 })

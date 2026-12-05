@@ -1,0 +1,2 @@
+$ tsx scripts/persistence-changes.ts --check
+persistence changes: 65 roots match 18 history records.

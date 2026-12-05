@@ -5,6 +5,10 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
+## 2026-12-06 协作工作台 M1 验证中
+
+`codex/workbench-1b` 在本地接入真实团队投影、成员审计、团队任务与项目 Run。启用工作台后，Host 核实项目成员和委派策略，为符合项目守卫的操作发起所有者逐次审批。测试验证批准前无写入，批准后写入账本及产物，并在重启时将未结束 Run 标记为 `interrupted`。浏览器成员历史尚未验证可操作审批入口，成员真实后台 Job 的取消也待取证。工作台保持默认关闭。见 [C-002b 验证记录](evidence/C-002b/README.md)。
+
 ## 2026-12-05 协作工作台 1a
 
 只读工作台复用工作区主对话输入框，展示成员、协作事件与团队任务；随产品交付的配置没有提供工作台投影，默认不显示入口。Host 测试夹具覆盖投影更新、事件截断、窄屏和关闭回归。真实团队接线与成员守卫由 [C-002b](tasks/C-002b.md) 交付。见 [1a 验收](evidence/C-002a/read-only-workbench.md)。

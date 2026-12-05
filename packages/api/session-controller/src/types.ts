@@ -12,7 +12,7 @@ import type { SessionId, SessionSeqCursor } from '@deepseek-ai/dsh-session/types
 import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { ProjectTaskId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
@@ -25,6 +25,30 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
      */
     imageLimits: SessionProjectionSummaryExcluded<ImageAttachmentLimits>
   }
+}
+
+/** An attributable project ledger entry or audit record shown in the optional workbench. */
+export interface SessionWorkbenchRecord {
+  readonly id: string
+  readonly kind: 'task' | 'approval' | 'artifact' | 'recovery' | 'limit'
+  readonly at: number
+  readonly action: string
+  readonly detail?: string
+  readonly taskId?: ProjectTaskId
+  readonly sessionId?: SessionId
+  readonly seq?: number
+}
+
+/** Recorded project events and member checks, available to the project owner. */
+export interface SessionWorkbenchRecords {
+  readonly lead: SessionId
+  readonly events: readonly SessionWorkbenchRecord[]
+  readonly evidence: readonly {
+    readonly taskId: ProjectTaskId
+    readonly sessionId: SessionId
+    readonly seq: number
+    readonly tool: string
+  }[]
 }
 
 /** Persisted hints used to summarize a cold Session. */

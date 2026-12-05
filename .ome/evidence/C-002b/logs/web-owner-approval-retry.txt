@@ -1,0 +1,29 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-1a-recovery
+
+ ❯ apps/web/tests/project-workbench.e2e.ts (3 tests | 1 failed | 2 skipped) 17755ms
+   × records a member write under the assigned Run and reconciles the Run after restart 17754ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart
+TimeoutError: locator.waitFor: Timeout 10000ms exceeded.
+Call log:
+  - waiting for getByRole('button', { name: 'Allow once', exact: true }) to be visible
+
+ ❯ apps/web/tests/project-workbench.e2e.ts:303:19
+    301|       })
+    302|       const allow = ownerPage.getByRole('button', { name: 'Allow once'…
+    303|       await allow.waitFor({ timeout: 10_000 })
+       |                   ^
+    304|       await expect(readFile(join(world.workspaceCwd, 'review.txt'), 'u…
+    305|       await allow.click()
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  00:08:30
+   Duration  21.20s (transform 1.23s, setup 0ms, import 3.24s, tests 17.75s, environment 0ms)
