@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type {} from '../src/client/ProjectGraph.tsx'
 import { ProjectWorkbench } from '../src/client/ProjectWorkbench.tsx'
 import { emptyWorkbench, workbenchFeed, type WorkbenchEvent, type WorkbenchProjection } from '../src/client/project-workbench.ts'
 import { graphEn } from '../src/client/project-graph-locales.ts'
