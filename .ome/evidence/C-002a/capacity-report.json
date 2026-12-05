@@ -1,0 +1,80 @@
+{
+  "environment": {
+    "node": "v24.15.0",
+    "platform": "win32"
+  },
+  "parameters": {
+    "members": 16,
+    "messages": 200,
+    "tasks": 16,
+    "eventsPerMessage": 2,
+    "rounds": 7
+  },
+  "baseline": {
+    "events": 48,
+    "logBytes": 12236,
+    "foldMedianMs": 2.303
+  },
+  "messageScenarios": [
+    {
+      "label": "1KB message / full content",
+      "messageBytes": 1024,
+      "storedBytes": 1024,
+      "messages": 200,
+      "events": 400,
+      "messageLogBytes": 285672,
+      "perMessageBytes": 1428,
+      "totalLogBytes": 297908,
+      "exportDeltaBytes": 285672,
+      "exportDeltaPercent": 2334.68,
+      "stateBytes": 238043,
+      "viewBytes": 4617,
+      "foldMedianMs": 2.452
+    },
+    {
+      "label": "64KB message / full content",
+      "messageBytes": 65536,
+      "storedBytes": 65536,
+      "messages": 200,
+      "events": 400,
+      "messageLogBytes": 13188072,
+      "perMessageBytes": 65940,
+      "totalLogBytes": 13200308,
+      "exportDeltaBytes": 13188072,
+      "exportDeltaPercent": 107780.91,
+      "stateBytes": 13140443,
+      "viewBytes": 4617,
+      "foldMedianMs": 1.199
+    },
+    {
+      "label": "64KB message / 512B summary",
+      "messageBytes": 65536,
+      "storedBytes": 512,
+      "messages": 200,
+      "events": 400,
+      "messageLogBytes": 183272,
+      "perMessageBytes": 916,
+      "totalLogBytes": 195508,
+      "exportDeltaBytes": 183272,
+      "exportDeltaPercent": 1497.81,
+      "stateBytes": 135643,
+      "viewBytes": 4617,
+      "foldMedianMs": 1.278
+    }
+  ],
+  "taskEventBaseline": {
+    "events": 400,
+    "logBytes": 111470,
+    "stateBytes": 5009,
+    "foldMedianMs": 2.303
+  },
+  "decisionRule": {
+    "perMessageBytesMax": 4096,
+    "foldMedianMsMax": 100,
+    "exportDeltaPercentMax": 20,
+    "notes": [
+      "exportDeltaPercent compares against the 48-event fixture baseline; apply the 20% rule to a real project session baseline.",
+      "The client view excludes messages and stays at 4,617 B; the projection state and session log carry message content."
+    ]
+  }
+}
