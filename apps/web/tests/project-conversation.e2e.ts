@@ -704,6 +704,16 @@ async function revealWorkspaceNavigation(page: Page): Promise<Locator> {
   return nav
 }
 
+async function expectToolbarEdge(toolbar: Locator, edge: 'top' | 'bottom', expected: number): Promise<void> {
+  // Chromium can round a 0.5 CSS px panel border to one device pixel while the offset retains 0.5.
+  await expect.poll(async () => {
+    const box = await toolbar.boundingBox()
+    if (box === null) return Infinity
+    const actual = edge === 'top' ? box.y : box.y + box.height
+    return Math.abs(actual - expected)
+  }).toBeLessThanOrEqual(0.5)
+}
+
 it('reveals the workspace navigation and saves colors from the appearance dialog', async () => {
   const scaffold = await launchWebScaffold({ panoptic: true })
   onTestFinished(() => scaffold.close())
@@ -790,7 +800,7 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
   const actions = await revealWorkspaceNavigation(page)
   await actions.getByRole('button', { name: 'Automation tasks', exact: true }).click()
   await page.locator('[data-main-panel="schedules"]').waitFor()
-  expect((await navHost.locator('[data-pcs-toolbar]').boundingBox())?.y).toBeCloseTo(toolbarBox.y)
+  await expectToolbarEdge(navHost.locator('[data-pcs-toolbar]'), 'top', toolbarBox.y)
   await (await revealWorkspaceNavigation(page)).getByRole('button', { name: 'Projects', exact: true }).click()
   await shelfBack.click()
   const body = page.locator('body')
@@ -1453,10 +1463,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await navigation.getByRole('button', { name: 'Plugins', exact: true }).click()
     const plugins = page.locator('[data-main-panel="plugins"]')
     await plugins.waitFor()
-    await expect.poll(async () => {
-      const toolbar = await plugins.locator('[data-pcs-toolbar]').boundingBox()
-      return toolbar === null ? null : toolbar.y + toolbar.height
-    }).toBeCloseTo(808)
+    await expectToolbarEdge(plugins.locator('[data-pcs-toolbar]'), 'bottom', 808)
     expect(await plugins.evaluate((element) => {
       const { marginTop, borderTopWidth } = getComputedStyle(element)
       return { marginTop, borderTopWidth }
