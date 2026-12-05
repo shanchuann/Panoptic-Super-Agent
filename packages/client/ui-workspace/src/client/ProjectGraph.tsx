@@ -299,6 +299,7 @@ export function ProjectGraph({
   const history = usePanelInfo(info => sessionId !== undefined && info.projectHistory?.sessionId === sessionId
     ? info.projectHistory : undefined)
   const historyOpen = history !== undefined
+  const inspectingWorkbenchHistory = historyOpen && view?.kind === 'workbench'
   const workspaceId = project?.workspaceId
   const viewKind = !historyOpen && view?.workspaceId === workspaceId ? view?.kind : undefined
   const [loaded, setLoaded] = useState<GraphView>()
@@ -306,8 +307,8 @@ export function ProjectGraph({
   const [retrying, setRetrying] = useState(false)
   const [referenceFailed, setReferenceFailed] = useState(false)
   useEffect(() => {
-    if (workspaceId !== undefined) openConversation(workspaceId)
-  }, [workspaceId, openConversation])
+    if (workspaceId !== undefined && !inspectingWorkbenchHistory) openConversation(workspaceId)
+  }, [workspaceId, openConversation, inspectingWorkbenchHistory])
   useEffect(() => {
     if (workspaceId === undefined) return
     const abort = new AbortController()
@@ -430,7 +431,7 @@ export function ProjectGraph({
   return (
     <main className={css.page} aria-label={t('graph')}>
       {historyOpen && <ProjectToolbar leading={<>
-        <Button variant="outline" className={toolbar.button} onClick={closeHistory}>{t('back')}</Button>
+        <Button variant="outline" className={toolbar.button} onClick={closeHistory}>{t(inspectingWorkbenchHistory ? 'workbenchReturn' : 'back')}</Button>
         {node !== undefined && <strong className={toolbar.title}>{node.label}</strong>}
       </>} trailing={node !== undefined && <Button variant="outline" className={toolbar.button} onClick={reference}>{t('reference')}</Button>} />}
       {historyOpen && referenceFailed && <span role="status">{t('referenceUnavailable')}</span>}

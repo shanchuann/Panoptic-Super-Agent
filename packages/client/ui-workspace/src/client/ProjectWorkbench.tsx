@@ -3,7 +3,8 @@ import { useId, useMemo, useState } from 'react'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { TaskDetailDialog } from './ProjectTaskDetails.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import { type ProjectView } from './stores.ts'
 import { emptyWorkbench, workbenchEventKinds, workbenchFeed, type WorkbenchEvent, type WorkbenchRead, type WorkbenchSnapshot, type WorkbenchTask } from './project-workbench.ts'
@@ -45,17 +46,15 @@ function TaskDetails({ task, labels, t, close }: {
   t: Translate
   close: () => void
 }) {
-  return <Modal open title={task.title} onClose={close} closeLabel={t('boardClose')}>
-    <div className={css.detail}>
-      <p>{t(`workbench.task.${task.status}`)}</p>
-      {task.description !== undefined && <p>{task.description}</p>}
-      {task.blockedBy.length > 0 && <><h3>{t('boardDependencies')}</h3>
-        <ul>{task.blockedBy.map(id => <li key={id}>{labels.get(id) ?? id}</li>)}</ul></>}
-      {task.writeScopes.length > 0 && <><h3>{t('workbenchScopes')}</h3>
-        <ul>{task.writeScopes.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
-      {task.conflict !== undefined && <p><IconWarningOutlineRegular size={16} aria-hidden="true" /> {task.conflict}</p>}
-    </div>
-  </Modal>
+  return <TaskDetailDialog title={task.title} onClose={close} closeLabel={t('boardClose')}>
+    <p>{t(`workbench.task.${task.status}`)}</p>
+    {task.description !== undefined && <p>{task.description}</p>}
+    {task.blockedBy.length > 0 && <><h3>{t('boardDependencies')}</h3>
+      <ul>{task.blockedBy.map(id => <li key={id}>{labels.get(id) ?? id}</li>)}</ul></>}
+    {task.writeScopes.length > 0 && <><h3>{t('workbenchScopes')}</h3>
+      <ul>{task.writeScopes.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
+    {task.conflict !== undefined && <p><IconWarningOutlineRegular size={16} aria-hidden="true" /> {task.conflict}</p>}
+  </TaskDetailDialog>
 }
 
 /** @param props - read state and actions that navigate to existing records.

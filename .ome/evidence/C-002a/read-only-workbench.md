@@ -24,3 +24,11 @@ Windows 上在与 `main@e4bab65e` 树相同的预合流底稿运行。Vitest 浏
 | `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts` | [1 条通过](logs/workbench-browser.txt) |
 
 容量测量单独记录在 [容量实测](README.md)。协作价值基线在 1b 完成后运行。
+
+## 评审复验
+
+测试夹具现在指向一个已保存的会话，浏览器分别从成员入口和具体消息定位记录，返回工作台后继续使用主对话。工作台任务详情与收件箱共用可滚动正文；860×320 下通过 Tab 进入正文、PageDown 滚动，并通过 Escape 恢复任务入口的焦点。 [成员记录](workbench-reviewer.png)、[短窗口任务详情](workbench-details-860x320.png)。
+
+- `pnpm run build`：[10 项通过](logs/workbench-review-build.txt)。
+- `DSH_SNAPSHOT=replay` 下单 worker 回放：[工作台 1/1](logs/workbench-review-web.txt)、[收件箱 3/3](logs/workbench-review-inbox.txt)。
+- `pnpm exec vitest run packages/client/ui-workspace/ packages/client/ui-sidebar/ --maxWorkers=2`：[25 个文件、612 条通过](logs/workbench-review-unit.txt)。

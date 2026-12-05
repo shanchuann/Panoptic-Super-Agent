@@ -224,10 +224,6 @@ export function apply(ctx: Context): void {
         publishInboxCount: (value: ProjectInboxCount) => { inboxCount.set(value) },
         closeHistory: () => {
           graphCtx.layout.locateProjectHistory()
-          const view = projectView.getSnapshot()
-          if (view?.kind === 'workbench') {
-            void uiWorkspace.openProjectTrace(view.workspaceId).catch((error: unknown) => { console.warn('project conversation could not open:', error) })
-          }
         },
         workbench: {
           openHistory: (workspaceId: WorkspaceId) => { projectView.set({ workspaceId, kind: 'timeline', returnTo: 'workbench' }) },
