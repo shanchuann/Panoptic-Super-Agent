@@ -42,6 +42,12 @@ export interface WorkspaceProjectRecovery {
     readonly taskId: ProjectTaskId
     readonly status: ProjectRunStatus
     readonly reason: string
+    readonly limit?: {
+      readonly turn: number
+      readonly step: number
+      readonly admittedSteps: number
+      readonly retainedArtifacts: number
+    }
     readonly checkpoint?: {
       readonly turn: number
       readonly step: number
@@ -56,7 +62,8 @@ export interface WorkspaceProjectRecovery {
     readonly actor: string
     readonly at: number
   }
-  readonly next: 'inspect-and-review' | 'resume-task' | 'retry-task-after-inspection' | 'continue-with-reviewed-evidence'
+  readonly next: 'inspect-and-review' | 'resume-task' | 'retry-task-after-inspection'
+    | 'inspect-attempt-limit' | 'continue-with-reviewed-evidence'
 }
 
 

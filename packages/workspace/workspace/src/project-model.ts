@@ -77,6 +77,7 @@ export const task = command.extend({
   acceptance: z.array(text).max(12), blockedBy: z.array(taskId),
   role: text.optional(), limits: z.object({
     steps: z.int().positive().optional(), durationMs: z.int().positive().optional(),
+    attempts: z.int().positive().optional(),
   }).optional(),
   runId: runId.optional(), evidence: z.array(sourceEvidence),
   missing: z.array(text).optional(),
@@ -107,6 +108,7 @@ export interface ProjectToolReference {
 export const run = command.extend({
   id: runId, taskId, executor: text, model: text.optional(), status: runStates,
   startedAt: timestamp, endedAt: timestamp.optional(), startSeq: timestamp.optional(),
+  steps: z.int().nonnegative().optional(),
   reason: text.optional(), checkpoint: checkpoint.optional(), artifactIds: z.array(artifactId).optional(),
 })
 /** Validates an artifact version and its source receipt. */

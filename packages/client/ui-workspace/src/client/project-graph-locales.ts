@@ -1,5 +1,19 @@
 /** Copy for the project graph and its navigation controls. */
 
+import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
+
+/**
+ * Display a localized resource limit reason or the original diagnostic.
+ * @param reason - Durable reason reported by the Run.
+ * @param t - Translator bound to the project graph.
+ * @returns Text shown alongside the Run status.
+ */
+export function formatRunReason(reason: string, t: PropsLocale<'projectGraph'>['t']): string {
+  if (reason === 'step-limit') return t('runReason.step-limit')
+  if (reason === 'duration-limit') return t('runReason.duration-limit')
+  return reason
+}
+
 /** Simplified Chinese project graph dictionary. */
 export const graphZh = {
   inbox: '项目收件箱', inboxCount: '{count} 项待处理', inboxEntry: '项目收件箱，{count} 项待处理',
@@ -18,6 +32,7 @@ export const graphZh = {
   'inboxRecovery.inspect': '核对尚未结算的操作，再继续项目。',
   'inboxRecovery.resume': '任务暂停，可在项目对话中补充输入。',
   'inboxRecovery.retry': '检查中断原因，然后在项目对话中继续。',
+  'inboxRecovery.attemptLimit': '任务尝试次数已用尽。请检查已有结果，再决定是否调整计划。',
   'inboxRecovery.continue': '核对结果已保存，可在项目对话中继续。',
   'inboxTime.now': '刚刚', 'inboxTime.minutes': '{n} 分钟前', 'inboxTime.hours': '{n} 小时前',
   'inboxTime.days': '{n} 天前', 'inboxTime.months': '{n} 个月前', 'inboxTime.years': '{n} 年前',
@@ -78,6 +93,8 @@ export const graphZh = {
   'runStatus.succeeded': '成功',
   'runStatus.failed': '失败',
   'runStatus.limit_stopped': '达到限制',
+  'runReason.step-limit': '达到模型步数上限',
+  'runReason.duration-limit': '达到运行时长上限',
   'runStatus.cancelled': '已取消',
   'runStatus.timed_out': '已超时',
   'artifactStatus.draft': '草稿',
@@ -132,6 +149,7 @@ export const graphEn: Record<keyof typeof graphZh, string> = {
   'inboxRecovery.inspect': 'Review unsettled operations before continuing the project.',
   'inboxRecovery.resume': 'The task is paused. Provide the missing input in the project conversation.',
   'inboxRecovery.retry': 'Inspect the interruption, then continue in the project conversation.',
+  'inboxRecovery.attemptLimit': 'All attempts are used. Review the recorded results before deciding whether to revise the plan.',
   'inboxRecovery.continue': 'The review is saved. You can continue in the project conversation.',
   'inboxTime.now': 'Just now', 'inboxTime.minutes': '{n} min ago', 'inboxTime.hours': '{n} h ago',
   'inboxTime.days': '{n} d ago', 'inboxTime.months': '{n} mo ago', 'inboxTime.years': '{n} y ago',
@@ -192,6 +210,8 @@ export const graphEn: Record<keyof typeof graphZh, string> = {
   'runStatus.succeeded': 'Succeeded',
   'runStatus.failed': 'Failed',
   'runStatus.limit_stopped': 'Limit reached',
+  'runReason.step-limit': 'Model step limit reached',
+  'runReason.duration-limit': 'Run duration limit reached',
   'runStatus.cancelled': 'Cancelled',
   'runStatus.timed_out': 'Timed out',
   'artifactStatus.draft': 'Draft',

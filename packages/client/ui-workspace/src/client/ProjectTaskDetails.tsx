@@ -2,6 +2,7 @@
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { BoardCard, buildProjectBoard } from './project-board.ts'
+import { formatRunReason } from './project-graph-locales.ts'
 import css from './ProjectBoard.module.css'
 
 type Translate = PropsLocale<'projectGraph'>['t']
@@ -53,7 +54,7 @@ export function ProjectTaskDetails({ card, byTask, openRecord, recordLabel, onCl
       <section><h3>{t('boardRuns')}</h3>{card.runs.length === 0 ? <p>{noRecords}</p> :
         <ul className={css.detailList}>{card.runs.map(run => <li key={run.id}>
           <span>{t(`runStatus.${run.status}`)}</span>
-          {run.reason !== undefined && <span>{run.reason}</span>}
+          {run.reason !== undefined && <span>{formatRunReason(run.reason, t)}</span>}
           {run.executor !== undefined && <span>{t('boardExecutor', { executor: run.executor })}</span>}
           {run.startedAt !== undefined && <span>{t('boardRunStart', { time: new Date(run.startedAt).toLocaleString() })}</span>}
           {run.endedAt !== undefined && <span>{t('boardRunEnd', { time: new Date(run.endedAt).toLocaleString() })}</span>}

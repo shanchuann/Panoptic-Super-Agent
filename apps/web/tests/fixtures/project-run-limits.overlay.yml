@@ -1,0 +1,4 @@
+- id: workspace
+  config:
+    maxStepsPerRun: 2
+    maxRetriesPerTask: 2
