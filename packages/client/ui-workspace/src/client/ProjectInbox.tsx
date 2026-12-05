@@ -6,6 +6,7 @@ import { Button, IconQueueOutlineRegular, Tooltip, relativeTime } from '@deepsee
 import { ProjectTaskDetails } from './ProjectTaskDetails.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import type { BoardCard, buildProjectBoard } from './project-board.ts'
+import { formatRunReason } from './project-graph-locales.ts'
 import { inboxCategories, type InboxItem, type buildProjectInbox } from './project-inbox.ts'
 import type { ProjectView } from './stores.ts'
 import css from './ProjectInbox.module.css'
@@ -65,7 +66,7 @@ function InboxRow({ item, asOf, onOpen, t }: { item: InboxItem; asOf: number; on
     <span className={css.category}>{t(`inboxCategory.${item.category}`)}</span>
     <strong className={css.itemTitle}>{item.title}</strong>
     <span className={css.reason}>{reasonLabel(item.reason, t)}
-      {item.reasonDetail === undefined ? '' : ` · ${item.reasonDetail}`}
+      {item.reasonDetail === undefined ? '' : ` · ${formatRunReason(item.reasonDetail, t)}`}
     </span>
     {item.target !== undefined && <span className={css.target}>{t('inboxTarget', { target: item.target })}</span>}
     {at !== undefined && relative !== undefined && <time className={css.time} dateTime={at.toISOString()} title={at.toLocaleString()}>

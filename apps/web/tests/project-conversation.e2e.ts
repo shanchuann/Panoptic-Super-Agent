@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { setTimeout as wait } from 'node:timers/promises'
 import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
@@ -60,7 +61,10 @@ class ProjectAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
   baselineReadSeq?: number
 
-  constructor(private readonly responses: readonly ProjectResponse[] = turns) { super() }
+  constructor(
+    private readonly responses: readonly ProjectResponse[] = turns,
+    private readonly beforeResponse?: (index: number) => Promise<void>,
+  ) { super() }
 
   override async listModels(provider: string) {
     return [
@@ -82,6 +86,7 @@ class ProjectAdapter extends LlmAdapter {
   }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (this.beforeResponse !== undefined) await this.beforeResponse(this.requests.length)
     this.requests.push(options)
     const next = this.responses[this.requests.length - 1]
     if (next === undefined) throw new Error('unexpected model request in project scenario')
@@ -102,13 +107,13 @@ class ProjectAdapter extends LlmAdapter {
 }
 
 class HoldingProjectAdapter extends ProjectAdapter {
-  private held = false
+  hasHeldRequest = false
 
   constructor(private readonly holdsAfter: number, responses: readonly ProjectResponse[]) { super(responses) }
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
-    if (!this.held && this.requests.length === this.holdsAfter && options.signal !== undefined) {
-      this.held = true
+    if (!this.hasHeldRequest && this.requests.length === this.holdsAfter && options.signal !== undefined) {
+      this.hasHeldRequest = true
       const signal = options.signal
       if (!signal.aborted) await new Promise<void>(resolve => signal.addEventListener('abort', () => resolve(), { once: true }))
       return
@@ -127,8 +132,12 @@ const recoveryPlan = { name: 'project_plan', args: {
 } }
 const startTask = { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } }
 
-async function bootProjectFixture(adapter: ProjectAdapter, world?: { workspaceCwd: string; persistenceRoot: string }) {
-  const host = await launchWebScaffold(world === undefined ? { panoptic: true } : { panoptic: true, world })
+async function bootProjectFixture(
+  adapter: ProjectAdapter, world?: { workspaceCwd: string; persistenceRoot: string }, extraOverlayPath?: string,
+) {
+  const host = await launchWebScaffold({
+    panoptic: true, ...(world === undefined ? {} : { world }), ...(extraOverlayPath === undefined ? {} : { extraOverlayPath }),
+  })
   try {
     host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
     await host.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
@@ -155,11 +164,158 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   return await settled
 }
 
+it('stops a project at its step limit, retains evidence, and refuses an exhausted retry', async () => {
+  const retry = { name: 'project_task', args: { action: 'retry', revision: 1, step: 0 } }
+  const read = { name: 'read', args: { file_path: 'deliverable.txt' } }
+  const adapter = new ProjectAdapter([
+    recoveryPlan, startTask, read, { name: 'project_artifact', args: { path: 'deliverable.txt' } },
+    retry, startTask, read, read, retry, 'Both attempts reached their limits.',
+  ])
+  const overlay = fileURLToPath(new URL('./fixtures/project-run-limits.overlay.yml', import.meta.url))
+  const host = await bootProjectFixture(adapter, undefined, overlay)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Run limits')
+  await writeFile(join(workspace.path, 'deliverable.txt'), 'Existing project evidence\n')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  await page.goto(host.authenticatedUrl)
+  expect(await submit(page, host, 'Inspect the deliverable and retain the result.')).toBe(sessionId)
+  expect(adapter.requests).toHaveLength(4)
+  expect(JSON.stringify(adapter.requests[0]?.messages)).toContain('A limit stop retains the last checkpoint and artifacts.')
+
+  const projects = host.ctx.workspaceRegistry.projects
+  const saved = projects.readProject(workspace.id)
+  expect(saved?.tasks[0]?.status).toBe('failed')
+  expect(saved?.runs).toMatchObject([{ status: 'limit_stopped', reason: 'step-limit', steps: 2 }])
+  expect(saved?.runs[0]?.checkpoint?.lastTool?.seq).toBeTypeOf('number')
+  expect(saved?.artifacts).toMatchObject([{ path: 'deliverable.txt', runId: saved?.runs[0]?.id }])
+  expect(saved?.audit.slice(-2)).toMatchObject([
+    { action: 'run.ended', reason: 'step-limit' }, { action: 'task.state_changed', reason: 'step-limit' },
+  ])
+  const launcher = page.getByRole('button', { name: 'Inbox, 1 need attention' })
+  await launcher.click()
+  const inbox = page.getByRole('main', { name: 'Inbox', exact: true })
+  const interrupted = inbox.getByRole('region', { name: 'Interrupted or failed' })
+  const item = interrupted.getByRole('button', { name: /Save the deliverable.*Model step limit reached/ })
+  await item.click()
+  const detail = page.getByRole('dialog', { name: 'Save the deliverable' })
+  await detail.getByText('Model step limit reached', { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await detail.waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Back to graph', exact: true }).click()
+  await inbox.waitFor({ state: 'hidden' })
+
+  expect(await submit(page, host, 'Review the first attempt and try once more.')).toBe(sessionId)
+  const recovery = JSON.stringify(adapter.requests[4]?.messages)
+  expect(recovery).toContain('The limit record identifies the stopped turn and step')
+  expect(recovery).toMatch(/admittedSteps\\?"\s*:\s*2/)
+  expect(recovery).toMatch(/retainedArtifacts\\?"\s*:\s*1/)
+  expect(recovery).toContain('retry-task-after-inspection')
+  expect(projects.readProject(workspace.id)?.runs).toMatchObject([
+    { status: 'limit_stopped', steps: 2 }, { status: 'limit_stopped', steps: 2 },
+  ])
+  expect(await submit(page, host, 'Check whether this task can be retried again.')).toBe(sessionId)
+  expect(JSON.stringify(adapter.requests[8]?.messages)).toContain('inspect-attempt-limit')
+  expect(JSON.stringify(adapter.requests[9]?.messages)).toContain('retry-limit-reached')
+  expect(projects.readProject(workspace.id)?.tasks[0]?.status).toBe('failed')
+  expect(projects.readProject(workspace.id)?.runs).toHaveLength(2)
+  using history = await host.ctx.sessionQuery.observeSession(sessionId)
+  expect(history.events.filter(event => event.type === 'turn/end' && event.data.reason.kind === 'aborted')
+    .map(event => event.type === 'turn/end' ? event.data.reason : undefined)).toEqual([
+    { kind: 'aborted', reason: { kind: 'hook', reason: 'project-limit' } },
+    { kind: 'aborted', reason: { kind: 'hook', reason: 'project-limit' } },
+  ])
+}, 120_000)
+
+it('preserves accepted queue and steering input when a model step reaches the limit', async () => {
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const adapter = new ProjectAdapter([
+    recoveryPlan, startTask, { name: 'read', args: { file_path: 'sample.txt' } },
+    { name: 'read', args: { file_path: 'sample.txt' } },
+  ], async (index) => {
+    if (index !== 3) return
+    entered.resolve(undefined)
+    await release.promise
+  })
+  const overlay = fileURLToPath(new URL('./fixtures/project-run-limits.overlay.yml', import.meta.url))
+  const host = await bootProjectFixture(adapter, undefined, overlay)
+  onTestFinished(async () => { release.resolve(undefined); await host.close() })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Pending project input')
+  await writeFile(join(workspace.path, 'sample.txt'), 'Test evidence\n')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const first = submitProjectFixture(host, sessionId, 'Start the inspection.')
+  await first.accepted
+  await Promise.race([entered.promise, first.settled.then(() => { throw new Error('The turn ended before its last admitted step.') })])
+  const queued = 'Summarize the findings when ready.'
+  const steering = 'Check the appendix as well.'
+  try {
+    for (const [mode, text] of [['queue', queued], ['steer', steering]] as const) {
+      await expect(host.ctx.sessionController.prompt({
+        sessionId, requestId: randomUUID() as SessionRequestId, mode, content: [{ type: 'text', text }],
+      }, new AbortController().signal)).resolves.toMatchObject({ accepted: true })
+    }
+  } finally { release.resolve(undefined) }
+  await first.settled
+  const agent = host.ctx.agents.get(sessionId)
+  if (agent === undefined) throw new Error('Expected the project Agent')
+  await agent.whenIdle()
+  expect(adapter.requests).toHaveLength(4)
+  expect(agent.inbox.nextStep).toHaveLength(0)
+  expect(agent.inbox.nextTurn.map(message => message.content)).toEqual([
+    [{ type: 'text', text: steering }], [{ type: 'text', text: queued }],
+  ])
+  expect(host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.runs[0]).toMatchObject({
+    status: 'limit_stopped', reason: 'step-limit', steps: 2,
+  })
+}, 90_000)
+
+it('stops an approved tool before dispatch when approval outlasts the run deadline', async () => {
+  const name = 'project_fixture_late_approval'
+  const execute = vi.fn(async () => 1)
+  const adapter = new ProjectAdapter([recoveryPlan, startTask, { name, args: {} }])
+  const overlay = fileURLToPath(new URL('./fixtures/project-run-deadline.overlay.yml', import.meta.url))
+  const host = await bootProjectFixture(adapter, undefined, overlay)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Late approval')
+  const projects = host.ctx.workspaceRegistry.projects
+  host.ctx.effect(() => host.ctx.tools.register({
+    name,
+    description: 'Return a fixture value after approval.',
+    parameters: { type: 'object', properties: {} },
+    output: { schema: { type: 'integer' }, render: () => [] },
+    execute,
+  }))
+  const approve = vi.fn(async (signal?: AbortSignal) => {
+    const run = projects.readProject(workspace.id)?.runs[0]
+    if (run === undefined) throw new Error('Expected a running project task')
+    const remaining = run.startedAt + 5_001 - Date.now()
+    if (remaining <= 0) throw new Error('Expected approval to begin before the deadline')
+    await wait(remaining, undefined, signal === undefined ? undefined : { signal })
+    return 'allowed-once' as const
+  })
+  host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
+    request.toolName === name ? approve(request.signal) : next(), { prepend: true }))
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const turn = submitProjectFixture(host, sessionId, 'Start the task and request the fixture operation.')
+  await turn.accepted
+  await turn.settled
+  expect(approve).toHaveBeenCalledTimes(1)
+  expect(execute).not.toHaveBeenCalled()
+  expect(projects.readProject(workspace.id)).toMatchObject({
+    runs: [{ status: 'limit_stopped', reason: 'duration-limit', steps: 1 }],
+    tasks: [{ status: 'failed' }, { status: 'backlog' }],
+    operations: [],
+  })
+}, 90_000)
+
 async function openProject(page: Page): Promise<void> {
   const row = page.getByRole('treeitem').filter({ hasText: 'project-one' }).first()
   await row.hover()
   await row.getByRole('button', { name: 'Workspace actions for project-one' }).click()
-  await page.getByRole('menuitem', { name: 'Open project conversation', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Open main conversation', exact: true }).click()
 }
 
 async function graphNodePoint(node: Locator): Promise<{ x: number; y: number }> {
@@ -197,12 +353,12 @@ it.skipIf(snapshotMode === 'record')('renders a recorded project conversation in
   const page = await newEnglishPage(browser, 820)
   await pinBrowserClock(page)
   await page.goto(scaffold.authenticatedUrl)
-  await (await revealWorkspaceNavigation(page)).getByRole('button', { name: 'Projects', exact: true }).click()
-  const shelf = page.getByRole('main', { name: 'Projects', exact: true })
+  await (await revealWorkspaceNavigation(page)).getByRole('button', { name: 'Workspaces', exact: true }).click()
+  const shelf = page.getByRole('main', { name: 'Workspaces', exact: true })
   const book = shelf.getByRole('button', { name: 'Legacy project', exact: true })
   if (await book.getAttribute('aria-pressed') !== 'true') await book.click()
-  await shelf.getByRole('button', { name: 'Open project', exact: true }).click()
-  const node = page.getByRole('main', { name: 'Project graph', exact: true }).getByRole('button', { name: /^Project · / })
+  await shelf.getByRole('button', { name: 'Open workspace', exact: true }).click()
+  const node = page.getByRole('main', { name: 'Graph', exact: true }).getByRole('button', { name: /^Workspace · / })
   await expect.poll(() => scaffold.ctx.workspaceRegistry.projects.ownerOf(sessionId)).toBe(workspace.id)
   const point = await graphNodePoint(node)
   await page.mouse.click(point.x, point.y)
@@ -246,8 +402,8 @@ it('renders node chat with beUI, preserves the transcript, and keeps the alert c
   try {
     const page = await newEnglishPage(browser, 820)
     await page.goto(scaffold.authenticatedUrl)
-    const graph = page.getByRole('main', { name: 'Project graph', exact: true })
-    const node = graph.getByRole('button', { name: 'Project · node-chat-project', exact: true })
+    const graph = page.getByRole('main', { name: 'Graph', exact: true })
+    const node = graph.getByRole('button', { name: 'Workspace · node-chat-project', exact: true })
     const history = page.locator('[data-project-history]')
     const composer = page.locator('[data-composer-input]').first()
     const openNode = async () => {
@@ -603,6 +759,7 @@ it.skipIf(process.platform !== 'win32').each(['foreground', 'promoted', 'slow sh
   if (promoted) {
     await expect.poll(() => host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.operations[0]?.resultValue,
       { timeout: 12_000 }).toMatchObject({ kind: 'promoted' })
+    await expect.poll(() => adapter.hasHeldRequest, { timeout: 12_000 }).toBe(true)
   }
   let simulatedDeadline = false
   if (mode === 'slow shutdown') {
@@ -704,6 +861,16 @@ async function revealWorkspaceNavigation(page: Page): Promise<Locator> {
   return nav
 }
 
+async function expectToolbarEdge(toolbar: Locator, edge: 'top' | 'bottom', expected: number): Promise<void> {
+  // Chromium can round a 0.5 CSS px panel border to one device pixel while the offset retains 0.5.
+  await expect.poll(async () => {
+    const box = await toolbar.boundingBox()
+    if (box === null) return Infinity
+    const actual = edge === 'top' ? box.y : box.y + box.height
+    return Math.abs(actual - expected)
+  }).toBeLessThanOrEqual(0.5)
+}
+
 it('reveals the workspace navigation and saves colors from the appearance dialog', async () => {
   const scaffold = await launchWebScaffold({ panoptic: true })
   onTestFinished(() => scaffold.close())
@@ -739,7 +906,7 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
   expect(await closeLeft.evaluate(element => getComputedStyle(element).borderRadius)).toBe('999px')
   expect(await closeLeft.evaluate(element => element.getBoundingClientRect().height))
     .toBeCloseTo(await tray.evaluate(element => element.getBoundingClientRect().height))
-  expect(await tray.getByRole('button', { name: 'Project timeline' }).count()).toBe(0)
+  expect(await tray.getByRole('button', { name: 'Timeline' }).count()).toBe(0)
   expect(await tray.getByRole('button', { name: 'Plugins' }).evaluate(element => getComputedStyle(element).height)).toBe('32px')
   const sidebar = page.locator('[data-project-sidebar]')
   const drawerSurface = page.locator('[data-pcs-drawer-surface]')
@@ -747,8 +914,8 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
     const style = getComputedStyle(element)
     return [style.borderTopLeftRadius, style.borderTopRightRadius, style.borderBottomRightRadius]
   })).toEqual(['0px', '16px', '16px'])
-  expect(await sidebar.getByRole('button', { name: 'New project', exact: true }).count()).toBe(1)
-  expect(await sidebar.getByRole('button', { name: 'Projects', exact: true }).count()).toBe(0)
+  expect(await sidebar.getByRole('button', { name: 'New workspace', exact: true }).count()).toBe(1)
+  expect(await sidebar.getByRole('button', { name: 'Workspaces', exact: true }).count()).toBe(0)
   await page.mouse.move(10, 400)
   await expect.poll(async () => (await tray.boundingBox())?.width ?? 0).toBeCloseTo(collapsedWidth)
   const resizeSidebar = page.locator('[data-side="sidebar"]').first()
@@ -765,7 +932,7 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
   if (brandBox === null || sidebarBox === null) throw new Error('expected the wordmark inside the left sidebar')
   expect(brandBox.x + brandBox.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width)
   await revealWorkspaceNavigation(page)
-  const projects = nav.getByRole('button', { name: 'Projects', exact: true })
+  const projects = nav.getByRole('button', { name: 'Workspaces', exact: true })
   await projects.press('Enter')
   await expect.poll(() => projects.getAttribute('aria-current')).toBe('page')
   const shelfBack = page.getByRole('button', { name: 'Back to workspace', exact: true })
@@ -790,8 +957,8 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
   const actions = await revealWorkspaceNavigation(page)
   await actions.getByRole('button', { name: 'Automation tasks', exact: true }).click()
   await page.locator('[data-main-panel="schedules"]').waitFor()
-  expect((await navHost.locator('[data-pcs-toolbar]').boundingBox())?.y).toBeCloseTo(toolbarBox.y)
-  await (await revealWorkspaceNavigation(page)).getByRole('button', { name: 'Projects', exact: true }).click()
+  await expectToolbarEdge(navHost.locator('[data-pcs-toolbar]'), 'top', toolbarBox.y)
+  await (await revealWorkspaceNavigation(page)).getByRole('button', { name: 'Workspaces', exact: true }).click()
   await shelfBack.click()
   const body = page.locator('body')
   const accentValue = () => body.evaluate(element => element.style.getPropertyValue('--pcs-accent'))
@@ -993,7 +1160,7 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
 
   const deepPath = join(scaffold.workspaceCwd, 'ancestor-one', 'ancestor-two', 'ancestor-three', 'ancestor-four', 'leaf')
   await mkdir(deepPath, { recursive: true })
-  await page.getByRole('button', { name: 'New project', exact: true }).click()
+  await page.getByRole('button', { name: 'New workspace', exact: true }).click()
   const directory = page.getByRole('dialog', { name: 'Select Workspace Directory', exact: true })
   await directory.getByRole('button', { name: 'Edit path', exact: true }).click()
   const pathInput = directory.getByRole('textbox', { name: 'Edit path', exact: true })
@@ -1034,7 +1201,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
     page.on('console', (message) => { if (message.type() === 'warning' || message.type() === 'error') failures.push(message.text().split('\n')[0] ?? '') })
     page.on('pageerror', (error) => { failures.push(error.message) })
     await page.goto(scaffold.authenticatedUrl)
-    await page.getByRole('main', { name: 'Project graph', exact: true }).waitFor()
+    await page.getByRole('main', { name: 'Graph', exact: true }).waitFor()
     const panel = page.locator('[data-project-home]')
     const history = panel.locator('[data-project-history]')
     const composer = panel.locator('[data-composer-input]').first()
@@ -1154,8 +1321,8 @@ it('previews a project node, opens its read-only history, and sends a reference 
     } catch (error) {
       throw new Error(`${await panel.innerText()}\n${failures.join('\n')}`, { cause: error })
     }
-    const chart = page.locator('svg[aria-label="Project graph with pan and zoom controls"]')
-    const nodeGraph = panel.getByRole('main', { name: 'Project graph', exact: true })
+    const chart = page.locator('svg[aria-label="Graph with pan and zoom controls"]')
+    const nodeGraph = panel.getByRole('main', { name: 'Graph', exact: true })
     const workspaceHeader = page.locator('[data-pcs-workspace-header]')
     const expectHeaderAlignment = async (buttons: readonly Locator[]) => {
       await expect.poll(async () => {
@@ -1167,12 +1334,12 @@ it('previews a project node, opens its read-only history, and sends a reference 
             && Math.abs(position.height - toolbar.height) <= 1)
       }).toBe(true)
     }
-    const timelineButton = page.locator('[data-project-sidebar]').getByRole('button', { name: 'Project timeline', exact: true })
-    expect(await panel.getByRole('button', { name: 'Project timeline', exact: true }).count()).toBe(0)
+    const timelineButton = page.locator('[data-project-sidebar]').getByRole('button', { name: 'Timeline', exact: true })
+    expect(await panel.getByRole('button', { name: 'Timeline', exact: true }).count()).toBe(0)
     await timelineButton.click()
-    const timeline = page.getByRole('main', { name: 'Project timeline', exact: true })
-    const cards = timeline.getByRole('region', { name: 'Project record cards', exact: true })
-    const created = cards.getByRole('button', { name: /Project created$/ })
+    const timeline = page.getByRole('main', { name: 'Timeline', exact: true })
+    const cards = timeline.getByRole('region', { name: 'Record cards', exact: true })
+    const created = cards.getByRole('button', { name: /Workspace created$/ })
     await created.waitFor()
     expect(await cards.evaluate((stage) => {
       const area = stage.parentElement
@@ -1197,14 +1364,14 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await page.mouse.move(stagePointer.x - stageBox.width * .33, stagePointer.y, { steps: 8 })
     await page.mouse.up()
     await expect.poll(() => created.getAttribute('aria-current')).toBeNull()
-    expect(await timeline.getByRole('button', { name: /^Project account balance/ }).count()).toBe(0)
+    expect(await timeline.getByRole('button', { name: /^Workspace account balance/ }).count()).toBe(0)
     await page.evaluate(id => localStorage.setItem(`pcs.project.balance:${id}`, JSON.stringify({ amount: '24.00', currency: 'CNY' })), workspace.id)
     const openBalance = async () => {
       const nav = await revealWorkspaceNavigation(page)
       await nav.getByRole('button', { name: 'Settings', exact: true }).click()
       const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
-      await selectSettingsSection(settings, 'Account balances', 'Legacy project balance')
-      return settings.getByRole('region', { name: 'Project account balance', exact: true })
+      await selectSettingsSection(settings, 'Account balances', 'Legacy workspace balance')
+      return settings.getByRole('region', { name: 'Workspace account balance', exact: true })
     }
     const account = await openBalance()
     await account.getByRole('button', { name: /24\.00/ }).click()
@@ -1250,7 +1417,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
     })
     const openShelf = async () => {
       const nav = await revealWorkspaceNavigation(page)
-      await nav.getByRole('button', { name: 'Projects', exact: true }).click()
+      await nav.getByRole('button', { name: 'Workspaces', exact: true }).click()
     }
     await openShelf()
     const shelfBack = page.getByRole('button', { name: 'Back to workspace', exact: true })
@@ -1281,12 +1448,12 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await page.mouse.click(taskPoint.x, taskPoint.y)
     await referenceNode.click()
     expect(await workspaceHeader.locator('[data-pcs-project-leading], [data-pcs-project-trailing]').count()).toBe(0)
-    await composer.locator('[data-composer-quote]').getByText('Project graph node · Task · Read the note', { exact: false }).waitFor()
+    await composer.locator('[data-composer-quote]').getByText('Graph node · Task · Read the note', { exact: false }).waitFor()
     expect(await composer.innerText()).toContain('Tell me what to do next.')
     const quoted = scaffold.whenTurnSettled()
     await composer.press('Enter')
     expect(await quoted).toBe(sessionId)
-    expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('Project graph node · Task · Read the note')
+    expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('Graph node · Task · Read the note')
     const zoom = page.locator('[data-project-zoom]').getByRole('group', { name: 'Graph zoom', exact: true })
     await zoom.getByRole('button', { name: 'Zoom in' }).click()
     await zoom.getByRole('button', { name: 'Reset view' }).filter({ hasText: '120%' }).waitFor()
@@ -1339,7 +1506,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
     expect(await chart.evaluate(element => getComputedStyle(element).opacity)).toBe('1')
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     expect(await submit(page, scaffold, 'Check the configured model.')).toBe(sessionId)
-    const rootPoint = await graphNodePoint(chart.getByRole('button', { name: 'Project · sample-project', exact: true }))
+    const rootPoint = await graphNodePoint(chart.getByRole('button', { name: 'Workspace · sample-project', exact: true }))
     await page.mouse.click(rootPoint.x, rootPoint.y)
     await history.getByText('The selected model has no API key.', { exact: true }).waitFor()
     await history.getByText(/Configure the provider under Settings → Models/).waitFor()
@@ -1365,7 +1532,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
       graphRead.mockRestore()
     }
     const navigation = await revealWorkspaceNavigation(page)
-    const shelfEntry = navigation.getByRole('button', { name: 'Projects', exact: true })
+    const shelfEntry = navigation.getByRole('button', { name: 'Workspaces', exact: true })
     expect(await shelfEntry.count()).toBe(1)
     const moreEntry = navigation.getByRole('button', { name: 'More', exact: true })
     const [morePosition, projectPosition] = await Promise.all([moreEntry.boundingBox(), shelfEntry.boundingBox()])
@@ -1373,14 +1540,14 @@ it('previews a project node, opens its read-only history, and sends a reference 
     expect(projectPosition.x).toBeGreaterThan(morePosition.x + morePosition.width)
     expect(projectPosition.y).toBeCloseTo(morePosition.y)
     await openShelf()
-    const shelf = page.getByRole('main', { name: 'Projects', exact: true })
-    await expectHeaderAlignment([shelfBack, workspaceHeader.getByRole('button', { name: 'New project', exact: true })])
+    const shelf = page.getByRole('main', { name: 'Workspaces', exact: true })
+    await expectHeaderAlignment([shelfBack, workspaceHeader.getByRole('button', { name: 'New workspace', exact: true })])
     expect(await ambient.evaluate(element => getComputedStyle(element).marginTop)).toBe('0px')
     const projectBook = shelf.getByRole('button', { name: 'sample-project', exact: true })
     await projectBook.waitFor()
     expect(await projectBook.getAttribute('aria-pressed')).toBe('true')
     const [bookBox, openProjectBox] = await Promise.all([
-      projectBook.boundingBox(), shelf.getByRole('button', { name: 'Open project', exact: true }).boundingBox(),
+      projectBook.boundingBox(), shelf.getByRole('button', { name: 'Open workspace', exact: true }).boundingBox(),
     ])
     if (bookBox === null || openProjectBox === null) throw new Error('expected a selected book and open project action')
     expect(openProjectBox.y).toBeGreaterThan(bookBox.y + bookBox.height)
@@ -1404,14 +1571,14 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await chart.waitFor()
     const secondDir = join(scaffold.workspaceCwd, 'second-project')
     await mkdir(secondDir)
-    await page.getByRole('button', { name: 'New project', exact: true }).click()
+    await page.getByRole('button', { name: 'New workspace', exact: true }).click()
     const picker = page.getByRole('dialog', { name: 'Select Workspace Directory' })
     await picker.getByRole('button', { name: 'Edit path' }).click()
     const pickerPath = picker.getByRole('textbox', { name: 'Edit path' })
     await pickerPath.fill(secondDir)
     await pickerPath.press('Enter')
     await picker.getByRole('button', { name: 'Open', exact: true }).click()
-    await chart.getByRole('button', { name: 'Project · second-project', exact: true }).waitFor()
+    await chart.getByRole('button', { name: 'Workspace · second-project', exact: true }).waitFor()
     const second = await scaffold.ctx.workspaceRegistry.resolveByPath(secondDir)
     if (second === undefined) throw new Error('new project was not registered')
     await expect.poll(() => scaffold.ctx.agents.list().find(agent => projects.ownerOf(agent.id) === second.id)?.id).toBeDefined()
@@ -1423,8 +1590,8 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await projectBook.press('ArrowLeft')
     expect(await shelf.getByRole('button', { name: 'second-project', exact: true }).evaluate(element => element === document.activeElement)).toBe(true)
     await projectBook.click()
-    await shelf.getByRole('button', { name: 'Open project', exact: true }).click()
-    await chart.getByRole('button', { name: 'Project · sample-project', exact: true }).waitFor()
+    await shelf.getByRole('button', { name: 'Open workspace', exact: true }).click()
+    await chart.getByRole('button', { name: 'Workspace · sample-project', exact: true }).waitFor()
     const summaryPoint = await graphNodePoint(chart.getByRole('button', { name: 'Task · Summarize the note' }))
     await page.mouse.move(summaryPoint.x, summaryPoint.y)
     await preview.getByText('Report its scope', { exact: true }).waitFor()
@@ -1453,10 +1620,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await navigation.getByRole('button', { name: 'Plugins', exact: true }).click()
     const plugins = page.locator('[data-main-panel="plugins"]')
     await plugins.waitFor()
-    await expect.poll(async () => {
-      const toolbar = await plugins.locator('[data-pcs-toolbar]').boundingBox()
-      return toolbar === null ? null : toolbar.y + toolbar.height
-    }).toBeCloseTo(808)
+    await expectToolbarEdge(plugins.locator('[data-pcs-toolbar]'), 'bottom', 808)
     expect(await plugins.evaluate((element) => {
       const { marginTop, borderTopWidth } = getComputedStyle(element)
       return { marginTop, borderTopWidth }

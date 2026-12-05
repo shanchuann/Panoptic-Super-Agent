@@ -1,0 +1,3 @@
+- id: workspace
+  config:
+    maxRunDurationMs: 5000

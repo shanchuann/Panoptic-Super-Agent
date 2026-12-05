@@ -11,6 +11,7 @@ interface ModalBaseProps {
   open: boolean
   onClose: () => void
   title: string
+  titleId?: string
   description?: string
   children?: ReactNode
   footer?: ReactNode
@@ -34,6 +35,7 @@ type ModalProps = ModalBaseProps & (
  * @param props.onClose - application close command, Escape, or mask click; while a menu is open inside the
  * dialog, Escape belongs to that menu first.
  * @param props.title - dialog heading (aria-label in every mode).
+ * @param props.titleId - optional heading ID for content that references the visible title.
  * @param props.closeLabel - localized accessible close-button label.
  * @param props.description - optional supporting sentence under the title.
  * @param props.children - dialog body; mark its initial-focus control with
@@ -51,7 +53,7 @@ type ModalProps = ModalBaseProps & (
  * @returns null when closed; otherwise the overlay tree.
  */
 export function Modal({
-  open, onClose, title, closeLabel, description, children, footer, className, contentClassName,
+  open, onClose, title, titleId, closeLabel, description, children, footer, className, contentClassName,
   onKeyDownCapture, headless = false, backdropBlur = true, backdropDim = true, shortcutModal, tone,
 }: ModalProps) {
   const dialog = useRef<HTMLDivElement>(null)
@@ -79,7 +81,7 @@ export function Modal({
               {...closeLabel === undefined ? {} : { labels: { dismiss: closeLabel } }}>
               <AlertIcon />
               <AlertContent className={contentClassName}>
-                <AlertTitle><h2 className={css.title}>{title}</h2></AlertTitle>
+                <AlertTitle><h2 id={titleId} className={css.title}>{title}</h2></AlertTitle>
                 {description && <AlertDescription>{description}</AlertDescription>}
                 {children !== undefined && <div className={css.alertBody}>{children}</div>}
               </AlertContent>
@@ -91,7 +93,7 @@ export function Modal({
               <>
                 <div className={clsx(css.content, contentClassName)}>
                   <div className={css.header}>
-                    <h2 className={css.title}>
+                    <h2 id={titleId} className={css.title}>
                       {tone === 'alert' && <span className={css.alertIcon} aria-hidden="true"><IconWarningOutlineRegular size={17} /></span>}
                       {title}
                     </h2>

@@ -37,6 +37,7 @@ const recoveryLabels = {
   'inspect-and-review': 'inboxRecovery.inspect',
   'resume-task': 'inboxRecovery.resume',
   'retry-task-after-inspection': 'inboxRecovery.retry',
+  'inspect-attempt-limit': 'inboxRecovery.attemptLimit',
   'continue-with-reviewed-evidence': 'inboxRecovery.continue',
 } as const satisfies Record<Recovery['next'], string>
 
@@ -106,7 +107,7 @@ export function buildProjectInbox(
   const recovery = graph?.recovery
   const next = recovery?.next
   const taskState = recovery?.run === undefined ? undefined : board.byTask.get(recovery.run.taskId)?.task.status
-  const staleRun = (next === 'retry-task-after-inspection' && taskState !== 'failed')
+  const staleRun = ((next === 'retry-task-after-inspection' || next === 'inspect-attempt-limit') && taskState !== 'failed')
     || (next === 'resume-task' && taskState !== 'waiting_input')
   return { items, counts, total: items.length, updatedAt: now, recovery: next === undefined || staleRun ? undefined : recoveryLabels[next] }
 }

@@ -162,7 +162,8 @@ export function apply(ctx: Context): void {
     graphSelection.set(id)
     projectView.set(undefined)
     ctx.layout.locateProjectHistory()
-    ctx.layout.selectPanel(null)
+    // The workspace snapshot may already have started opening its primary conversation.
+    if (ctx.layout.panelInfo.getSnapshot().activePanelId !== null) ctx.layout.selectPanel(null)
   }
   const closeProjectView = (): void => { projectView.set(undefined) }
   const openProjectView = (kind: ProjectView['kind']): void => {
