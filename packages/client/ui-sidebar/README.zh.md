@@ -39,7 +39,7 @@ PCS 将全局面板、「更多」「工作区」和「设置」放在工作区�
 
 ### 全局面板入口
 
-在 Panoptic 中，新建工作区打开目录选择器。`sidebar.project.inbox`、`sidebar.project.board` 和 `sidebar.project.timeline` 依次提供收件箱、看板和时间线。收件箱显示当前工作区的待处理计数。底部操作栏的工作区入口打开工作区选择页。
+在 Panoptic 中，新建工作区打开目录选择器。`sidebar.project.inbox`、`sidebar.project.workbench`、`sidebar.project.board` 和 `sidebar.project.timeline` 依次提供收件箱、协作工作台、看板和时间线。收件箱显示当前工作区的待处理计数。底部操作栏的工作区入口打开工作区选择页。
 
 PCS 展开侧栏时，Panoptic Super 字标左侧使用 48px 的品牌图标，Windows 桌面标题栏内使用 40px。侧栏收起后，品牌图标移到工作区工具栏旁边。
 

@@ -18,7 +18,7 @@
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
-import type { ISessions, SessionForkError } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { ISessions, SessionForkError, SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
   IWorkspaces, SessionActivity, WorkspaceArchiveError, WorkspaceId, WorkspaceSnapshot,
 } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -59,6 +59,7 @@ import { WorkspacePicker } from './WorkspacePicker.tsx'
 import { ProjectGraph, ProjectGraphZoom, defaultGraphCamera, type GraphCamera } from './ProjectGraph.tsx'
 import { ProjectTimelineLauncher } from './ProjectTimeline.tsx'
 import { ProjectBoardLauncher } from './ProjectBoard.tsx'
+import { ProjectWorkbenchLauncher } from './ProjectWorkbench.tsx'
 import { ProjectInboxLauncher, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { ProjectAccountSettings } from './ProjectAccountSettings.tsx'
 import { ProjectDirectoryIntake } from './rows/ProjectDirectoryIntake.tsx'
@@ -123,6 +124,7 @@ export const inject = [
  */
 export function apply(ctx: Context): void {
   const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
+  const workbenchEnabled = (globalThis as { __PANOPTIC_PROJECT_WORKBENCH__?: boolean }).__PANOPTIC_PROJECT_WORKBENCH__ === true
   const sessions = ctx.get('sessions') as ISessions
   const workspaces = ctx.get('workspaces') as IWorkspaces
   // One viewing-store instance, created here as ui-layout does for its layout
@@ -165,7 +167,10 @@ export function apply(ctx: Context): void {
     // The workspace snapshot may already have started opening its primary conversation.
     if (ctx.layout.panelInfo.getSnapshot().activePanelId !== null) ctx.layout.selectPanel(null)
   }
-  const closeProjectView = (): void => { projectView.set(undefined) }
+  const closeProjectView = (): void => {
+    const view = projectView.getSnapshot()
+    projectView.set(view?.returnTo === 'workbench' ? { workspaceId: view.workspaceId, kind: 'workbench' } : undefined)
+  }
   const openProjectView = (kind: ProjectView['kind']): void => {
     const items = workspaces.list.getSnapshot().items
     const workspaceId = (items.find(item => item.workspaceId === graphSelection.getSnapshot()) ?? items[0])?.workspaceId
@@ -198,7 +203,17 @@ export function apply(ctx: Context): void {
         updateCamera,
         closeProjectView,
         publishInboxCount: (value: ProjectInboxCount) => { inboxCount.set(value) },
-        closeHistory: () => { graphCtx.layout.locateProjectHistory() },
+        closeHistory: () => {
+          graphCtx.layout.locateProjectHistory()
+          const view = projectView.getSnapshot()
+          if (view?.kind === 'workbench') {
+            void uiWorkspace.openProjectTrace(view.workspaceId).catch((error: unknown) => { console.warn('project conversation could not open:', error) })
+          }
+        },
+        ...(workbenchEnabled ? { workbench: {
+          openHistory: (workspaceId: WorkspaceId) => { projectView.set({ workspaceId, kind: 'timeline', returnTo: 'workbench' }) },
+          openSession: (session: SessionTarget, seq?: number) => { uiWorkspace.openSession(session, seq ?? null) },
+        } } : {}),
         openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => {
           void uiWorkspace.openProjectTrace(id, seq, node).catch((error: unknown) => { console.warn('project conversation could not open:', error) })
         },
@@ -218,6 +233,10 @@ export function apply(ctx: Context): void {
       name: 'sidebar.project.search', locale: 'projectGraph',
       inject: () => ({ openProject: showProjectGraph }),
     }, ProjectSearch))
+    if (workbenchEnabled) graphCtx.slots.inject('sidebar.project.workbench', () => graphCtx.slots.register({
+      name: 'sidebar.project.workbench', locale: 'projectGraph',
+      inject: () => ({ hooks: { projectView }, openWorkbench: () => { openProjectView('workbench') } }),
+    }, ProjectWorkbenchLauncher))
     graphCtx.slots.inject('sidebar.project.board', () => graphCtx.slots.register({
       name: 'sidebar.project.board', locale: 'projectGraph',
       inject: () => ({ hooks: { projectView }, openBoard: () => { openProjectView('board') } }),

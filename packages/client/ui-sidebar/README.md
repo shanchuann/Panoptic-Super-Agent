@@ -39,7 +39,7 @@ The expanded brand row renders `sidebar.brand.mark` and `sidebar.brand.name` as 
 
 ### Global panel entries
 
-In Panoptic, **New workspace** opens the directory chooser. The optional `sidebar.project.inbox`, `sidebar.project.board`, and `sidebar.project.timeline` slots supply those entries in order. The inbox shows the current workspace's attention count. The **Workspaces** action opens the workspace selector from the workspace action bar.
+In Panoptic, **New workspace** opens the directory chooser. The optional `sidebar.project.inbox`, `sidebar.project.workbench`, `sidebar.project.board`, and `sidebar.project.timeline` slots supply Inbox, Workbench, Board, and Timeline in that order. The inbox shows the current workspace's attention count. The **Workspaces** action opens the workspace selector from the workspace action bar.
 
 The expanded PCS sidebar pairs the Panoptic Super wordmark with a 48px mark, or a 40px mark in the Windows desktop titlebar. When the sidebar closes, the mark moves beside the workspace action bar.
 

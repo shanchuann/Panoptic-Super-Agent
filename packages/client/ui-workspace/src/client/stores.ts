@@ -22,7 +22,8 @@ export type SessionOrderBy = 'manual' | 'updated'
 /** One project canvas view. Clearing the selection returns to the graph. */
 export interface ProjectView {
   readonly workspaceId: WorkspaceId
-  readonly kind: 'graph' | 'board' | 'timeline' | 'inbox'
+  readonly kind: 'graph' | 'board' | 'timeline' | 'inbox' | 'workbench'
+  readonly returnTo?: 'workbench'
 }
 
 /** Workspace browser viewing state persisted across surface remounts and reloads. */

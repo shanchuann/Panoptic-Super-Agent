@@ -12,6 +12,9 @@ import type { graphZh } from './project-graph-locales.ts'
 import { attachProjectRipple } from './project-ripple.ts'
 import { ProjectTimeline } from './ProjectTimeline.tsx'
 import { ProjectBoard } from './ProjectBoard.tsx'
+import { ProjectWorkbench } from './ProjectWorkbench.tsx'
+import { emptyWorkbench, type WorkbenchRead } from './project-workbench.ts'
+import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import { ProjectInbox, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { buildProjectBoard } from './project-board.ts'
 import { buildProjectInbox } from './project-inbox.ts'
@@ -35,6 +38,10 @@ type GraphFace = {
   }
   updateCamera: UpdateCamera
   closeProjectView: () => void
+  workbench?: {
+    openHistory: (workspaceId: WorkspaceId) => void
+    openSession: (session: SessionTarget, seq?: number) => void
+  }
   publishInboxCount: (value: ProjectInboxCount) => void
   closeHistory: () => void
   openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => void
@@ -277,17 +284,17 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  */
 export function ProjectGraph({
   t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, updateCamera, usePanelInfo,
-  sessionId, inputActions, closeHistory, closeProjectView, openConversation, readGraph, publishInboxCount,
+  sessionId, inputActions, closeHistory, closeProjectView, openConversation, readGraph, publishInboxCount, workbench,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
   const camera = useProjectCamera(value => value)
-  const project = items.find(item => item.workspaceId === selection) ?? items[0]
+  const view = useProjectView(value => value)
+  const project = items.find(item => item.workspaceId === selection) ?? (view?.kind === 'workbench' ? undefined : items[0])
   const history = usePanelInfo(info => sessionId !== undefined && info.projectHistory?.sessionId === sessionId
     ? info.projectHistory : undefined)
   const historyOpen = history !== undefined
   const workspaceId = project?.workspaceId
-  const view = useProjectView(value => value)
   const viewKind = !historyOpen && view?.workspaceId === workspaceId ? view?.kind : undefined
   const [loaded, setLoaded] = useState<GraphView>()
   const [retry, setRetry] = useState(0)
@@ -378,6 +385,19 @@ export function ProjectGraph({
       }}>{t(retrying ? 'retrying' : 'retry')}</Button>
     </div>
   )
+  if (workbench !== undefined && view?.kind === 'workbench' && !historyOpen) {
+    let read: WorkbenchRead
+    if (workspaceId !== view.workspaceId || snapshot?.failed === 'unavailable') read = { status: 'unavailable' }
+    else if (snapshot?.failed !== undefined) read = { status: snapshot.failed }
+    else if (snapshot === undefined) read = { status: 'loading' }
+    else read = { status: 'ready', projection: emptyWorkbench }
+    return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
+      read={read} onBack={closeProjectView} openHistory={() => { workbench.openHistory(view.workspaceId) }}
+      openSession={workbench.openSession} openRecord={(position, seq) => {
+        const item = nodes.find(node => node.id === 'task:' + String(position))
+        if (item !== undefined) select(seq === undefined ? item : { ...item, seq })
+      }} retry={() => { setRetry(n => n + 1) }} t={t} />
+  }
   if (boardOpen && project !== undefined) {
     return <ProjectBoard key={project.workspaceId} project={project} model={board} attentionCount={inbox.total}
       {...data?.goal === undefined ? {} : { goal: data.goal }}
@@ -403,6 +423,7 @@ export function ProjectGraph({
         inspect: () => { closeProjectView(); select(item) },
       }))
     return <ProjectTimeline key={project.workspaceId} project={project} milestones={milestones}
+      {...view?.returnTo === 'workbench' ? { backLabel: t('workbenchReturn') } : {}}
       onBack={closeProjectView} t={t} />
   }
   return (
