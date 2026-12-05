@@ -68,6 +68,8 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'sidebar.project.board': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps & { className: string } }
     /** Optional entry for the current project's attention items. */
     'sidebar.project.inbox': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps & { className: string } }
+    /** Opt-in project collaboration entry. */
+    'sidebar.project.workbench': { kind: 'single'; scope: 'root'; owner: SidebarFooterActionOwnerProps & { className: string } }
     /** Optional compact controls beside the Settings button. */
     'sidebar.settings.trailing': { kind: 'single'; scope: 'root' }
   }
@@ -229,6 +231,7 @@ export type SidebarRootComponentProps =
     | 'sidebar.project.timeline'
     | 'sidebar.project.board'
     | 'sidebar.project.inbox'
+    | 'sidebar.project.workbench'
     | 'sidebar.project.search'
     | 'sidebar.settings.trailing'
   >

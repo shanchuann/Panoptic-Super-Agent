@@ -1,5 +1,5 @@
 /** Read-only task details and artifact versions shared by project views. */
-import { useId, useLayoutEffect, useRef, useState } from 'react'
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { BoardCard, buildProjectBoard } from './project-board.ts'
@@ -43,11 +43,53 @@ export function ProjectTaskDetails({ card, byTask, openRecord, recordLabel, onCl
   recordLabel?: string
   onClose: () => void
 } & PropsLocale<'projectGraph'>) {
+  const noRecords = t('boardNone')
+  const dependencies = card?.task.blockedBy?.map(key => byTask.get(key)?.task.title ?? key) ?? []
+  const evidence = card?.task.evidenceItems ?? (card?.task.evidence === undefined ? [] : [card.task.evidence])
+  return <TaskDetailDialog title={card?.task.title} closeLabel={t('boardClose')} onClose={onClose}>
+    {card !== undefined && <>
+      <p className={css.state} data-task-state={card.task.status}>{t(`taskStatus.${card.task.status}`)}</p>
+      <Entries heading={t('boardChecks')} rows={card.criteria} empty={noRecords} />
+      <Entries heading={t('boardDependencies')} rows={dependencies} empty={noRecords} />
+      {card.task.missing !== undefined && <Entries heading={t('boardMissing')} rows={card.task.missing} empty={noRecords} />}
+      <section><h3>{t('boardRuns')}</h3>{card.runs.length === 0 ? <p>{noRecords}</p> :
+        <ul className={css.detailList}>{card.runs.map(run => <li key={run.id}>
+          <span>{t(`runStatus.${run.status}`)}</span>
+          {run.reason !== undefined && <span>{formatRunReason(run.reason, t)}</span>}
+          {run.executor !== undefined && <span>{t('boardExecutor', { executor: run.executor })}</span>}
+          {run.startedAt !== undefined && <span>{t('boardRunStart', { time: new Date(run.startedAt).toLocaleString() })}</span>}
+          {run.endedAt !== undefined && <span>{t('boardRunEnd', { time: new Date(run.endedAt).toLocaleString() })}</span>}
+        </li>)}</ul>}
+      </section>
+      <section><h3>{t('boardEvidence')}</h3>{evidence.length === 0 ? <p>{noRecords}</p> :
+        <ul className={css.detailList}>{evidence.map(entry => <li key={entry.seq}>
+          <span>{entry.tool}</span><Button size="sm" variant="outline" onClick={() => { openRecord(card.position, entry.seq) }}>
+            {recordLabel === undefined ? t('event', { seq: entry.seq }) : `${recordLabel} · ${t('event', { seq: entry.seq })}`}
+          </Button>
+        </li>)}</ul>}
+      </section>
+      <section><h3>{t('boardTaskFiles')}</h3><ArtifactList values={card.artifacts} t={t} /></section>
+      {recordLabel === undefined && <Button variant="outline" onClick={() => { openRecord(card.position) }}>{t('boardSource')}</Button>}
+    </>}
+  </TaskDetailDialog>
+}
+
+/**
+ * Keep the title and close control visible while task details scroll.
+ * @param props - Optional task title, dismissal, and details content.
+ * @returns The bounded task dialog; a missing title closes it.
+ */
+export function TaskDetailDialog({ title, closeLabel, onClose, children }: {
+  title: string | undefined
+  closeLabel: string
+  onClose: () => void
+  children: ReactNode
+}) {
   const titleId = useId()
   const scroll = useRef<HTMLDivElement>(null)
   const body = useRef<HTMLDivElement>(null)
   const [overflows, setOverflows] = useState(false)
-  const open = card !== undefined
+  const open = title !== undefined
   useLayoutEffect(() => {
     const region = scroll.current
     const content = body.current
@@ -59,37 +101,13 @@ export function ProjectTaskDetails({ card, byTask, openRecord, recordLabel, onCl
     observer?.observe(content)
     return () => { observer?.disconnect() }
   }, [open])
-  const noRecords = t('boardNone')
-  const dependencies = card?.task.blockedBy?.map(key => byTask.get(key)?.task.title ?? key) ?? []
-  const evidence = card?.task.evidenceItems ?? (card?.task.evidence === undefined ? [] : [card.task.evidence])
-  return <Modal open={open} title={card?.task.title ?? ''} titleId={titleId} closeLabel={t('boardClose')} onClose={onClose}
+  return <Modal open={open} title={title ?? ''} titleId={titleId} closeLabel={closeLabel} onClose={onClose}
     className={css.taskDialog ?? ''} contentClassName={css.taskDialogContent ?? ''}>
-    {card !== undefined && <div ref={scroll} className={css.detailsScroll} role="region" aria-labelledby={titleId}
+    <div ref={scroll} className={css.detailsScroll} role="region" aria-labelledby={titleId}
       tabIndex={overflows ? 0 : -1}>
       <div ref={body} className={css.details}>
-        <p className={css.state} data-task-state={card.task.status}>{t(`taskStatus.${card.task.status}`)}</p>
-        <Entries heading={t('boardChecks')} rows={card.criteria} empty={noRecords} />
-        <Entries heading={t('boardDependencies')} rows={dependencies} empty={noRecords} />
-        {card.task.missing !== undefined && <Entries heading={t('boardMissing')} rows={card.task.missing} empty={noRecords} />}
-        <section><h3>{t('boardRuns')}</h3>{card.runs.length === 0 ? <p>{noRecords}</p> :
-          <ul className={css.detailList}>{card.runs.map(run => <li key={run.id}>
-            <span>{t(`runStatus.${run.status}`)}</span>
-            {run.reason !== undefined && <span>{formatRunReason(run.reason, t)}</span>}
-            {run.executor !== undefined && <span>{t('boardExecutor', { executor: run.executor })}</span>}
-            {run.startedAt !== undefined && <span>{t('boardRunStart', { time: new Date(run.startedAt).toLocaleString() })}</span>}
-            {run.endedAt !== undefined && <span>{t('boardRunEnd', { time: new Date(run.endedAt).toLocaleString() })}</span>}
-          </li>)}</ul>}
-        </section>
-        <section><h3>{t('boardEvidence')}</h3>{evidence.length === 0 ? <p>{noRecords}</p> :
-          <ul className={css.detailList}>{evidence.map(entry => <li key={entry.seq}>
-            <span>{entry.tool}</span><Button size="sm" variant="outline" onClick={() => { openRecord(card.position, entry.seq) }}>
-              {recordLabel === undefined ? t('event', { seq: entry.seq }) : `${recordLabel} · ${t('event', { seq: entry.seq })}`}
-            </Button>
-          </li>)}</ul>}
-        </section>
-        <section><h3>{t('boardTaskFiles')}</h3><ArtifactList values={card.artifacts} t={t} /></section>
-        {recordLabel === undefined && <Button variant="outline" onClick={() => { openRecord(card.position) }}>{t('boardSource')}</Button>}
+        {children}
       </div>
-    </div>}
+    </div>
   </Modal>
 }

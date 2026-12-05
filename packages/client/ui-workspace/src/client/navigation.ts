@@ -45,8 +45,9 @@ export interface UiWorkspace {
   /**
    * Select a Session and show its Conversation as one UI navigation action.
    * @param target - known Session identity or durable direct-parent subagent address to display.
+   * @param seq - event to locate in the project conversation canvas, when provided.
    */
-  openSession(target: SessionTarget): void
+  openSession(target: SessionTarget, seq?: number | null): void
   /**
    * Connect a Workspace and open its Session unless a later navigation supersedes it.
    * @param workspaceId - target Workspace.
@@ -301,9 +302,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     }
   }
 
-  openSession(target: SessionTarget): void {
+  openSession(target: SessionTarget, seq?: number | null): void {
     this.primaryWorkspace = undefined
-    this.replaceMain(target, this.lifetime.signal, 'reveal')
+    this.replaceMain(target, this.lifetime.signal, 'reveal', seq === undefined ? undefined : (sessionId) => {
+      this.ctx.layout.locateProjectHistory({ sessionId, seq })
+    })
   }
 
   openWorkspace(

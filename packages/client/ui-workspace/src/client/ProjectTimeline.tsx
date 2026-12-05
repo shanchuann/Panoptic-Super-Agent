@@ -44,10 +44,11 @@ export interface ProjectMilestone {
 /** @param props - selected project, recorded milestones, return action and locale.
  * @returns the project's beUI timeline and a link to the selected conversation record.
  */
-export function ProjectTimeline({ project, milestones, onBack, t }: {
+export function ProjectTimeline({ project, milestones, onBack, backLabel, t }: {
   project: WorkspaceView
   milestones: readonly ProjectMilestone[]
   onBack: () => void
+  backLabel?: string
 } & PropsLocale<'projectGraph'>) {
   const [selected, setSelected] = useState('created')
   const created: ProjectMilestone = { id: 'created', title: t('projectCreated') }
@@ -68,7 +69,7 @@ export function ProjectTimeline({ project, milestones, onBack, t }: {
   return (
     <main className={css.page} aria-label={t('timeline')}>
       <ProjectToolbar leading={<>
-        <Button variant="outline" className={toolbar.button} onClick={onBack}>{t('back')}</Button>
+        <Button variant="outline" className={toolbar.button} onClick={onBack}>{backLabel ?? t('back')}</Button>
         <strong className={toolbar.title}>{project.title}</strong>
       </>} />
       <div className={css.content}>

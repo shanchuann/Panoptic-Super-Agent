@@ -7,6 +7,7 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { ProjectInbox, ProjectInboxLauncher } from '../src/client/ProjectInbox.tsx'
 import { ProjectGraph, defaultGraphCamera } from '../src/client/ProjectGraph.tsx'
+import { disabledWorkbench } from '../src/client/project-workbench.ts'
 import { buildProjectBoard } from '../src/client/project-board.ts'
 import { buildProjectInbox } from '../src/client/project-inbox.ts'
 import { graphEn } from '../src/client/project-graph-locales.ts'
@@ -76,6 +77,8 @@ it('tracks loading, cached failure, offline, retry, unavailable and empty withou
     render(<ProjectGraph t={t} usePanelInfo={usePanelInfo} useWorkspaces={selector => selector(workspaceSnapshot)}
       useProjectGraphSelection={selector => selector(workspaceId)} useProjectView={selector => selector(view)}
       useProjectCamera={selector => selector(defaultGraphCamera)} sessionId={undefined} inputActions={undefined}
+      useWorkbenchSnapshot={selector => selector(disabledWorkbench)}
+      workbench={{ openHistory: vi.fn(), openSession: vi.fn(), retry: vi.fn() }}
       publishInboxCount={publishInboxCount} readGraph={readGraph} closeHistory={vi.fn()} closeProjectView={vi.fn()}
       updateCamera={vi.fn()} openConversation={vi.fn()} />)
     expect(screen.getByText('Loading items that need attention')).toBeDefined()

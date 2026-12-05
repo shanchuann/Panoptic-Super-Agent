@@ -16,6 +16,16 @@ export function formatRunReason(reason: string, t: PropsLocale<'projectGraph'>['
 
 /** Simplified Chinese project graph dictionary. */
 export const graphZh = {
+  workbench: '协作工作台', workbenchMembers: '团队成员', workbenchFeed: '协作事件流', workbenchTasks: '团队任务',
+  workbenchType: '事件类型', workbenchAll: '全部', workbenchHistory: '工作区历史', workbenchReturn: '返回协作工作台', workbenchScopes: '写入范围',
+  workbenchEmpty: '还没有团队活动，可在下方和工作区主智能体继续对话。', workbenchLoading: '正在读取协作记录',
+  workbenchFailed: '无法读取协作记录', workbenchNoEvents: '没有符合条件的事件', workbenchOriginalUnavailable: '原文不可用',
+  'workbench.member.idle': '空闲', 'workbench.member.running': '运行中', 'workbench.member.inactive': '未运行',
+  'workbench.member.provisioning': '初始化中', 'workbench.member.failed': '失败',
+  'workbench.task.open': '待办', 'workbench.task.in_progress': '进行中', 'workbench.task.completed': '已完成', 'workbench.task.blocked': '阻塞',
+  'workbench.event.message': '消息', 'workbench.event.task': '任务', 'workbench.event.member': '成员', 'workbench.event.approval': '审批',
+  'workbench.event.artifact': '产物', 'workbench.event.recovery': '恢复', 'workbench.event.limit': '运行上限',
+  'workbench.severity.attention': '需要关注', 'workbench.severity.failed': '失败',
   inbox: '收件箱', inboxCount: '{count} 项待处理', inboxEntry: '收件箱，{count} 项待处理',
   inboxLoading: '正在读取待处理事项', inboxEmpty: '现在没有需要你处理的事项',
   inboxEmptyHint: '可返回图谱查看进展，也可打开主对话继续工作。',
@@ -133,6 +143,16 @@ export const graphZh = {
 
 /** English project graph dictionary. */
 export const graphEn: Record<keyof typeof graphZh, string> = {
+  workbench: 'Workbench', workbenchMembers: 'Members', workbenchFeed: 'Collaboration feed', workbenchTasks: 'Team tasks',
+  workbenchType: 'Event type', workbenchAll: 'All', workbenchHistory: 'Workspace history', workbenchReturn: 'Back to the workbench', workbenchScopes: 'Write scopes',
+  workbenchEmpty: 'No team activity yet. You can continue with the workspace Lead below.', workbenchLoading: 'Loading collaboration',
+  workbenchFailed: 'Could not load collaboration', workbenchNoEvents: 'No matching events', workbenchOriginalUnavailable: 'Original unavailable',
+  'workbench.member.idle': 'Idle', 'workbench.member.running': 'Running', 'workbench.member.inactive': 'Inactive',
+  'workbench.member.provisioning': 'Starting', 'workbench.member.failed': 'Failed',
+  'workbench.task.open': 'To do', 'workbench.task.in_progress': 'In progress', 'workbench.task.completed': 'Complete', 'workbench.task.blocked': 'Blocked',
+  'workbench.event.message': 'Message', 'workbench.event.task': 'Task', 'workbench.event.member': 'Member', 'workbench.event.approval': 'Approval',
+  'workbench.event.artifact': 'Artifact', 'workbench.event.recovery': 'Recovery', 'workbench.event.limit': 'Run limit',
+  'workbench.severity.attention': 'Needs attention', 'workbench.severity.failed': 'Failed',
   inbox: 'Inbox', inboxCount: 'Needs attention: {count}', inboxEntry: 'Inbox, {count} need attention',
   inboxLoading: 'Loading items that need attention', inboxEmpty: 'Nothing needs your attention right now',
   inboxEmptyHint: 'Return to the graph to see progress, or keep working in the main conversation.',

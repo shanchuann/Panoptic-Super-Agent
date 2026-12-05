@@ -12,6 +12,9 @@ import type { graphZh } from './project-graph-locales.ts'
 import { attachProjectRipple } from './project-ripple.ts'
 import { ProjectTimeline } from './ProjectTimeline.tsx'
 import { ProjectBoard } from './ProjectBoard.tsx'
+import { ProjectWorkbench } from './ProjectWorkbench.tsx'
+import type { WorkbenchRead, WorkbenchSnapshot } from './project-workbench.ts'
+import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import { ProjectInbox, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { buildProjectBoard } from './project-board.ts'
 import { buildProjectInbox } from './project-inbox.ts'
@@ -32,9 +35,15 @@ type GraphFace = {
     projectGraphSelection: HostObservable<WorkspaceId | undefined>
     projectCamera: HostObservable<GraphCamera>
     projectView: HostObservable<ProjectView | undefined>
+    workbenchSnapshot: HostObservable<WorkbenchSnapshot>
   }
   updateCamera: UpdateCamera
   closeProjectView: () => void
+  workbench: {
+    openHistory: (workspaceId: WorkspaceId) => void
+    openSession: (session: SessionTarget, seq?: number) => void
+    retry: (workspaceId: WorkspaceId) => void
+  }
   publishInboxCount: (value: ProjectInboxCount) => void
   closeHistory: () => void
   openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => void
@@ -276,26 +285,30 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  * @returns the main panel.
  */
 export function ProjectGraph({
-  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, updateCamera, usePanelInfo,
-  sessionId, inputActions, closeHistory, closeProjectView, openConversation, readGraph, publishInboxCount,
+  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, useWorkbenchSnapshot, updateCamera, usePanelInfo,
+  sessionId, inputActions, closeHistory, closeProjectView, openConversation, readGraph, publishInboxCount, workbench,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
   const camera = useProjectCamera(value => value)
-  const project = items.find(item => item.workspaceId === selection) ?? items[0]
+  const view = useProjectView(value => value)
+  const workbenchRead = useWorkbenchSnapshot(snapshot => snapshot.enabled && view?.kind === 'workbench'
+    ? snapshot.projects.get(view.workspaceId) : undefined)
+  const workbenchEnabled = useWorkbenchSnapshot(snapshot => snapshot.enabled)
+  const project = items.find(item => item.workspaceId === selection) ?? (view?.kind === 'workbench' ? undefined : items[0])
   const history = usePanelInfo(info => sessionId !== undefined && info.projectHistory?.sessionId === sessionId
     ? info.projectHistory : undefined)
   const historyOpen = history !== undefined
+  const inspectingWorkbenchHistory = historyOpen && view?.kind === 'workbench'
   const workspaceId = project?.workspaceId
-  const view = useProjectView(value => value)
   const viewKind = !historyOpen && view?.workspaceId === workspaceId ? view?.kind : undefined
   const [loaded, setLoaded] = useState<GraphView>()
   const [retry, setRetry] = useState(0)
   const [retrying, setRetrying] = useState(false)
   const [referenceFailed, setReferenceFailed] = useState(false)
   useEffect(() => {
-    if (workspaceId !== undefined) openConversation(workspaceId)
-  }, [workspaceId, openConversation])
+    if (workspaceId !== undefined && !inspectingWorkbenchHistory) openConversation(workspaceId)
+  }, [workspaceId, openConversation, inspectingWorkbenchHistory])
   useEffect(() => {
     if (workspaceId === undefined) return
     const abort = new AbortController()
@@ -378,6 +391,15 @@ export function ProjectGraph({
       }}>{t(retrying ? 'retrying' : 'retry')}</Button>
     </div>
   )
+  if (workbenchEnabled && view?.kind === 'workbench' && !historyOpen) {
+    const read: WorkbenchRead = workspaceId === view.workspaceId ? workbenchRead ?? { status: 'loading' } : { status: 'unavailable' }
+    return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
+      read={read} onBack={closeProjectView} openHistory={() => { workbench.openHistory(view.workspaceId) }}
+      openSession={workbench.openSession} openRecord={(position, seq) => {
+        const item = nodes.find(node => node.id === 'task:' + String(position))
+        if (item !== undefined) select(seq === undefined ? item : { ...item, seq })
+      }} retry={() => { workbench.retry(view.workspaceId) }} t={t} />
+  }
   if (boardOpen && project !== undefined) {
     return <ProjectBoard key={project.workspaceId} project={project} model={board} attentionCount={inbox.total}
       {...data?.goal === undefined ? {} : { goal: data.goal }}
@@ -403,12 +425,13 @@ export function ProjectGraph({
         inspect: () => { closeProjectView(); select(item) },
       }))
     return <ProjectTimeline key={project.workspaceId} project={project} milestones={milestones}
+      {...view?.returnTo === 'workbench' ? { backLabel: t('workbenchReturn') } : {}}
       onBack={closeProjectView} t={t} />
   }
   return (
     <main className={css.page} aria-label={t('graph')}>
       {historyOpen && <ProjectToolbar leading={<>
-        <Button variant="outline" className={toolbar.button} onClick={closeHistory}>{t('back')}</Button>
+        <Button variant="outline" className={toolbar.button} onClick={closeHistory}>{t(inspectingWorkbenchHistory ? 'workbenchReturn' : 'back')}</Button>
         {node !== undefined && <strong className={toolbar.title}>{node.label}</strong>}
       </>} trailing={node !== undefined && <Button variant="outline" className={toolbar.button} onClick={reference}>{t('reference')}</Button>} />}
       {historyOpen && referenceFailed && <span role="status">{t('referenceUnavailable')}</span>}

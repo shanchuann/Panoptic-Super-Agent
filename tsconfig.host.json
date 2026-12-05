@@ -217,6 +217,7 @@
     "apps/web/tests/project-create.e2e.ts",
     "apps/web/tests/project-board.e2e.ts",
     "apps/web/tests/project-inbox.e2e.ts",
+    "apps/web/tests/project-workbench.e2e.ts",
     "apps/web/tests/composer-tab-geometry.e2e.ts",
     "apps/web/tests/conversation-view-tabs.e2e.ts",
     "apps/web/tests/composer-shortcuts.e2e.ts",
