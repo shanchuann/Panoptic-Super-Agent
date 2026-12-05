@@ -16,6 +16,19 @@
 | 860×320 | [浅色、正文滚至底端，关闭按钮可见](details-light-860.png) |
 | 860×320 | [深色、任务详情滑块](details-dark-860.png) |
 | 860×320 | [深色和自定义强调色、任务详情滑块](details-accent-860.png) |
+| 860×320 | [无证据的收件箱任务，正文显示键盘焦点](details-keyboard-860x320.png) |
+
+## 键盘滚动复验
+
+同一条无证据的任务在 1680×900 时不会把无需滚动的正文加入 Tab 顺序；缩至 860×320 后，Tab 从关闭按钮进入以标题命名的正文，ArrowDown、PageDown 和空格均可滚动，Shift+Tab 回到关闭按钮，Escape 回到任务入口。滚动期间关闭按钮保持原位，弹窗仍以 640px 为宽度上限。
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm exec vitest run packages/client/ui-workspace/ --maxWorkers=2` | [536 条通过](logs/keyboard-client.txt) |
+| `pnpm exec vitest run --maxWorkers=1 packages/client/ui-primitives/tests/modal-layer.client.spec.tsx` | [11 条通过](logs/keyboard-modal.txt) |
+| `pnpm run build` | [10 项通过](logs/keyboard-build.txt) |
+| `pnpm run typecheck` | [5 项通过](logs/keyboard-typecheck.txt) |
+| `DSH_SNAPSHOT=replay` 下 `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-inbox.e2e.ts` | [3 条通过](logs/keyboard-inbox.txt) |
 
 ## 本地检查
 
