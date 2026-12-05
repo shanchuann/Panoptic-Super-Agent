@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for ADR-0012-collaboration-workbench.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0012-collaboration-workbench.md
+/adr-0012-collaboration-workbench:
+  en: c2d10b34aeb09059
+  zh: 6df2e3bcd606b7ef
+/adr-0012-collaboration-workbench/context:
+  en: 4f3c29e65c415c7b
+  zh: 12be8425dd95f10e
+/adr-0012-collaboration-workbench/decision:
+  en: cb827d0d604baea4
+  zh: b69d866eec01ac0e
+/adr-0012-collaboration-workbench/delivery-and-evidence:
+  en: a32f58b1700e6f7b
+  zh: a902184cb4bf1a1a
