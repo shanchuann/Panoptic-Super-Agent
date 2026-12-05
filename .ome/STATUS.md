@@ -5,6 +5,10 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
+## 2026-12-05 协作工作台 1a
+
+只读工作台复用工作区主对话输入框，展示成员、协作事件与团队任务；随产品交付的配置没有提供工作台投影，默认不显示入口。Host 测试夹具覆盖投影更新、事件截断、窄屏和关闭回归。真实团队接线与成员守卫由 [C-002b](tasks/C-002b.md) 交付。见 [1a 验收](evidence/C-002a/read-only-workbench.md)。
+
 ## 2026-12-05 工作区界面
 
 登记 DEC-39，界面文案与两个契约同步。聚焦回归及截图见 [U-004 验收](evidence/U-004/README.md)。

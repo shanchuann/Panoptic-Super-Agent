@@ -80,6 +80,6 @@ it('reports loading, empty, unavailable, offline and error while retaining the l
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(actions.retry).toHaveBeenCalledOnce()
   rerender(<ProjectWorkbench {...actions} t={t} read={{ status: 'unavailable' }} />)
-  expect(screen.getByRole('status').textContent).toContain('This project is unavailable')
+  expect(screen.getByRole('status').textContent).toContain('This workspace is unavailable')
   expect(screen.queryByRole('button', { name: 'Review result' })).toBeNull()
 })
