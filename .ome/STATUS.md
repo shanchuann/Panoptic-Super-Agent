@@ -5,6 +5,10 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
+## 2026-12-05 工作区界面
+
+登记 DEC-39，界面文案与两个契约同步。聚焦回归及截图见 [U-004 验收](evidence/U-004/README.md)。
+
 ## 2026-12-04 项目运行守卫
 
 默认每个 Run 允许 64 个模型步骤和 30 分钟墙钟，同一任务允许 3 次总尝试。Workspace 插件提供部署配置，任务可单独覆盖。超限时保存检查点、产物和停止审计，收件箱与任务详情显示原因。

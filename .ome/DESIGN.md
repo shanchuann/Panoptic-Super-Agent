@@ -57,7 +57,7 @@
 
 ```text
 ┌──────────────────────────────────────────────────────────────┐
-│ 交互层   项目图谱（默认）， 节点详情，收件箱，CLI/SDK        │
+│ 交互层   工作区图谱（默认）， 节点详情，收件箱，CLI/SDK        │
 ├──────────────────────────────────────────────────────────────┤
 │ 项目层   Project，Brief，Goal，Task DAG，Artifact，Audit │
 │          （黑板=项目域，协作状态唯一权威）                     │
@@ -113,7 +113,7 @@ v1.2 在状态层加入执行账本，在能力层加入能力网关，在保障
 
 | 模块 | 负责 | 不负责 | 文档 | 基座落点 | 状态 |
 |---|---|---|---|---|---|
-| 交互（Interaction） | 项目图谱、节点详情、收件箱、记录下钻 | 业务状态与执行 | [interaction.md](design/interaction.md) | Client 组件 + Host 投影接口 | 待建 |
+| 交互（Interaction） | 工作区图谱、节点详情、收件箱、记录下钻 | 业务状态与执行 | [interaction.md](design/interaction.md) | Client 组件 + Host 投影接口 | 待建 |
 | 项目（Project） | 容器、状态机、任务 DAG、产物、审计 | 执行、模型调用 | [projects.md](design/projects.md) | 新 `storageDomain` 域 + Host service + Client slot（复用 `workspace/*` 模式） | 待建 |
 | 记忆（Memory） | 分层存储、标签、权重/衰减、检索注入、删除 | 会话日志本身 | [memory.md](design/memory.md) | 新 `storageDomain` 域 + Host service + `agent/pre-step` 注入 | 待建（R-001） |
 | 上下文（Context） | 组装、配额、压缩、溢出、记忆注入协同 | 记忆持久化 | [context.md](design/context.md) | `system-prompt`/`compaction`/`spill`/`ptc-runtime` | 复用+扩展 |

@@ -1,0 +1,47 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 D:/Code/SuperAgent
+
+ ❯ apps/web/tests/chat-scroll-contract.e2e.ts (17 tests | 1 failed | 16 skipped) 39493ms
+     × keeps streaming ownership and tool disclosure state across a long scroll-away cycle 39334ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/chat-scroll-contract.e2e.ts > web e2e: long Chat scroll contract > keeps streaming ownership and tool disclosure state across a long scroll-away cycle
+TimeoutError: locator.evaluate: Timeout 30000ms exceeded.
+Call log:
+  - waiting for locator('[data-chat-call-id="chat-scroll-live-tool-call"] [data-sample="bash"]')
+
+ ❯ expandOwningTurnProcess apps/web/tests/support.ts:156:29
+    154| export async function expandOwningTurnProcess(page: Page, target: Loca…
+    155|   if (await target.isVisible()) return
+    156|   const turn = await target.evaluate(element => element.closest<HTMLEl…
+       |                             ^
+    157|   if (turn !== undefined) {
+    158|     const control = page.locator(`[data-turn-process="${turn}"]`)
+ ❯ apps/web/tests/chat-scroll-contract.e2e.ts:1610:9
+ ❯ withScrollWorld apps/web/tests/chat-scroll-contract.e2e.ts:260:5
+ ❯ apps/web/tests/chat-scroll-contract.e2e.ts:1588:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/2]⎯
+
+ FAIL  apps/web/tests/chat-scroll-contract.e2e.ts > web e2e: long Chat scroll contract > keeps streaming ownership and tool disclosure state across a long scroll-away cycle
+AggregateError: web scaffold teardown failed
+ ❯ Object.close apps/web/tests/scaffold.ts:1027:38
+    1025|         restoreSkillRootEnvironment()
+    1026|       }
+    1027|       if (failures.length > 0) throw new AggregateError(failures, 'web…
+       |                                      ^
+    1028|     },
+    1029|   }
+ ❯ closeScrollWorld apps/web/tests/chat-scroll-contract.e2e.ts:245:3
+ ❯ withScrollWorld apps/web/tests/chat-scroll-contract.e2e.ts:271:5
+ ❯ apps/web/tests/chat-scroll-contract.e2e.ts:1588:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/2]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 16 skipped (17)
+   Start at  16:44:11
+   Duration  43.47s (transform 1.27s, setup 0ms, import 3.74s, tests 39.49s, environment 0ms)

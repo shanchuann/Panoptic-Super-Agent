@@ -1,0 +1,33 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 D:/Code/SuperAgent
+
+ ❯ apps/web/tests/onboarding-deepseek-config.e2e.ts (5 tests | 1 failed | 4 skipped) 29326ms
+     × stores a key write-only and observes configured state without restarting 116ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/onboarding-deepseek-config.e2e.ts > web e2e: first-run DeepSeek credential setup > stores a key write-only and observes configured state without restarting
+AssertionError: expected +0 to be 1 // Object.is equality
+
+- Expected
++ Received
+
+- 1
++ 0
+
+ ❯ apps/web/tests/onboarding-deepseek-config.e2e.ts:59:75
+     57|     expect(await page.locator('#root').evaluate(root => (root as HTMLE…
+     58|     for (const paragraph of WELCOME_NOTICE_COPY.zh.body.split('\n\n'))…
+     59|       expect(await welcome.getByText(paragraph, { exact: true }).count…
+       |                                                                           ^
+     60|     }
+     61|     expect(await welcome.getByRole('button').allTextContents()).toEqua…
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 4 skipped (5)
+   Start at  16:50:49
+   Duration  40.28s (transform 3.13s, setup 0ms, import 10.16s, tests 29.33s, environment 0ms)
