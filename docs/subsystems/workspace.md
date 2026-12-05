@@ -233,6 +233,34 @@ Host service backing the generated `ctx.remote.directoryPicker` namespace. The s
 
 Source: [`packages/api/workspace-controller/src/directory-picker.ts`](../../packages/api/workspace-controller/src/directory-picker.ts)
 
+<a id="ctxprojectteamidentity--projectteamidentity"></a>
+
+### `ctx.projectTeamIdentity` — `ProjectTeamIdentity`
+
+Host provider for the optional project's Team membership.
+
+```ts cordis-catalog
+/**
+ * Resolve the actor from the live Lead roster.
+ * @param sessionId - Exact Session id published by the Host Agent registry.
+ * @param leadId - Candidate Lead from the immutable parent, or the Session itself.
+ * @returns The actor, if the enabled Team recognizes the Session.
+ */
+actorOf(sessionId: SessionId, leadId: SessionId): ProjectTeamActor | undefined
+
+/**
+ * Drain active owners and settle the mapped child tasks before parent closure.
+ * @param leadId - Primary Session authorizing child cleanup.
+ * @param parentId - Project task whose child work must close.
+ * @param reason - The owner approved cancellation or a replacement plan.
+ */
+closeChildren(leadId: SessionId, parentId: ProjectTaskId, reason: 'cancelled' | 'superseded'): Promise<void>
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
+
 <a id="ctxterminalcontroller--terminalcontroller"></a>
 
 ### `ctx.terminalController` — `TerminalController`

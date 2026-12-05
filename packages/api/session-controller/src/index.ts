@@ -4,6 +4,7 @@ import { hostname } from 'node:os'
 import { resolve } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { errorChain, ReasoningEffortId, type MessageSource } from '@deepseek-ai/dsh-llm'
@@ -29,9 +30,11 @@ import { buildModelCatalog, hasProviderApiKey } from './catalog.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
 import { ArchivedSessionGate } from './archived-session-gate.ts'
+import { workbenchRecords } from './project-workbench.ts'
 import type {
   ModelCatalog,
   SessionWorkspacePathApplication,
+  SessionWorkbenchRecords,
   SessionAddress,
   SessionAttachmentRequest,
   SessionAttachmentValue,
@@ -254,6 +257,22 @@ export class SessionController extends TypertRemoteService {
    */
   resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult> {
     return this.agents.resolveAgent(sessionId)
+  }
+
+  /**
+   * Read existing project audit and member evidence without resuming a Session.
+   * @param workspaceId - Project selected in the enabled collaboration workbench.
+   * @param signal - Browser read lifetime.
+   * @returns The latest project records, or null when collaboration is unavailable.
+   */
+  @Remote('workbenchRecords')
+  workbenchRecords(workspaceId: WorkspaceId, signal: AbortSignal): SessionWorkbenchRecords | null {
+    signal.throwIfAborted()
+    const principal = principalOf(this.ctx.invocation)
+    if ((principal !== undefined && principal.kind !== 'owner') || this.ctx.get('projectTeamIdentity') === undefined
+      || this.ctx.workspaceRegistry.get(workspaceId) === undefined) return null
+    const record = this.ctx.workspaceRegistry.projects.readProject(workspaceId)
+    return record === undefined ? null : workbenchRecords(record)
   }
 
   /**

@@ -1,4 +1,5 @@
 /** Data read by the workbench from team and project projections. */
+import type { WorkspaceProjectGraphTask } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { WorkspaceId } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { HostObservable } from '@deepseek-ai/dsh-client-ui-slots'
@@ -17,8 +18,9 @@ export interface WorkbenchTask {
   readonly id: string
   readonly title: string
   readonly description?: string
-  readonly status: 'open' | 'in_progress' | 'completed' | 'blocked'
+  readonly status: 'open' | 'in_progress' | 'completed' | 'blocked' | 'cancelled'
   readonly ownerId?: string
+  readonly projectTaskId?: NonNullable<WorkspaceProjectGraphTask['id']>
   readonly blockedBy: readonly string[]
   readonly writeScopes: readonly string[]
   readonly conflict?: string
@@ -40,7 +42,7 @@ export interface WorkbenchEvent {
   readonly from?: string
   readonly to?: string
   readonly severity?: 'attention' | 'failed'
-  readonly reference?: { readonly kind: 'session'; readonly session: SessionTarget; readonly seq: number }
+  readonly reference?: { readonly kind: 'session'; readonly session: SessionTarget; readonly seq?: number }
     | { readonly kind: 'task'; readonly id: string }
     | { readonly kind: 'project'; readonly position: number; readonly seq?: number }
     | { readonly kind: 'unavailable' }

@@ -17,8 +17,9 @@ const runId = z.string().min(1).transform(value => brandString<ProjectRunId>(val
 const artifactId = z.string().min(1).transform(value => brandString<ProjectArtifactId>(value))
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
 const timestamp = z.int().nonnegative()
+const teamActor = z.object({ sessionId, teamId: sessionId, role: z.enum(['lead', 'member']) })
 const command = z.object({
-  commandId: text, correlationId: text, actor: text,
+  commandId: text, correlationId: text, actor: text, teamActor: teamActor.optional(),
   sessionId: sessionId.optional(), turn: timestamp.optional(), step: timestamp.optional(),
 })
 const taskStates = z.enum([
@@ -58,6 +59,7 @@ export const operation = z.object({
   state: z.enum(['pending', 'returned', 'verified-file', 'reviewed', 'executing', 'committed', 'failed', 'unknown']),
   callId: z.string().optional(), target: z.string().optional(), inputHash: z.string().nullable().optional(),
   authorization: z.string().optional(), startedAt: timestamp.optional(), committedAt: timestamp.optional(),
+  teamActor: teamActor.optional(), approver: z.literal('local-owner').optional(),
   turn: timestamp.optional(), step: timestamp.optional(), reason: text.optional(),
   commandFailed: z.literal(true).optional(),
   resultRef: z.object({ callId: z.string(), seq: timestamp }).optional(), resultValue: z.json().optional(),
@@ -80,6 +82,9 @@ export const task = command.extend({
     attempts: z.int().positive().optional(),
   }).optional(),
   runId: runId.optional(), evidence: z.array(sourceEvidence),
+  teamTask: z.object({
+    id: text, parentTaskId: taskId, closeReason: z.enum(['completed', 'superseded', 'cancelled', 'deleted']).optional(),
+  }).optional(),
   missing: z.array(text).optional(),
   plan: z.object({ revision: z.int().positive(), step: z.int().nonnegative() }).optional(),
   createdAt: timestamp, updatedAt: timestamp,
@@ -218,8 +223,10 @@ export class ProjectCommandError extends Error {
   /** @param from - Current entity state or absence.
    * @param to - Requested entity state or command.
    * @param reason - Machine-readable reason the change was refused.
+   * @param children - Open child tasks that prevent the command, when applicable.
    */
-  constructor(readonly from: string, readonly to: string, readonly reason: string) {
+  constructor(readonly from: string, readonly to: string, readonly reason: string,
+    readonly children?: readonly Pick<ProjectTask, 'id' | 'status' | 'runId'>[]) {
     super(`Project command refused (${from} to ${to}): ${reason}`)
     this.name = 'ProjectCommandError'
   }

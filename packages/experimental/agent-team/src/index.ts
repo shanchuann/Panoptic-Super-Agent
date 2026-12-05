@@ -1,9 +1,12 @@
 /** Agent Teams service façade over roster, messaging, task, and runtime lifecycle owners. */
+import { randomUUID } from 'node:crypto'
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-persistence'
+import type {} from '@deepseek-ai/dsh-workspace'
+import type { ProjectTeamIdentity } from '@deepseek-ai/dsh-workspace/types'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { steerHostSubagentPrompt } from '@deepseek-ai/dsh-subagent/internal'
 import { TeamActivity } from './activity.ts'
@@ -14,7 +17,10 @@ import { teamProjectionDefinition } from './projection.ts'
 import { resolveActiveMember, TeamRoster } from './roster.ts'
 import type { TeamMembership } from './roster.ts'
 import { TeamTaskBoard } from './task-board.ts'
-import { TeamId, TeamTaskId } from './types.ts'
+import { TeamId, TeamMessageId, TeamTaskId } from './types.ts'
+import { teamTimelineContent } from './workbench-message.ts'
+import { teamWorkbenchDefinition } from './workbench-projection.ts'
+import { ProjectTeamTasks } from './workbench-tasks.ts'
 import type {
   Config,
   CreateTeamTaskRequest,
@@ -23,6 +29,7 @@ import type {
   SpawnTeammateRequest,
   SpawnTeammateResult,
   TeamMemberView,
+  TeamMessageSource,
   TeamTaskView,
   TeamWaitResult,
   UpdateTeamTaskRequest,
@@ -57,6 +64,7 @@ export class TeamService extends Service {
   static inject = ['agents', 'sessions', 'sessionPersistence', 'sessionProjections', 'subagents']
 
   static Config: z<Config> = z.object({
+    enabled: z.boolean().default(false),
     maxMembers: z.number().step(1).min(1).default(DEFAULT_MAX_MEMBERS),
     maxTasks: z.number().step(1).min(1).default(DEFAULT_MAX_TASKS),
     maxMessageBytes: z.number().step(1).min(1).default(DEFAULT_MAX_MESSAGE_BYTES),
@@ -75,6 +83,7 @@ export class TeamService extends Service {
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'agentTeams')
     this.config = {
+      enabled: config.enabled ?? false,
       maxMembers: positiveLimit('maxMembers', config.maxMembers ?? DEFAULT_MAX_MEMBERS),
       maxTasks: positiveLimit('maxTasks', config.maxTasks ?? DEFAULT_MAX_TASKS),
       maxMessageBytes: positiveLimit('maxMessageBytes', config.maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES),
@@ -91,9 +100,33 @@ export class TeamService extends Service {
   protected async [Service.init](): Promise<void> {
     const ctx = this.ctx
     const teamProjectionHandle = await ctx.sessionProjections.register(teamProjectionDefinition)
+    if (this.config.enabled) {
+      const workspace = ctx.get('workspaceRegistry')
+      if (workspace === undefined) throw new TeamError('Project workbench requires the Workspace registry', 'TEAM_INVALID_CONFIG')
+      await ctx.sessionProjections.register(teamWorkbenchDefinition(id => workspace.projects.ownerOf(id),
+        id => Object.fromEntries(workspace.projects.listTasks(id).flatMap(task =>
+          task.teamTask === undefined ? [] : [[task.teamTask.id, task.id]]))))
+    }
     this.journal = new TeamJournal(ctx, teamProjectionHandle, (root) => { this.activity.notify(TeamId(root.id)) })
     this.roster = new TeamRoster(ctx, this.journal, this.lifecycle, this.config.maxMembers)
-    this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks)
+    const projectTasks = this.config.enabled ? new ProjectTeamTasks(ctx, this.roster, this.lifecycle.signal) : undefined
+    this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks, projectTasks)
+    if (projectTasks !== undefined) ctx.provide('projectTeamIdentity', {
+      actorOf: (sessionId, leadId) => {
+        if (sessionId === leadId) return { sessionId, teamId: leadId, role: 'lead' }
+        const lead = ctx.agents.get(leadId)
+        if (lead === undefined) return undefined
+        const member = this.journal.state(lead).members.find(item => item.id === sessionId)
+        if (member?.phase === 'active' || member?.phase === 'provisioning') {
+          return { sessionId, teamId: leadId, role: 'member' }
+        }
+      },
+      closeChildren: (leadId, parentId, reason) => {
+        const lead = ctx.agents.get(leadId)
+        if (lead === undefined) throw new TeamError('The project Lead is unavailable', 'TEAM_NOT_MEMBER')
+        return this.journal.transact(leadId, () => projectTasks.closeChildren(lead, parentId, reason))
+      },
+    } satisfies ProjectTeamIdentity)
     ctx.effect(() => () => this.disposeRuntime(), 'agentTeams.runtimeLifecycle()')
 
     ctx.on('agent/created', ({ agent }) => { this.scheduleRecovery(agent) })
@@ -230,7 +263,21 @@ export class TeamService extends Service {
     if (Buffer.byteLength(JSON.stringify(content), 'utf8') > this.config.maxMessageBytes) {
       throw new TeamError(`team message exceeds ${this.config.maxMessageBytes} bytes`, 'TEAM_MESSAGE_TOO_LARGE')
     }
-    const source = { kind: 'agent-message' as const, form: 'relay' as const, senderSessionId: caller.id }
+    const audit: TeamMessageSource | undefined = this.config.enabled ? {
+      kind: 'team-message', teamId: membership.id, messageId: TeamMessageId(randomUUID()), senderId: caller.id, senderName: membership.name,
+    } : undefined
+    if (audit !== undefined) {
+      await this.journal.transact(root.id, () => this.journal.appendAndFlush(root, 'team/message/queued', {
+        version: 2,
+        teamId: audit.teamId,
+        message: {
+          id: audit.messageId, senderId: audit.senderId, senderName: audit.senderName,
+          targetId: target.id, content: teamTimelineContent(request.content),
+        },
+      }))
+      request.signal.throwIfAborted()
+    }
+    const source = audit ?? { kind: 'agent-message' as const, form: 'relay' as const, senderSessionId: caller.id }
     let messageId
     if (target.id === root.id) {
       const input = createUserMessage({ content, source })
@@ -238,6 +285,11 @@ export class TeamService extends Service {
       messageId = input.id
     } else {
       messageId = await steerHostSubagentPrompt(this.ctx.subagents, root, target.id, content, source, request.signal)
+    }
+    if (audit !== undefined) {
+      await this.journal.transact(root.id, () => this.journal.appendAndFlush(root, 'team/message/delivered', {
+        version: 2, teamId: audit.teamId, messageId: audit.messageId, targetId: target.id,
+      }))
     }
     this.activity.notify(membership.id)
     return { messageId }

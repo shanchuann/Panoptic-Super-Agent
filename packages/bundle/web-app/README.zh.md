@@ -31,6 +31,10 @@ kind: "package-bundle"
 
 启动 GUI、打开浏览器，然后开始与 agent（智能体）对话。flag 用于微调本次调用。
 
+### 协作工作台
+
+协作工作台默认关闭。在 PCS Web 配置的插件页启用实验性 Agent Teams 包，再从检出目录运行 `pnpm run start:web -- --port 3080 --patch ./packages/bundle/web-app/workbench.patch.yml`。进入项目后，从左栏打开工作台，即可查看团队成员、协作事件和任务，并继续使用同一个项目对话输入框。退出 PCS，下一次启动时省略该补丁即可关闭工作台入口。
+
 ### 启动 Web GUI
 
 ```sh

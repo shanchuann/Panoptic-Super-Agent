@@ -15,6 +15,7 @@ import { ProjectBoard } from './ProjectBoard.tsx'
 import { ProjectWorkbench } from './ProjectWorkbench.tsx'
 import type { WorkbenchRead, WorkbenchSnapshot } from './project-workbench.ts'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
+import type { SessionWorkbenchRecords } from '@deepseek-ai/dsh-api-session-controller/types'
 import { ProjectInbox, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { buildProjectBoard } from './project-board.ts'
 import { buildProjectInbox } from './project-inbox.ts'
@@ -43,6 +44,7 @@ type GraphFace = {
     openHistory: (workspaceId: WorkspaceId) => void
     openSession: (session: SessionTarget, seq?: number) => void
     retry: (workspaceId: WorkspaceId) => void
+    readRecords?: (workspaceId: WorkspaceId, signal: AbortSignal) => Promise<SessionWorkbenchRecords | null>
   }
   publishInboxCount: (value: ProjectInboxCount) => void
   closeHistory: () => void
@@ -303,9 +305,29 @@ export function ProjectGraph({
   const workspaceId = project?.workspaceId
   const viewKind = !historyOpen && view?.workspaceId === workspaceId ? view?.kind : undefined
   const [loaded, setLoaded] = useState<GraphView>()
+  const [records, setRecords] = useState<{ id: WorkspaceId; data: SessionWorkbenchRecords }>()
   const [retry, setRetry] = useState(0)
   const [retrying, setRetrying] = useState(false)
   const [referenceFailed, setReferenceFailed] = useState(false)
+  const readRecords = workbench.readRecords
+  const workbenchOpen = workbenchEnabled && viewKind === 'workbench'
+  useEffect(() => {
+    if (!workbenchOpen || workspaceId === undefined || readRecords === undefined) return
+    const abort = new AbortController()
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const refreshRecords = async (): Promise<void> => {
+      try {
+        const data = await readRecords(workspaceId, abort.signal)
+        if (!abort.signal.aborted) setRecords(data === null ? undefined : { id: workspaceId, data })
+      } catch (error: unknown) {
+        if (!abort.signal.aborted) console.warn('Could not load collaboration records', error)
+      } finally {
+        if (!abort.signal.aborted) timer = setTimeout(() => { void refreshRecords() }, refreshMs)
+      }
+    }
+    void refreshRecords()
+    return () => { abort.abort(); clearTimeout(timer) }
+  }, [workspaceId, workbenchOpen, readRecords])
   useEffect(() => {
     if (workspaceId !== undefined && !inspectingWorkbenchHistory) openConversation(workspaceId)
   }, [workspaceId, openConversation, inspectingWorkbenchHistory])
@@ -394,7 +416,8 @@ export function ProjectGraph({
   if (workbenchEnabled && view?.kind === 'workbench' && !historyOpen) {
     const read: WorkbenchRead = workspaceId === view.workspaceId ? workbenchRead ?? { status: 'loading' } : { status: 'unavailable' }
     return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
-      read={read} onBack={closeProjectView} openHistory={() => { workbench.openHistory(view.workspaceId) }}
+      {...records !== undefined && records.id === view.workspaceId ? { projectRecords: records.data } : {}}
+      read={read} projectCards={board.byTask} onBack={closeProjectView} openHistory={() => { workbench.openHistory(view.workspaceId) }}
       openSession={workbench.openSession} openRecord={(position, seq) => {
         const item = nodes.find(node => node.id === 'task:' + String(position))
         if (item !== undefined) select(seq === undefined ? item : { ...item, seq })

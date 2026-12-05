@@ -300,6 +300,7 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
       description: 'Create one unowned pending task on the shared Team task board.',
       parameters: {
         subject: { type: 'string', required: true, description: 'Concise task title.' },
+        parent_task_id: { type: 'string', description: 'Project task id. Required for tasks created in the project workbench.' },
         description: { type: 'string', required: true, description: 'Complete task details and acceptance criteria.' },
         blocked_by: { type: 'array', items: { type: 'string' }, description: 'Task ids that must complete first.' },
         write_scopes: {
@@ -312,6 +313,7 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
       async execute(args, exec) {
         return await ctx.agentTeams.createTask(callingAgent(exec.agent, 'team_task_create'), {
           subject: args.subject,
+          ...(args.parent_task_id === undefined ? {} : { parentTaskId: args.parent_task_id }),
           description: args.description,
           ...args.blocked_by === undefined ? {} : { blockedBy: args.blocked_by.map(TeamTaskId) },
           ...args.write_scopes === undefined ? {} : { writeScopes: args.write_scopes },

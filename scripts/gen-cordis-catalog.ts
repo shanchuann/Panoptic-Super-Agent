@@ -148,6 +148,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   workflowEngine: 'workflow.md',
   webhookRuntime: 'webhook.md',
   workspaceRegistry: 'workspace.md',
+  projectTeamIdentity: 'workspace.md',
   workspaceController: 'workspace.md',
   workspaceFiles: 'workspace.md',
   workspaceChanges: 'deliverables.md',
@@ -189,6 +190,7 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   uiSession: 'client-side Session source adapter — packages/client/ui-session/README.md owns the API',
   uiConversation: 'client-side Conversation registries and assembler — packages/client/ui-conversation/README.md owns the API',
   uiWorkspace: 'client-side Workspace navigation adapter — packages/client/ui-workspace/README.md owns the API',
+  projectWorkbench: 'client-side workbench projection reader — packages/client/ui-workspace/src/client/project-workbench.ts owns the API',
   settingsSchema: 'client-side schema introspection service — packages/client/ui-settings/README.md owns the API',
   configForms: 'client-side shared entry forms — packages/client/ui-settings/README.md owns the API',
   chatFileMentions: 'client-side slot-contract accessor (ChatFileMentions) — packages/client/ui-chat/README.md owns the API',
@@ -908,6 +910,9 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
+  SessionWorkbenchRecords: 'packages/api/session-controller/src/types.ts',
+  ProjectTeamActor: 'packages/workspace/workspace/src/types.ts',
+  ProjectTaskId: 'packages/workspace/workspace/src/types.ts',
   ActionCardDecision: 'packages/experimental/action-cards/README.md',
   ActionCardKind: 'packages/experimental/action-cards/README.md',
   ActionCardResult: 'packages/experimental/action-cards/README.md',
