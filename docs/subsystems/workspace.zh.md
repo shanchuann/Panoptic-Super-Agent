@@ -169,7 +169,7 @@ interface SessionActivity {
 <a id="project-graph"></a>
 ## 项目图谱
 
-`WorkspaceProjectGraph` 是 `workspaceController.projectGraph` 返回的只读投影，仅工作区所有者可读取。它包含计划存在时的当前版本与来源事件序号、目标和约束、带验收标准和证据引用的任务、当前决策，以及待处理操作。读取图谱时项目主对话和工作区记录保持原状。[类型定义](../../packages/api/workspace-controller/src/types.ts)。
+Web UI 中该视图的标签为「图谱」（英文为 Graph）。`WorkspaceProjectGraph` 是 `workspaceController.projectGraph` 返回的只读投影，仅工作区所有者可读取。它包含计划存在时的当前版本与来源事件序号、目标和约束、带验收标准和证据引用的任务、当前决策，以及待处理操作。读取图谱时项目主对话和工作区记录保持原状。[类型定义](../../packages/api/workspace-controller/src/types.ts)。
 
 ## 消费方
 

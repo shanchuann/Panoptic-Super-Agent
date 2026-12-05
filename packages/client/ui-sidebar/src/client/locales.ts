@@ -2,8 +2,8 @@
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
-  'project.new': '新项目',
-  'project.list': '项目',
+  'project.new': '新建工作区',
+  'project.list': '工作区',
   'session.new': '新会话',
   'session.new.label': '新建会话',
   'toggle.open': '打开侧边栏',
@@ -22,8 +22,8 @@ export type SidebarKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
-  'project.new': 'New project',
-  'project.list': 'Projects',
+  'project.new': 'New workspace',
+  'project.list': 'Workspaces',
   'session.new': 'New Session',
   'session.new.label': 'New session',
   'toggle.open': 'Open sidebar',
@@ -39,8 +39,8 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
-  'project.new': '新規プロジェクト',
-  'project.list': 'プロジェクト',
+  'project.new': '新規ワークスペース',
+  'project.list': 'ワークスペース',
   'session.new': '新規セッション',
   'session.new.label': '新規セッション',
   'toggle.open': 'サイドバーを開く',
@@ -56,8 +56,8 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
-  'project.new': 'Nuevo proyecto',
-  'project.list': 'Proyectos',
+  'project.new': 'Nuevo espacio de trabajo',
+  'project.list': 'Espacios de trabajo',
   'session.new': 'Nueva sesión',
   'session.new.label': 'Nueva sesión',
   'toggle.open': 'Abrir barra lateral',
@@ -73,8 +73,8 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
-  'project.new': 'Nouveau projet',
-  'project.list': 'Projets',
+  'project.new': 'Nouvel espace de travail',
+  'project.list': 'Espaces de travail',
   'session.new': 'Nouvelle séance',
   'session.new.label': 'Nouvelle séance',
   'toggle.open': 'Ouvrir la barre latérale',
@@ -90,8 +90,8 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
-  'project.new': 'Neues Projekt',
-  'project.list': 'Projekte',
+  'project.new': 'Neuer Arbeitsbereich',
+  'project.list': 'Arbeitsbereiche',
   'session.new': 'Neue Sitzung',
   'session.new.label': 'Neue Sitzung',
   'toggle.open': 'Seitenleiste öffnen',
@@ -107,8 +107,8 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  'project.new': 'Новый проект',
-  'project.list': 'Проекты',
+  'project.new': 'Новая рабочая область',
+  'project.list': 'Рабочие области',
   'session.new': 'Новая сессия',
   'session.new.label': 'Новая сессия',
   'toggle.open': 'Открыть боковую панель',
@@ -124,8 +124,8 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
-  'project.new': 'Novo projeto',
-  'project.list': 'Projetos',
+  'project.new': 'Novo espaço de trabalho',
+  'project.list': 'Espaços de trabalho',
   'session.new': 'Nova sessão',
   'session.new.label': 'Nova sessão',
   'toggle.open': 'Abrir barra lateral',

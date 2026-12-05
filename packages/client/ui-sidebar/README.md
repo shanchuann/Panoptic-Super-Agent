@@ -27,7 +27,7 @@ The dsh web client sidebar lets users recognize the active build, start a new se
 <a id="use-this-package"></a>
 ## Use this package
 
-PCS places global panels, More, Projects, and Settings in a beUI Expandable Action Bar centered at the bottom of the workspace. It reveals labels on hover or keyboard focus and animates a shared highlight between actions. The equal-height pill on its right opens or closes the resizable Drawer-style sidebar, where New Project, Project Timeline, the personal profile, and graph zoom live.
+PCS places global panels, More, Workspaces, and Settings in a beUI Expandable Action Bar centered at the bottom of the workspace. It reveals labels on hover or keyboard focus and animates a shared highlight between actions. The equal-height pill on its right opens or closes the resizable Drawer-style sidebar, which contains the New workspace entry, Timeline, the personal profile, and graph zoom controls.
 
 The sun or moon action beside Settings switches to the opposite color scheme. It stays in the toolbar with the sidebar open or closed.
 
@@ -39,7 +39,7 @@ The expanded brand row renders `sidebar.brand.mark` and `sidebar.brand.name` as 
 
 ### Global panel entries
 
-In Panoptic, **New project** opens the directory chooser. The optional `sidebar.project.inbox`, `sidebar.project.board`, and `sidebar.project.timeline` slots supply those entries in order. The inbox shows the current project's attention count. The **Projects** action opens project selection from the workspace action bar.
+In Panoptic, **New workspace** opens the directory chooser. The optional `sidebar.project.inbox`, `sidebar.project.board`, and `sidebar.project.timeline` slots supply those entries in order. The inbox shows the current workspace's attention count. The **Workspaces** action opens the workspace selector from the workspace action bar.
 
 The expanded PCS sidebar pairs the Panoptic Super wordmark with a 48px mark, or a 40px mark in the Windows desktop titlebar. When the sidebar closes, the mark moves beside the workspace action bar.
 

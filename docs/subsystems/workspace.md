@@ -169,7 +169,7 @@ interface SessionActivity {
 <a id="project-graph"></a>
 ## Project graph
 
-`WorkspaceProjectGraph` is the owner-only read projection returned by `workspaceController.projectGraph`. It carries the current plan revision and source event sequence when a plan exists, the goal and constraints, tasks with acceptance criteria and evidence references, current decisions, and pending operations. Reading the graph leaves the project conversation and workspace records untouched. [Type definition](../../packages/api/workspace-controller/src/types.ts).
+The Web UI labels this view **Graph**. `WorkspaceProjectGraph` is the owner-only read projection returned by `workspaceController.projectGraph`. It carries the current plan revision and source event sequence when a plan exists, the goal and constraints, tasks with acceptance criteria and evidence references, current decisions, and pending operations. Reading the graph leaves the project conversation and workspace records untouched. [Type definition](../../packages/api/workspace-controller/src/types.ts).
 
 ## Consumers
 

@@ -53,11 +53,11 @@ it.each(['shelf', 'sidebar'] as const)('sends the first message from a project c
   if (entry === 'shelf') {
     const navigation = page.getByRole('navigation', { name: 'Global panels', exact: true })
     await navigation.hover()
-    await navigation.getByRole('button', { name: 'Projects', exact: true }).click()
-    await page.getByRole('main', { name: 'Projects', exact: true }).waitFor()
+    await navigation.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    await page.getByRole('main', { name: 'Workspaces', exact: true }).waitFor()
   }
   const entrySurface = page.locator(entry === 'shelf' ? '[data-pcs-workspace-header]' : '[data-project-sidebar]')
-  await entrySurface.getByRole('button', { name: 'New project', exact: true }).click()
+  await entrySurface.getByRole('button', { name: 'New workspace', exact: true }).click()
   const picker = page.getByRole('dialog', { name: 'Select Workspace Directory' })
   await picker.getByRole('button', { name: 'Edit path', exact: true }).click()
   const inputPath = picker.getByRole('textbox', { name: 'Edit path', exact: true })
@@ -67,7 +67,7 @@ it.each(['shelf', 'sidebar'] as const)('sends the first message from a project c
 
   const panel = page.locator('[data-project-home]')
   const input = panel.locator('[data-composer-input][contenteditable="true"]')
-  const root = panel.getByRole('button', { name: 'Project · first-project', exact: true })
+  const root = panel.getByRole('button', { name: 'Workspace · first-project', exact: true })
   try {
     await input.waitFor({ timeout: 5000 })
     expect(await input.getAttribute('data-placeholder')).toBe('Message or run a task, / commands, @ files or sessions')
