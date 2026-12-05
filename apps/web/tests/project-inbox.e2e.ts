@@ -40,7 +40,8 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await projects.startRun(workspace.id, interrupted.id, { executor: sessionId }, command)
   await projects.interruptRuns(workspace.id, sessionId)
 
-  const browser = await chromium.launch()
+  // Chromium headless hides the native scrollbar unless this flag is removed.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
   onTestFinished(() => browser.close())
   const page = await newEnglishPage(browser, 900)
   const errors: string[] = []
@@ -83,7 +84,19 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
       return last !== null && input !== null && last.y + last.height <= input.y
     }).toBe(true)
   }
+  const readInboxRail = () => inbox.getByRole('heading', { level: 1 }).evaluate((heading) => {
+    const scroll = heading.parentElement?.parentElement
+    if (!scroll) throw new Error('Missing inbox scroll container')
+    return {
+      width: getComputedStyle(scroll, '::-webkit-scrollbar').width,
+      thumb: getComputedStyle(scroll, '::-webkit-scrollbar-thumb').backgroundColor,
+      track: getComputedStyle(scroll, '::-webkit-scrollbar-track').backgroundColor,
+      standardWidth: getComputedStyle(scroll).scrollbarWidth,
+    }
+  })
   await checkVisibleGroups()
+  const lightRail = await readInboxRail()
+  expect(lightRail).toMatchObject({ width: '8px', track: 'rgba(0, 0, 0, 0)', standardWidth: 'auto' })
   await capture('light-1680')
 
   const review = inbox.getByRole('region', { name: 'Needs review' }).getByRole('button', { name: /write.*reports\/release.md/ })
@@ -123,6 +136,22 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await nav.hover()
   await dark.click()
   await light.waitFor()
+  const darkRail = await readInboxRail()
+  expect(darkRail.thumb).not.toBe(lightRail.thumb)
+  // Mirror the document projection to exercise the live theme rules without changing stored preferences.
+  await page.evaluate(() => {
+    document.body.style.setProperty('--pcs-accent', '#a94c90')
+    document.body.setAttribute('data-pcs-accent', '#a94c90')
+  })
+  const accentRail = await readInboxRail()
+  expect(accentRail.thumb).not.toBe(darkRail.thumb)
+  expect(accentRail.width).toBe(darkRail.width)
+  await capture('accent-dark-1680')
+  await page.evaluate(() => {
+    document.body.style.removeProperty('--pcs-accent')
+    document.body.removeAttribute('data-pcs-accent')
+  })
+  expect(await readInboxRail()).toEqual(darkRail)
   await capture('dark-1680')
   await page.setViewportSize({ width: 860, height: 900 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(860)

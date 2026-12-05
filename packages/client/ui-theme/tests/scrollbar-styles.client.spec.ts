@@ -25,6 +25,7 @@ const scrollbarCss = read('scrollbar.css')
 
 /** Body attribute selecting the dark palette; ui-layout's ThemePresenter sets it. */
 const DARK_ATTRIBUTE = '[data-ds-dark-theme]'
+const ACCENT_ATTRIBUTE = '[data-pcs-accent]'
 /** Alias tokens under test: the prefix the elevation pairs share. */
 const TOKEN_PREFIX = '--dsw-alias-scrollbar-'
 /** Prefix of the rebindable indirection scrollbar.css owns. */
@@ -107,6 +108,7 @@ const darkTokens = definedTokens(true)
 const allTokens = new Set([...lightTokens, ...darkTokens])
 
 /** Every scrollbar token any package stylesheet references, mapped to the files referencing it. */
+const localScrollbarOverrides: string[] = []
 const referencedTokens = new Map<string, string[]>()
 /** Every indirection property any package stylesheet outside ui-theme declares, mapped to its declaring rules. */
 const rebindRules: { file: string; rule: CssRule }[] = []
@@ -194,6 +196,12 @@ for (const file of packageStylesheets()) {
     let rebindsElevation = false
     const ruleSurfaces: string[] = []
     for (const [property, value] of rule.declarations) {
+      if (file !== SCROLLBAR_SHEET && (
+        (property === 'scrollbar-width' && !/^(?:none|auto)$/.test(value)) ||
+        (property === 'scrollbar-color' && value !== 'auto')
+      )) {
+        localScrollbarOverrides.push(`${file} ${rule.selectors.join(', ')}: ${property}: ${value}`)
+      }
       if (COLOUR_INDIRECTIONS.has(property) && file !== SCROLLBAR_SHEET) {
         rebinds = true
         if (value !== HIDDEN_THUMB) rebindsElevation = true
@@ -223,10 +231,11 @@ describe('design-platform.css scrollbar tokens', () => {
     expect(sorted(darkTokens)).toEqual(sorted(allTokens))
   })
 
-  it('resolves every scrollbar token to a static scale value, not to another alias', () => {
+  it('resolves default scrollbar tokens from the static palette', () => {
     // The alias layer is the only indirection in the token sheet: an alias
     // pointing at a second alias makes the dark override order-dependent.
     for (const rule of platformRules) {
+      if (rule.selectors.some(selector => selector.includes(ACCENT_ATTRIBUTE))) continue
       for (const [property, value] of rule.declarations) {
         if (!property.startsWith(TOKEN_PREFIX)) continue
         for (const reference of varReferences(value)) {
@@ -238,6 +247,19 @@ describe('design-platform.css scrollbar tokens', () => {
 })
 
 describe('scrollbar token consumers', () => {
+  it('keeps shared pseudo-elements active on locally styled scroll surfaces', () => {
+    expect(localScrollbarOverrides).toEqual([])
+  })
+
+  it('retints every scrollbar alias from the chosen accent', () => {
+    const accentTokens = new Set(platformRules
+      .filter(rule => rule.selectors.some(selector => selector.includes(ACCENT_ATTRIBUTE)))
+      .flatMap(rule => rule.declarations)
+      .filter(([property, value]) => property.startsWith(TOKEN_PREFIX) && varReferences(value).includes('--pcs-accent-ink'))
+      .map(([property]) => property))
+    expect(sorted(accentTokens)).toEqual(sorted(allTokens))
+  })
+
   it('every defined scrollbar token is referenced by some package stylesheet', () => {
     // Before scrollbar.css existed these tokens had no consumer at all and
     // every scroll container rendered the unthemed UA bar. A fifth token, or a
@@ -299,7 +321,8 @@ describe('scrollbar.css geometry variables', () => {
     expect(webkitWidth, '::-webkit-scrollbar width').toBeDefined()
     expect(varReferences(webkitWidth!)).toEqual([WIDTH_VARIABLE])
     expect(varReferences(declaration(scrollbarRules, 'border', '::-webkit-scrollbar-thumb')!)).toEqual([THUMB_BORDER_VARIABLE])
-    expect(varReferences(declaration(scrollbarRules, 'margin-block', '::-webkit-scrollbar-track')!)).toEqual([TRACK_MARGIN_VARIABLE])
+    expect(varReferences(declaration(scrollbarRules, 'margin-block', '::-webkit-scrollbar-track:vertical')!)).toEqual([TRACK_MARGIN_VARIABLE])
+    expect(varReferences(declaration(scrollbarRules, 'margin-inline', '::-webkit-scrollbar-track:horizontal')!)).toEqual([TRACK_MARGIN_VARIABLE])
   })
 
   it('every reader of the width variable outside ui-theme references a defined variable', () => {
