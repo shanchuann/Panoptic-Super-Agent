@@ -1,0 +1,25 @@
+$ tsx scripts/build.ts
+run-gates: build running 10 gate(s) with 1 worker(s) from $DSH_GATE_CONCURRENCY.
+run-gates: start native addon
+run-gates: PASS native addon (1.73s)
+run-gates: start Host Typert
+run-gates: PASS Host Typert (37.00s)
+run-gates: start host compiler
+run-gates: PASS host compiler (10.48s)
+run-gates: start Host bundle
+run-gates: PASS Host bundle (33.06s)
+run-gates: start Desktop bundle
+run-gates: PASS Desktop bundle (7.88s)
+run-gates: start client compiler
+run-gates: PASS client compiler (55.37s)
+run-gates: start Client bundle
+run-gates: PASS Client bundle (22.03s)
+run-gates: start Web build
+run-gates: PASS Web build (7.14s)
+run-gates: start host aggregate check
+run-gates: PASS host aggregate check (86.47s)
+run-gates: start client aggregate check
+run-gates: PASS client aggregate check (49.98s)
+
+run-gates: 10 passed, 0 failed, 0 skipped in 311.12s.
+build: recorded 377 client artifact(s) with 3 public value(s)

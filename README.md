@@ -121,7 +121,7 @@ pnpm pcs web
 
 The workspace pins Node 24.15.0 through `pnpm install`. PCS Web and Desktop store projects, sessions, settings, and credentials under `~/.pcs`. Set `PCS_HOME` to use a different data directory. Launch Desktop with `pnpm run start:desktop`.
 
-- Select **New project** in the left sidebar and choose a directory. Open **Projects** in the bottom toolbar to browse existing projects on the horizontally scrolling bookshelf.
+- Select **New workspace** in the left sidebar and choose a directory. Open **Workspaces** in the bottom toolbar to browse the horizontally scrolling bookshelf.
 - Hover over a graph node for its preview. Click it to read its history. Use **Reference node** to add the source to the main draft.
 - Drag the curved upper-left grip to resize the composer. Open the model menu from the composer. In model settings, select the provider protocol, enter its base URL and Panoptic API key, and test the connection.
 

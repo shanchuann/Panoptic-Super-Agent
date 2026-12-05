@@ -14,7 +14,6 @@
   min-height: 0;
   overflow: auto;
   padding: clamp(16px, 3vw, 36px);
-  scrollbar-width: thin;
 }
 
 .heading {
@@ -36,7 +35,6 @@
   gap: 10px;
   overflow-x: auto;
   padding: 3px 3px 12px;
-  scrollbar-width: thin;
 }
 .lane {
   min-width: 0;
@@ -103,7 +101,29 @@
 .next { margin-block: 12px 6px; font-size: 13px; }
 .readOnly { margin-block: 10px 0; font-size: 12px; }
 
-.details { display: grid; gap: 14px; overflow-wrap: anywhere; }
+.taskDialog[role='dialog'] {
+  width: min(640px, 100%);
+  max-height: 100%;
+}
+
+.taskDialogContent { min-height: 0; }
+
+/* Keep the title and close button above the scrollable details. */
+.taskDialogContent > :has(> .detailsScroll) {
+  min-height: 0;
+  padding-inline: 0;
+}
+
+.detailsScroll {
+  overflow-y: auto;
+}
+
+.detailsScroll[tabindex='0']:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: calc(-1 * var(--dsw-focus-ring-width));
+}
+
+.details { display: grid; gap: 14px; padding-inline: 24px; overflow-wrap: anywhere; }
 .details :is(h3, p, ul) { margin: 0; }
 .details h3 { font-size: 13px; font-weight: 500; margin-block-end: 6px; }
 .details ul { padding-inline-start: 20px; }

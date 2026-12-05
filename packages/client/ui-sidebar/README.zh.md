@@ -27,7 +27,7 @@ dsh Web 客户端的侧边栏让用户识别当前构建、启动新会话、将
 <a id="use-this-package"></a>
 ## 使用本包
 
-PCS 将全局面板、「更多」「项目」和「设置」放在工作区底部居中的 beUI Expandable Action Bar 中。鼠标悬停或键盘聚焦时会展开标签，高亮在操作之间滑动。右侧同高的胶囊按钮控制可调宽度的 Drawer 风格左栏，左栏提供新项目、项目时间线、个人主页和图谱缩放。
+PCS 将全局面板、「更多」「工作区」和「设置」放在工作区底部居中的 beUI Expandable Action Bar 中。鼠标悬停或键盘聚焦时会展开标签，高亮在操作之间滑动。右侧同高的胶囊按钮控制可调宽度的 Drawer 风格左栏，左栏提供「新建工作区」入口、时间线、个人主页和图谱缩放控件。
 
 「设置」旁的太阳或月亮按钮切换日间与夜间模式，左栏收起时也可操作。
 
@@ -39,7 +39,7 @@ PCS 将全局面板、「更多」「项目」和「设置」放在工作区底�
 
 ### 全局面板入口
 
-在 Panoptic 中，新项目打开目录选择器。`sidebar.project.inbox`、`sidebar.project.board` 和 `sidebar.project.timeline` 依次提供收件箱、看板和时间线。收件箱显示当前项目的待处理计数。工作区操作栏的项目入口打开项目选择页。
+在 Panoptic 中，新建工作区打开目录选择器。`sidebar.project.inbox`、`sidebar.project.board` 和 `sidebar.project.timeline` 依次提供收件箱、看板和时间线。收件箱显示当前工作区的待处理计数。底部操作栏的工作区入口打开工作区选择页。
 
 PCS 展开侧栏时，Panoptic Super 字标左侧使用 48px 的品牌图标，Windows 桌面标题栏内使用 40px。侧栏收起后，品牌图标移到工作区工具栏旁边。
 

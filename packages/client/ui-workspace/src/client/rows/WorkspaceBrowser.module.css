@@ -1,6 +1,5 @@
 .root {
   --dsh-session-list-edge-inset: var(--dsh-sidebar-inline-padding);
-  --dsh-session-list-scrollbar-width: 5px;
   --dsh-session-list-scrollbar-offset: 2px;
   flex: 1;
   min-height: 0;
@@ -360,7 +359,7 @@
 }
 
 /* List: the only scrolling region. Block children keep their design heights
-   under content overflow. The 2px edge offset, stable 5px themed scrollbar,
+   under content overflow. The 2px edge offset, stable themed scrollbar,
    and remaining padding equal the shell's right inset, with or without
    overflow, so moving the bar does not move the rows. */
 .list {
@@ -372,7 +371,7 @@
   padding-left: 4px;
   padding-right: calc(
     var(--dsh-session-list-edge-inset)
-    - var(--dsh-session-list-scrollbar-width)
+    - var(--dsh-scrollbar-width)
     - var(--dsh-session-list-scrollbar-offset)
   );
   /* Clears the compact bottom fade overlay: at scroll end the last row sits

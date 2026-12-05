@@ -16,7 +16,6 @@
   padding: clamp(16px, 3vw, 36px);
   padding-block-end: calc(clamp(16px, 3vw, 36px) + var(--dsh-composer-height, 0px));
   scroll-padding-block-end: var(--dsh-composer-height, 0px);
-  scrollbar-width: thin;
   container-type: inline-size;
 }
 

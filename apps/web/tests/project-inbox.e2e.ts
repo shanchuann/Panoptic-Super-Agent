@@ -40,14 +40,15 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await projects.startRun(workspace.id, interrupted.id, { executor: sessionId }, command)
   await projects.interruptRuns(workspace.id, sessionId)
 
-  const browser = await chromium.launch()
+  // Chromium headless hides the native scrollbar unless this flag is removed.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
   onTestFinished(() => browser.close())
   const page = await newEnglishPage(browser, 900)
   const errors: string[] = []
   page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
   page.on('pageerror', (error) => { errors.push(error.message) })
   await page.goto(host.authenticatedUrl)
-  const graph = page.getByRole('main', { name: 'Project graph', exact: true })
+  const graph = page.getByRole('main', { name: 'Graph', exact: true })
   await graph.getByRole('button', { name: /Check release notes.*To verify/ }).waitFor()
   await projects.begin(workspace.id, {
     id: 'verify-write', tool: 'write', argsHash: 'draft-args', startedAt: Date.now(), target: 'reports/release.md',
@@ -57,18 +58,18 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   expect(projection.tasks.filter(task => ['blocked', 'waiting_input', 'verifying', 'failed'].includes(task.status ?? '')).length
     + projection.pending.length).toBe(5)
   const sidebar = page.locator('[data-project-sidebar]')
-  const launcher = sidebar.getByRole('button', { name: /^Project inbox,/ })
-  await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Project inbox, 5 need attention')
-  const boardEntry = sidebar.getByRole('button', { name: 'Project board', exact: true })
+  const launcher = sidebar.getByRole('button', { name: /^Inbox,/ })
+  await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Inbox, 5 need attention')
+  const boardEntry = sidebar.getByRole('button', { name: 'Board', exact: true })
   expect(await launcher.or(boardEntry).evaluateAll(entries => entries.map(entry => entry.getAttribute('aria-label'))))
-    .toEqual(['Project inbox, 5 need attention', 'Project board'])
+    .toEqual(['Inbox, 5 need attention', 'Board'])
   await launcher.press('Enter')
   expect(await launcher.getAttribute('aria-current')).toBe('page')
-  const inbox = page.getByRole('main', { name: 'Project inbox', exact: true })
+  const inbox = page.getByRole('main', { name: 'Inbox', exact: true })
   await inbox.getByText('Needs attention: 5', { exact: true }).waitFor()
   const groups = ['Needs review', 'Blocked', 'Waiting for input', 'Awaiting verification', 'Interrupted or failed']
   expect(await inbox.getByRole('region').locator('h2').allTextContents()).toEqual(groups)
-  await inbox.getByText('Review unsettled operations before continuing the project.').waitFor()
+  await inbox.getByText('Review unsettled operations before continuing work.').waitFor()
   await inbox.getByText(/Run status: Failed.*interrupted/).waitFor()
   const path = process.env.PCS_INBOX_EVIDENCE_PATH
   if (path !== undefined) await mkdir(path, { recursive: true })
@@ -83,8 +84,53 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
       return last !== null && input !== null && last.y + last.height <= input.y
     }).toBe(true)
   }
+  const readInboxRail = () => inbox.getByRole('heading', { level: 1 }).evaluate((heading) => {
+    const scroll = heading.parentElement?.parentElement
+    if (!scroll) throw new Error('Missing inbox scroll container')
+    return {
+      width: getComputedStyle(scroll, '::-webkit-scrollbar').width,
+      thumb: getComputedStyle(scroll, '::-webkit-scrollbar-thumb').backgroundColor,
+      track: getComputedStyle(scroll, '::-webkit-scrollbar-track').backgroundColor,
+      standardWidth: getComputedStyle(scroll).scrollbarWidth,
+    }
+  })
   await checkVisibleGroups()
+  const lightRail = await readInboxRail()
+  expect(lightRail).toMatchObject({ width: '8px', track: 'rgba(0, 0, 0, 0)', standardWidth: 'auto' })
   await capture('light-1680')
+
+  const blockedTask = inbox.getByRole('region', { name: 'Blocked', exact: true })
+    .getByRole('button', { name: /Choose a release window/ })
+  await blockedTask.press('Enter')
+  const blockedDetails = page.getByRole('dialog', { name: 'Choose a release window', exact: true })
+  const scroller = blockedDetails.getByRole('region', { name: 'Choose a release window', exact: true })
+  const blockedClose = blockedDetails.getByRole('button', { name: 'Close', exact: true })
+  const focused = (element: Element) => element.ownerDocument.activeElement === element
+  await expect.poll(() => scroller.getAttribute('tabindex')).toBe('-1')
+  await expect.poll(() => blockedClose.evaluate(focused)).toBe(true)
+  await page.keyboard.press('Tab')
+  expect(await blockedClose.evaluate(focused)).toBe(true)
+  await page.setViewportSize({ width: 860, height: 320 })
+  await expect.poll(() => scroller.getAttribute('tabindex')).toBe('0')
+  const fixedClose = await blockedClose.boundingBox()
+  expect(fixedClose?.y).toBeGreaterThanOrEqual(0)
+  expect(fixedClose === null ? Infinity : fixedClose.y + fixedClose.height).toBeLessThanOrEqual(320)
+  expect((await blockedDetails.boundingBox())?.width).toBe(640)
+  await page.keyboard.press('Tab')
+  expect(await scroller.evaluate(focused)).toBe(true)
+  for (const key of ['ArrowDown', 'PageDown', 'Space']) {
+    await scroller.evaluate((element) => { element.scrollTop = 0 })
+    await page.keyboard.press(key)
+    await expect.poll(() => scroller.evaluate(element => element.scrollTop)).toBeGreaterThan(0)
+  }
+  expect(await blockedClose.boundingBox()).toEqual(fixedClose)
+  await capture('details-keyboard-860x320')
+  await page.keyboard.press('Shift+Tab')
+  expect(await blockedClose.evaluate(focused)).toBe(true)
+  await page.keyboard.press('Escape')
+  await blockedDetails.waitFor({ state: 'hidden' })
+  await expect.poll(() => blockedTask.evaluate(focused)).toBe(true)
+  await page.setViewportSize({ width: 1680, height: 900 })
 
   const review = inbox.getByRole('region', { name: 'Needs review' }).getByRole('button', { name: /write.*reports\/release.md/ })
   await review.press('Enter')
@@ -101,6 +147,44 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await details.getByText('reports/release.md', { exact: true }).waitFor()
   await details.getByRole('button', { name: /View record.*18/ }).waitFor()
   await capture('details-1680')
+  const checkDetailsSizing = async (theme: 'light' | 'dark' | 'accent') => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    expect((await details.boundingBox())?.width).toBe(640)
+    if (theme === 'light') await capture('details-light-1280')
+
+    const shortHeight = 320
+    await page.setViewportSize({ width: 860, height: shortHeight })
+    const close = details.getByRole('button', { name: 'Close', exact: true })
+    const closeBeforeScroll = await close.boundingBox()
+    expect(closeBeforeScroll?.y).toBeGreaterThanOrEqual(0)
+    expect(closeBeforeScroll === null ? Infinity : closeBeforeScroll.y + closeBeforeScroll.height).toBeLessThanOrEqual(shortHeight)
+    const panel = await details.boundingBox()
+    expect(panel?.width).toBe(640)
+    expect(panel === null ? Infinity : panel.y + panel.height).toBeLessThanOrEqual(shortHeight)
+    if (theme !== 'light') await capture(`details-${theme}-860`)
+    const rail = await details.evaluate((dialog) => {
+      const scroll = [...dialog.querySelectorAll('div')].find(element => getComputedStyle(element).overflowY === 'auto')
+      if (scroll === undefined) throw new Error('Task details have no scrollable body')
+      const { scrollHeight, clientHeight } = scroll
+      scroll.scrollTop = scrollHeight
+      return {
+        scrollTop: scroll.scrollTop,
+        scrollHeight,
+        clientHeight,
+        width: getComputedStyle(scroll, '::-webkit-scrollbar').width,
+        thumb: getComputedStyle(scroll, '::-webkit-scrollbar-thumb').backgroundColor,
+        track: getComputedStyle(scroll, '::-webkit-scrollbar-track').backgroundColor,
+      }
+    })
+    expect(rail.scrollHeight).toBeGreaterThan(rail.clientHeight)
+    expect(rail.scrollTop).toBeGreaterThan(0)
+    expect(rail).toMatchObject({ width: '8px', track: 'rgba(0, 0, 0, 0)' })
+    expect(await close.boundingBox()).toEqual(closeBeforeScroll)
+    if (theme === 'light') await capture('details-light-860')
+    await page.setViewportSize({ width: 1680, height: 900 })
+    return rail.thumb
+  }
+  const lightDetailsThumb = await checkDetailsSizing('light')
   await page.keyboard.press('Escape')
   await details.waitFor({ state: 'hidden' })
   await expect.poll(() => verifying.evaluate(element => document.activeElement === element)).toBe(true)
@@ -108,10 +192,10 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await details.getByRole('button', { name: /View record.*18/ }).click()
   await page.locator('[data-project-history]').waitFor()
   await page.getByRole('button', { name: 'Back to graph', exact: true }).click()
-  await sidebar.getByRole('button', { name: 'Project timeline', exact: true }).click()
-  await page.getByRole('main', { name: 'Project timeline', exact: true }).waitFor()
+  await sidebar.getByRole('button', { name: 'Timeline', exact: true }).click()
+  await page.getByRole('main', { name: 'Timeline', exact: true }).waitFor()
   await boardEntry.click()
-  const board = page.getByRole('main', { name: 'Project board', exact: true })
+  const board = page.getByRole('main', { name: 'Board', exact: true })
   await board.getByText('5 need your attention', { exact: true }).waitFor()
   await launcher.click()
   await inbox.waitFor()
@@ -123,6 +207,34 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await nav.hover()
   await dark.click()
   await light.waitFor()
+  const darkRail = await readInboxRail()
+  expect(darkRail.thumb).not.toBe(lightRail.thumb)
+  // Mirror the document projection to exercise the live theme rules without changing stored preferences.
+  await page.evaluate(() => {
+    document.body.style.setProperty('--pcs-accent', '#a94c90')
+    document.body.setAttribute('data-pcs-accent', '#a94c90')
+  })
+  const accentRail = await readInboxRail()
+  expect(accentRail.thumb).not.toBe(darkRail.thumb)
+  expect(accentRail.width).toBe(darkRail.width)
+  const checkThemedDetails = async (theme: 'dark' | 'accent') => {
+    await verifying.press('Space')
+    await details.waitFor()
+    const thumb = await checkDetailsSizing(theme)
+    await page.keyboard.press('Escape')
+    await details.waitFor({ state: 'hidden' })
+    return thumb
+  }
+  const accentDetailsThumb = await checkThemedDetails('accent')
+  await capture('accent-dark-1680')
+  await page.evaluate(() => {
+    document.body.style.removeProperty('--pcs-accent')
+    document.body.removeAttribute('data-pcs-accent')
+  })
+  expect(await readInboxRail()).toEqual(darkRail)
+  const darkDetailsThumb = await checkThemedDetails('dark')
+  expect(darkDetailsThumb).not.toBe(lightDetailsThumb)
+  expect(accentDetailsThumb).not.toBe(darkDetailsThumb)
   await capture('dark-1680')
   await page.setViewportSize({ width: 860, height: 900 })
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(860)
@@ -139,7 +251,7 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   const start = performance.now()
   await projects.transitionTask(workspace.id, blocked.id, { to: 'ready' }, command)
   await inbox.getByRole('button', { name: /Choose a release window/ }).waitFor({ state: 'detached', timeout: 1800 })
-  await expect.poll(() => launcher.getAttribute('aria-label'), { timeout: 1800 }).toBe('Project inbox, 4 need attention')
+  await expect.poll(() => launcher.getAttribute('aria-label'), { timeout: 1800 }).toBe('Inbox, 4 need attention')
   const updateMs = performance.now() - start
   expect(updateMs).toBeLessThan(2000)
   await boardEntry.click()
@@ -151,7 +263,7 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   const retryStart = performance.now()
   await projects.transitionTask(workspace.id, interrupted.id, { to: 'ready' }, command)
   await failedRow.waitFor({ state: 'detached', timeout: 1800 })
-  await expect.poll(() => launcher.getAttribute('aria-label'), { timeout: 1800 }).toBe('Project inbox, 3 need attention')
+  await expect.poll(() => launcher.getAttribute('aria-label'), { timeout: 1800 }).toBe('Inbox, 3 need attention')
   expect(performance.now() - retryStart).toBeLessThan(2000)
   await boardEntry.click()
   await board.getByText('3 need your attention', { exact: true }).waitFor()
@@ -184,10 +296,10 @@ it('drops superseded recovery when a replacement plan receives its own item', as
   onTestFinished(() => browser.close())
   const page = await newEnglishPage(browser, 900)
   await page.goto(host.authenticatedUrl)
-  const launcher = page.getByRole('button', { name: /^Project inbox,/ })
+  const launcher = page.getByRole('button', { name: /^Inbox,/ })
   await launcher.click()
-  const inbox = page.getByRole('main', { name: 'Project inbox', exact: true })
-  const retryHint = inbox.getByText('Inspect the interruption, then continue in the project conversation.', { exact: true })
+  const inbox = page.getByRole('main', { name: 'Inbox', exact: true })
+  const retryHint = inbox.getByText('Inspect the interruption, then continue in the main conversation.', { exact: true })
   await retryHint.waitFor()
   await inbox.getByRole('button', { name: /Original release step/ }).waitFor()
 
@@ -197,7 +309,7 @@ it('drops superseded recovery when a replacement plan receives its own item', as
   await inbox.getByRole('button', { name: /New release step.*New release date/ }).waitFor()
   expect(await inbox.getByRole('region', { name: 'Interrupted or failed' }).getByRole('button').count()).toBe(0)
   expect(await retryHint.count()).toBe(0)
-  expect(await launcher.getAttribute('aria-label')).toBe('Project inbox, 1 need attention')
+  expect(await launcher.getAttribute('aria-label')).toBe('Inbox, 1 need attention')
 }, 90_000)
 
 it('returns to the graph and drops the previous project count when selecting another project', async () => {
@@ -213,27 +325,27 @@ it('returns to the graph and drops the previous project count when selecting ano
   onTestFinished(() => browser.close())
   const page = await newEnglishPage(browser, 900)
   await page.goto(host.authenticatedUrl)
-  const graph = page.getByRole('main', { name: 'Project graph', exact: true })
+  const graph = page.getByRole('main', { name: 'Graph', exact: true })
   await graph.waitFor()
   const openProject = async (title: string) => {
     const nav = page.getByRole('navigation', { name: 'Global panels', exact: true })
     await nav.hover()
-    await nav.getByRole('button', { name: 'Projects', exact: true }).click()
-    const shelf = page.getByRole('main', { name: 'Projects', exact: true })
+    await nav.getByRole('button', { name: 'Workspaces', exact: true }).click()
+    const shelf = page.getByRole('main', { name: 'Workspaces', exact: true })
     const book = shelf.getByRole('button', { name: title, exact: true })
     if (await book.getAttribute('aria-pressed') !== 'true') await book.click()
-    await shelf.getByRole('button', { name: 'Open project', exact: true }).click()
-    await graph.getByRole('button', { name: 'Project · ' + title, exact: true }).waitFor()
+    await shelf.getByRole('button', { name: 'Open workspace', exact: true }).click()
+    await graph.getByRole('button', { name: 'Workspace · ' + title, exact: true }).waitFor()
   }
   await openProject('Release alpha')
   await host.ctx.workspaceRegistry.projects.begin(alpha.id, { id: 'effect', tool: 'write', argsHash: 'args' })
-  const launcher = page.getByRole('button', { name: /^Project inbox,/ })
-  await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Project inbox, 1 need attention')
+  const launcher = page.getByRole('button', { name: /^Inbox,/ })
+  await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Inbox, 1 need attention')
   await launcher.click()
-  await page.getByRole('main', { name: 'Project inbox', exact: true }).waitFor()
+  await page.getByRole('main', { name: 'Inbox', exact: true }).waitFor()
   await openProject('Release beta')
   expect(await launcher.getAttribute('aria-current')).toBeNull()
-  expect(await launcher.getAttribute('aria-label')).toBe('Project inbox, 0 need attention')
+  expect(await launcher.getAttribute('aria-label')).toBe('Inbox, 0 need attention')
   await launcher.click()
   await page.getByText('Nothing needs your attention right now', { exact: true }).waitFor()
 }, 90_000)
