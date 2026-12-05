@@ -386,6 +386,60 @@ describe('project tasks and runs', () => {
     return { ...host, workspace, projects, primary }
   }
 
+  it('keeps a member result on its own Run and requires child closure before changing the parent', async () => {
+    const { projects, workspace, primary } = await open('member-ledger')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const parent = projects.listTasks(id)[0]!
+    const child = await projects.bindTeamTask(id, { teamTaskId: 'task-1', parentTaskId: parent.id, title: 'Review edits' }, command)
+    const member = SessionId('reviewer')
+    const actor = { sessionId: member, teamId: primary, role: 'member' as const }
+    const position = { sessionId: member, turn: 2, step: 1 }
+    const source = { ...command, ...position, actor: member, teamActor: actor }
+    const run = await projects.startRun(id, child.id, { executor: member }, source)
+    await expect(projects.startRun(id, child.id, { executor: member }, source)).rejects.toMatchObject({ reason: 'active-run' })
+    await expect(projects.transitionTask(id, parent.id, { to: 'cancelled' }, command)).rejects.toMatchObject({
+      reason: 'open-team-tasks', children: [{ id: child.id, status: 'running', runId: run.id }],
+    })
+    await projects.begin(id, {
+      id: 'member-effect', tool: 'write', argsHash: 'hash', callId: 'same-call', turn: 2, step: 1,
+      teamActor: actor, authorization: 'approved', approver: 'local-owner',
+    }, member)
+    await projects.dispatchOperation(id, 'member-effect')
+    await projects.recordToolResult(id, { ...position, sessionId: primary }, { callId: 'same-call', seq: 14 }, 'committed')
+    expect(projects.pending(id, primary)).toEqual([])
+    expect(projects.pending(id, member)).toMatchObject([{ id: 'member-effect', state: 'executing', runId: run.id, teamActor: actor }])
+    await expect(projects.closeTeamTask(id, child.id, 'cancelled', command)).rejects.toMatchObject({ reason: 'unresolved-child-operation' })
+    await projects.recordToolResult(id, position, { callId: 'same-call', seq: 17 }, 'committed')
+    await projects.closeTeamTask(id, child.id, 'completed', source, { ...receipt, sessionId: member })
+    const record = projects.readProject(id)
+    expect(record?.runs).toMatchObject([{ id: run.id, executor: member, status: 'succeeded' }])
+    expect(record?.operations).toMatchObject([{ runId: run.id, state: 'committed', approver: 'local-owner' }])
+    expect(record?.tasks.find(item => item.id === child.id)).toMatchObject({
+      status: 'done', teamTask: { closeReason: 'completed' }, evidence: [{ sessionId: member }],
+    })
+    expect(record?.tasks.find(item => item.id === parent.id)?.status).toBe('ready')
+  })
+
+  it.each(['cancelled', 'superseded', 'deleted'] as const)('records %s after stopping the child Run', async (reason) => {
+    const { projects, workspace } = await open('team-close-' + reason)
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const parent = projects.listTasks(id)[0]!
+    const child = await projects.bindTeamTask(id, { teamTaskId: 'task-1', parentTaskId: parent.id, title: 'Review edits' }, command)
+    const member = SessionId('researcher')
+    const run = await projects.startRun(id, child.id, { executor: member }, { ...command, sessionId: member })
+    await projects.closeTeamTask(id, child.id, reason, command)
+    await projects.transitionTask(id, parent.id, { to: 'cancelled' }, command)
+    const saved = projects.readProject(id)
+    expect(saved?.runs).toMatchObject([{ id: run.id, status: 'cancelled', reason }])
+    expect(saved?.tasks.find(item => item.id === child.id)).toMatchObject({ teamTask: { closeReason: reason } })
+    expect(saved?.audit.slice(-4)).toMatchObject([
+      { action: 'run.ended', target: run.id }, { action: 'task.state_changed', target: child.id },
+      { action: 'team-task.closed', target: child.id }, { action: 'task.state_changed', target: parent.id },
+    ])
+  })
+
   it('defaults to 64 admitted steps, a thirty-minute duration, and three total attempts', () => {
     expect(WorkspaceRegistry.Config.parse(undefined)).toEqual({
       maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRetriesPerTask: 3,

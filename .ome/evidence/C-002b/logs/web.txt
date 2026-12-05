@@ -1,0 +1,46 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-1a-recovery
+
+ ❯ apps/web/tests/project-workbench.e2e.ts (3 tests | 1 failed) 22431ms
+   × records a member write under the assigned Run and reconciles the Run after restart 4393ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart
+AssertionError: expected undefined to match object { tool: 'write', …(4) }
+
+- Expected:
+{
+  "approver": "local-owner",
+  "authorization": Any<String>,
+  "runId": Any<String>,
+  "teamActor": {
+    "role": "member",
+    "sessionId": "7b536006-9e85-4e2e-8b60-cbf02044f55c",
+    "teamId": "session-5f0ec764-e5fb-4746-8881-1f9e066ae8d5",
+  },
+  "tool": "write",
+}
+
++ Received:
+undefined
+
+ ❯ apps/web/tests/project-workbench.e2e.ts:297:8
+    295|     })
+    296|     await expect.poll(() => projects.readProject(workspace.id)?.operat…
+    297|       .toMatchObject({ tool: 'write', approver: 'local-owner', authori…
+       |        ^
+    298|         teamActor: { sessionId: member.id, teamId: lead.id, role: 'mem…
+    299|     await expect.poll(() => projects.readProject(workspace.id)?.artifa…
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ apps/web/tests/project-workbench.e2e.ts:296:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 passed (3)
+   Start at  22:22:08
+   Duration  26.33s (transform 1.25s, setup 0ms, import 3.68s, tests 22.43s, environment 0ms)

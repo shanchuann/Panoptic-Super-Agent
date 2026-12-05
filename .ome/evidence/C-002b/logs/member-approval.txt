@@ -1,0 +1,52 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-1a-recovery
+
+ ❯ apps/web/tests/project-workbench.e2e.ts (3 tests | 1 failed | 2 skipped) 8519ms
+   × records a member write under the assigned Run and reconciles the Run after restart 8517ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart
+AssertionError: [{"call":"outside-write","content":[{"type":"text","text":"Error: Choose a file inside the current project."}]},{"call":"own-write","content":[{"type":"text","text":"Error: the user rejected tool \"write\""}]},{"call":"record-review","content":[{"type":"text","text":"Error: Choose a regular file and wait for ongoing changes to finish."}]}]: expected { operations: [], writes: [ …(3) ] } to match object { operations: [ { …(6) } ] }
+(1 matching property omitted from actual)
+
+- Expected
++ Received
+
+  {
+-   "operations": [
+-     {
+-       "approver": "local-owner",
+-       "authorization": Any<String>,
+-       "runId": Any<String>,
+-       "state": "committed",
+-       "teamActor": {
+-         "role": "member",
+-         "sessionId": "612d38cc-fccd-4d98-8276-866e5ac58bf2",
+-         "teamId": "session-3f737796-7a63-4120-919f-a7bb2d5431f6",
+-       },
+-       "tool": "write",
+-     },
+-   ],
++   "operations": [],
+  }
+
+ ❯ apps/web/tests/project-workbench.e2e.ts:307:66
+    305|           ? [{ call: event.data.message.toolCallId, error: event.data.…
+    306|       }
+    307|     }, { timeout: 3_000, message: JSON.stringify(toolResults) }).toMat…
+       |                                                                  ^
+    308|       { state: 'committed', tool: 'write', approver: 'local-owner', au…
+    309|         teamActor: { sessionId: member.id, teamId: lead.id, role: 'mem…
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ apps/web/tests/project-workbench.e2e.ts:300:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  22:24:01
+   Duration  12.06s (transform 1.26s, setup 0ms, import 3.32s, tests 8.52s, environment 0ms)

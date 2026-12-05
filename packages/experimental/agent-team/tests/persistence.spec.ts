@@ -312,9 +312,14 @@ for (const backend of backends) {
       await second.dispose()
     })
 
-    it('keeps historical queued mail readable without delivering it after restart', {
+    const queuedBodies: TeamMessageSnapshot['content'][] = [
+      [{ type: 'text', text: 'historical pending context' }],
+      [{ type: 'text', text: 'x'.repeat(500) },
+        { type: 'team-message-truncation', truncated: true, storedChars: 500, originalBytes: 2049 }],
+    ]
+    it.each(queuedBodies.map((body, index) => ({ body, index })))('reads queued mail $index after restart without redelivery', {
       timeout: PERSISTENCE_TEST_TIMEOUT_MS,
-    }, async () => {
+    }, async ({ body }) => {
       const storageRoot = mkdtempSync(join(tmpdir(), `dsh-team-mail-${backend.name.toLowerCase()}-`))
       roots.push(storageRoot)
       const rootId = SessionId(`${backend.name.toLowerCase()}-mail-root`)
@@ -332,7 +337,7 @@ for (const backend of backends) {
       await vi.waitFor(() => { expect(first.ctx.agents.get(started.member.id)).toBeUndefined() }, { timeout: 5_000 })
       const message = {
         id: TeamMessageId('legacy-pending'), senderId: rootId, senderName: 'lead', targetId: started.member.id,
-        content: [{ type: 'text' as const, text: 'historical pending context' }],
+        content: body,
       }
       firstLead.session.append('team/message/queued', { version: 2, teamId: TeamId(rootId), message })
       await first.ctx.sessions.flush(firstLead.session)

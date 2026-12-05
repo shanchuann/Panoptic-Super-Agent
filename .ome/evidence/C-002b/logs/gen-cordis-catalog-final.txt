@@ -1,0 +1,17 @@
+$ tsx scripts/gen-cordis-catalog.ts
+C:\Users\15375\AppData\Local\Temp\superagent-1a-recovery\scripts\gen-cordis-catalog.ts:1272
+  if (problems.length > 0) throw new Error(`gen-cordis-catalog: ${problems.length} partition violation(s):\n${problems.map(p => `  ${p}`).join('\n')}`)
+                                 ^
+
+Error: gen-cordis-catalog: 2 partition violation(s):
+  service ctx.projectTeamIdentity (packages/workspace/workspace/src/types.ts:38) has no SERVICE_PAGE entry; every service maps to exactly one subsystems page.
+  ctx.projectWorkbench (packages/client/ui-workspace/src/client/project-workbench.ts) is declared in a Context merge but invisible to the rendering projection; map it in SERVICE_PAGE (after making it renderable) or name it in SERVICE_WALK_EXEMPTIONS with its documentation owner.
+    at computeOutputs (C:\Users\15375\AppData\Local\Temp\superagent-1a-recovery\scripts\gen-cordis-catalog.ts:1272:34)
+    at main (C:\Users\15375\AppData\Local\Temp\superagent-1a-recovery\scripts\gen-cordis-catalog.ts:1316:8)
+    at <anonymous> (C:\Users\15375\AppData\Local\Temp\superagent-1a-recovery\scripts\gen-cordis-catalog.ts:1353:3)
+    at ModuleJob.run (node:internal/modules/esm/module_job:437:25)
+    at async node:internal/modules/esm/loader:639:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.15.0
+[ELIFECYCLE] Command failed with exit code 1.
