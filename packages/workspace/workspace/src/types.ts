@@ -37,8 +37,42 @@ export const projectChildClosure = 'project-child-closure'
 /** Execution presets supported by the project workbench. */
 export type ProjectTeamPermission = 'workspace-write' | 'danger-full-access'
 
+/** Project owner actions supported by the collaboration workbench. */
+export type ProjectTeamCommand =
+  | {
+    readonly kind: 'create-member'
+    readonly name: string
+    readonly role: string
+    readonly preset: ProjectTeamPermission
+    readonly acknowledged: boolean
+  }
+  | {
+    readonly kind: 'assign-task'
+    readonly memberId: SessionId
+    readonly parentId: ProjectTaskId
+    readonly title: string
+    readonly description: string
+    /** Explicit child criterion. Omit to inherit the parent's criteria. */
+    readonly acceptance?: string
+  }
+  | { readonly kind: 'send-message'; readonly memberId: SessionId; readonly text: string }
+
+/** Outcome for a project-owner command. A pending task remains available on the board. */
+export type ProjectTeamCommandResult =
+  | { readonly kind: 'member-created'; readonly memberId: SessionId }
+  | { readonly kind: 'task-assigned' | 'message-accepted' }
+  | { readonly kind: 'task-pending' | 'task-assigned-message-pending' | 'rejected'; readonly reason: string }
+
 /** Host provider for the optional project's Team membership. */
 export interface ProjectTeamIdentity {
+  /**
+   * Execute a team command after the Host authenticates the project owner.
+   * @param leadId - Primary Session of the target project.
+   * @param command - Owner action and its validated wire parameters.
+   * @param signal - Caller lifetime before command admission.
+   * @returns The committed outcome or an expected denial.
+   */
+  executeOwnerCommand(leadId: SessionId, command: ProjectTeamCommand, signal: AbortSignal): Promise<ProjectTeamCommandResult>
   /**
    * Resolve the actor from the live Lead roster.
    * @param sessionId - Exact Session id published by the Host Agent registry.

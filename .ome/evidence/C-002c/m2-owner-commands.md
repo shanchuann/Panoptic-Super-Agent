@@ -1,0 +1,24 @@
+# M2 所有者命令
+
+- 验证基点为 PR #122 合入后的主分支，Windows，Host 启用实验工作台。浏览器测试使用脚本模型和原生子会话。
+- `pnpm exec vitest run packages/api/workspace-controller packages/client/ui-workspace packages/workspace/workspace packages/experimental/agent-team` 通过 28 个文件、835 条。首次运行 834 条通过，1 条因测试重复注册 Workspace Controller 失败。复跑使用调用方上下文中的现有服务。
+- `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts -t 'lets a project owner'` 在 `DSH_SNAPSHOT=replay` 下通过。界面创建研究员和评审者，拒绝未确认的完全权限。会话头确认原生父子关系，模型请求包含角色说明、read 和 team_task_update。派工映射项目父任务，任务详情显示评审者 Run。Host 的所有者消息进入事件流，非团队目标被拒绝并审计。
+- 浏览器复跑修正了三个断言，分别读取已卸载成员的持久化会话头，等待指定成员的实际模型请求，以及匹配任务详情中的执行者标签。
+- `pnpm run build` 通过 10/10，后续 `pnpm run build:artifacts` 和 `pnpm run build:check` 分别通过 8/8 和 2/2。首次 typecheck 的 Client 聚合检查缺少 teamCommand 的测试替身，已补齐。
+- `pnpm run verify-client-ui-i18n` 检查 1,229 个源文件，`pnpm run verify-doc-budgets` 检查 7 份文档。
+
+[任务详情截图](m2-assignment.png)
+
+完整单 worker 回放合并运行工作台、看板、收件箱和项目对话，27 条通过，1 条失败。失败发生在既有 Windows 取消用例等待父子进程 PID 阶段。默认关闭的三个文件共 22 条通过。
+
+最终 `pnpm run typecheck` 通过 5/5，`pnpm run build` 通过 10/10。`pnpm run lint` 复跑仍报告 111 条错误和 1 条警告，逐条比对位置，均在本次改动行之外。
+
+`DSH_SNAPSHOT=replay` 下单独复跑工作台文件，5 条通过，1 条失败。取消用例在读取父子进程 PID 前超时。改用后台作业输出读取 PID 的诊断运行也超时，随后恢复了原用例。独立执行 Windows PowerShell 与 PowerShell 7 的最小输出命令，各等待 10 秒后均超时且无输出。本轮因此未能复验本机的进程清理结果。浏览器批准、拒绝、超时与此前通过的 Windows 取消证据见 [M1 验收](../C-002b/README.md)。
+
+2026-12-06 复验采用真实 Node 父子进程。取消前两者均存活，取消后两者信号零均返回 `ESRCH`，心跳在两个周期内保持 26 字节。Run 与任务为 `cancelled`，取消入账，成员能回复下一条消息，重启后 Run 状态保持。见 [进程原始输出](m2-node-cancel-orphans.txt)、[定向复跑](m2-node-cancel-replay.txt)、[首次失败](m2-powershell-replay-failure.txt)及 [PowerShell 诊断](powershell-timeout.md)。
+
+`DSH_SNAPSHOT=replay` 下执行 `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts`，复跑 6/6，退出码 0。见 [完整回放输出](m2-workbench-replay.txt)。扩展专项测试通过 1,765 条，跳过 1 条。另有 1 条因 Windows 符号链接 `EPERM` 失败，路径为 `packages/api/session-controller/tests/media-references.host.spec.ts`。
+
+评审修订覆盖四项。角色说明中的模板符号原样送入原生成员的系统提示。工作台提供者必须支持续跑，配置有误时会在占用成员名额前拒绝并入审计。Team 和 Workspace 共用打包后的命令错误类型，已有活跃 Run 时新派工留在待处理状态。显式验收条件保存到现有项目任务字段，工作台、看板和成员通知从同一次派工取得该条件。
+
+首次构建发现严格可选类型错误，修正后最终构建 10/10。受影响包的 28 个测试文件共通过 835 条。首次浏览器定向测试发现工作台弹窗缺少验收条件，补齐后四文件回放通过 27/28，其中默认关闭的三个文件通过 22/22，唯一失败为所有者验收用例的忙碌 Run 前置未成立。定向复跑逐步改用项目域建立可观测的活跃 Run 并等待建成员提交完成，最终所有者用例 1/1。原始输出见同目录 `m2-review-build-first.txt`、`m2-review-build.txt`、`m2-review-packages.txt` 和 `m2-review-workbench-*.txt`。

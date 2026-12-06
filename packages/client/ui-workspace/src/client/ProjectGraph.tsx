@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
-import type { WorkspaceId, WorkspaceProjectGraph, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
+import type { ProjectTeamCommandResult, WorkspaceTeamCommandRequest, WorkspaceId, WorkspaceProjectGraph, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { Button, IconWarningOutlineRegular, IconWorkspaceTreeOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ProjectHistoryNode } from '@deepseek-ai/dsh-client-ui-layout/client'
@@ -41,6 +41,7 @@ type GraphFace = {
   updateCamera: UpdateCamera
   closeProjectView: () => void
   workbench: {
+    execute?: (request: WorkspaceTeamCommandRequest, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
     openHistory: (workspaceId: WorkspaceId) => void
     openSession: (session: SessionTarget, seq?: number) => void
     retry: (workspaceId: WorkspaceId) => void
@@ -417,10 +418,13 @@ export function ProjectGraph({
   )
   if (workbenchEnabled && view?.kind === 'workbench' && !historyOpen) {
     const read: WorkbenchRead = workspaceId === view.workspaceId ? workbenchRead ?? { status: 'loading' } : { status: 'unavailable' }
-    const { setPermission, grantWrite } = workbench
+    const { setPermission, grantWrite, execute } = workbench
     return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
       {...setPermission === undefined ? {} : {
         setPermission: (selection, signal) => setPermission({ workspaceId: view.workspaceId, ...selection }, signal),
+      }}
+      {...execute === undefined ? {} : {
+        execute: (command, signal) => execute({ workspaceId: view.workspaceId, command }, signal),
       }}
       {...grantWrite === undefined ? {} : {
         grantWrite: (request, signal) => grantWrite({ workspaceId: view.workspaceId, ...request }, signal),

@@ -137,6 +137,24 @@ describe('WorkspaceController commands', () => {
     })
   })
 
+  it('records disabled workbench commands and denies a non-owner before activating a Lead', async () => {
+    const { controller, ctx, root } = await harness()
+    const { workspace: { workspaceId } } = await controller.create({ path: stageDir(root, 'no-workbench') })
+    const projects = ctx.workspaceRegistry.projects
+    await projects.reserve(workspaceId)
+    const signal = new AbortController().signal
+    const request = { workspaceId, command: {
+      kind: 'create-member', name: 'researcher', role: 'Find evidence', preset: 'workspace-write', acknowledged: false,
+    } } as const
+    await expect(controller.teamCommand(request, signal)).resolves.toEqual({ kind: 'rejected', reason: 'workbench-unavailable' })
+    const remote = followerContext(ctx, { kind: 'test-guest', guest: 'example' }).workspaceController
+    await expect(remote.teamCommand(request, signal)).resolves.toEqual({ kind: 'rejected', reason: 'owner-required' })
+    expect(projects.readProject(workspaceId)?.audit).toEqual(expect.arrayContaining([
+      expect.objectContaining({ action: 'authority.denied', actor: 'local-owner', reason: 'workbench-unavailable' }),
+      expect.objectContaining({ action: 'authority.denied', actor: 'test-guest', reason: 'owner-required' }),
+    ]))
+  })
+
   it('keeps empty graphs unchanged and projects tasks, runs and artifacts read-only', async () => {
     const { controller, ctx, root } = await harness()
     const { workspace: { workspaceId } } = await controller.create({ path: stageDir(root, 'graph') })

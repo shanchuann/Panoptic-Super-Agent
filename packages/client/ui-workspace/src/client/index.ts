@@ -16,6 +16,7 @@
  * packages/client/AGENTS.md.
  */
 import type { SessionWorkbenchPermissionRequest, SessionWorkbenchWriteGrantRequest } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { WorkspaceTeamCommandRequest } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
@@ -248,6 +249,11 @@ export function apply(ctx: Context): void {
             if (workbenchSession === undefined) throw new Error('Project workbench is unavailable')
             const result = await workbenchSession.grantWorkbenchWrite(request, signal)
             if (!result.ok) throw new Error(result.error.message)
+          },
+          execute: async (request: WorkspaceTeamCommandRequest, signal: AbortSignal) => {
+            const result = await graphCtx.remote.workspace.teamCommand(request, signal)
+            if (!result.ok) throw result.error
+            return result.value
           },
           setPermission: async (request: SessionWorkbenchPermissionRequest, signal: AbortSignal) => {
             if (workbenchSession === undefined) throw new Error('Project workbench is unavailable')

@@ -1,0 +1,5 @@
+Node parent and child PID: 14636, 31420. Worker start (epoch ms): 1796554663331.
+Signal zero before cancellation: alive, alive. After cancellation: ESRCH, ESRCH.
+Heartbeat bytes before and after two periods: 26, 26.
+Run 04bb906d-99a5-4668-bc43-6eb4980948e1: cancelled. Task cancelled. Audit recorded. No running or stopping job.
+The member answered the next message. After reopening the project, the Run remained cancelled.

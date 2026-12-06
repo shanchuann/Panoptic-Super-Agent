@@ -80,6 +80,19 @@ export class ProjectRegistry {
   }
 
   /**
+   * Record an accepted workbench command on the owning project.
+   * @param id - Project Workspace identity.
+   * @param command - Authenticated owner and command identity.
+   * @param action - Owner command name.
+   * @param target - Durable Team member, work item or message identity.
+   */
+  async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void> {
+    await this.change(id, command, 'team-command', target, current => [
+      appendAudit(current, command, `team-command.${action}`, target, undefined, 'accepted', undefined, this.now()), undefined,
+    ])
+  }
+
+  /**
    * Attribute one owner decision to the member command and its Run.
    * @param id - Project Workspace.
    * @param runId - Run that requested approval.
@@ -201,16 +214,19 @@ export class ProjectRegistry {
   /**
    * Bind a Team task to an existing project task before exposing it to members.
    * @param id - Project Workspace identity.
-   * @param binding - Team-local id, parent task and initial work label.
+   * @param binding - Team-local id, parent task, initial work label, and optional child criterion.
    * @param command - Command attribution.
    * @returns The child project task that owns the Team task's Runs.
    */
-  bindTeamTask(id: WorkspaceId, binding: { teamTaskId: string; parentTaskId: ProjectTaskId; title: string },
+  bindTeamTask(id: WorkspaceId, binding: { teamTaskId: string; parentTaskId: ProjectTaskId; title: string; acceptance?: string },
     command: ProjectCommand): Promise<ProjectTask> {
     return this.change(id, command, 'team-task', binding.teamTaskId, (current) => {
+      const criterion = binding.acceptance === undefined ? undefined : text.safeParse(binding.acceptance)
+      if (criterion?.success === false) throw new ProjectCommandError('ready', 'bind', 'invalid-acceptance')
       const existing = current.tasks.find(item => item.teamTask?.id === binding.teamTaskId)
       if (existing !== undefined) {
-        if (existing.teamTask?.parentTaskId !== binding.parentTaskId || existing.title !== binding.title) {
+        if (existing.teamTask?.parentTaskId !== binding.parentTaskId || existing.title !== binding.title
+          || (criterion !== undefined && (existing.acceptance.length !== 1 || existing.acceptance[0] !== criterion.data))) {
           throw new ProjectCommandError(existing.status, 'bind', 'team-task-already-bound')
         }
         return [current, existing]
@@ -222,7 +238,7 @@ export class ProjectRegistry {
       const at = this.now()
       const child = taskSchema.parse({
         ...command, id: randomUUID(), projectId: id, goalId: parent.goalId, title: binding.title,
-        status: 'ready', acceptance: parent.acceptance, blockedBy: [], evidence: [], createdAt: at, updatedAt: at,
+        status: 'ready', acceptance: criterion === undefined ? parent.acceptance : [criterion.data], blockedBy: [], evidence: [], createdAt: at, updatedAt: at,
         teamTask: { id: binding.teamTaskId, parentTaskId: parent.id },
       })
       return [appendAudit({ ...current, tasks: [...current.tasks, child] }, command, 'team-task.bound', child.id), child]

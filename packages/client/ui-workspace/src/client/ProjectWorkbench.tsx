@@ -2,11 +2,13 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionWorkbenchPermissionRequest, SessionWorkbenchRecord, SessionWorkbenchRecords, SessionWorkbenchWriteGrantRequest } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { ProjectTeamCommand, ProjectTeamCommandResult } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular, RiskConfirmation, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ArtifactList, TaskDetailDialog } from './ProjectTaskDetails.tsx'
 import type { BoardCard } from './project-board.ts'
+import { ProjectTeamCommands } from './ProjectTeamCommands.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import { type ProjectView } from './stores.ts'
 import { emptyWorkbench, workbenchEventKinds, workbenchFeed, type WorkbenchEvent, type WorkbenchRead, type WorkbenchSnapshot, type WorkbenchTask } from './project-workbench.ts'
@@ -91,6 +93,10 @@ function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, f
       <ul>{task.writeScopes.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
     {task.conflict !== undefined && <p><IconWarningOutlineRegular size={16} aria-hidden="true" /> {task.conflict}</p>}
     {card !== undefined && <>
+      {card.criteria.length > 0 && <>
+        <h3>{t('boardChecks')}</h3>
+        <ul>{card.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
+      </>}
       <h3>{t('boardRuns')}</h3>
       {card.runs.length === 0 ? <p>{t('boardNone')}</p> : <ul>{card.runs.map(run => <li key={run.id}>
         {t(`runStatus.${run.status}`)} · <code>{run.id}</code>
@@ -126,7 +132,8 @@ function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, f
  * @returns the collaboration workbench in the project conversation canvas.
  */
 export function ProjectWorkbench({
-  projectTitle, read, projectCards, projectRecords, setPermission, grantWrite, onBack, openHistory, openSession, openRecord, retry, t,
+  projectTitle, read, projectCards, projectRecords, setPermission, grantWrite, execute,
+  onBack, openHistory, openSession, openRecord, retry, t,
 }: {
   projectTitle?: string
   read: WorkbenchRead
@@ -134,6 +141,7 @@ export function ProjectWorkbench({
   projectRecords?: SessionWorkbenchRecords
   setPermission?: (selection: PermissionSelection, signal: AbortSignal) => Promise<void>
   grantWrite?: (request: WriteGrant, signal: AbortSignal) => Promise<void>
+  execute?: (request: ProjectTeamCommand, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
   onBack: () => void
   openHistory: () => void
   openSession: (session: SessionTarget, seq?: number) => void
@@ -239,6 +247,10 @@ export function ProjectWorkbench({
         <span>{t('workbenchTeamPermission')}</span>
         {permissionPicker(projectRecords.defaultPermission)}
       </div>}
+      {projectRecords !== undefined && execute !== undefined && read.status === 'ready' && <ProjectTeamCommands
+        execute={execute} t={t} members={projection.members} defaultPermission={projectRecords.defaultPermission}
+        parents={[...projectCards.values()].filter(({ task }) => task.status !== 'done' && task.status !== 'cancelled'
+          && !teamTasks.some(item => item.projectTaskId === task.id)).map(({ task }) => task)} />}
       {permissionFailed && <p className={css.notice} role="alert">{t('workbenchPermissionFailed')}</p>}
       {status !== undefined && <div className={css.notice} role="status">
         {read.status === 'error' || read.status === 'offline' || read.status === 'unavailable'

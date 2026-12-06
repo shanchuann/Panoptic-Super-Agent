@@ -2086,6 +2086,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Host provider for the optional project\'s Team membership.',
     methods: [
       {
+        signature: 'executeOwnerCommand(leadId: SessionId, command: ProjectTeamCommand, signal: AbortSignal): Promise<ProjectTeamCommandResult>',
+        description: 'Execute a team command after the Host authenticates the project owner.',
+        parameters: [{ name: 'leadId', description: 'Primary Session of the target project.' }, { name: 'command', description: 'Owner action and its validated wire parameters.' }, { name: 'signal', description: 'Caller lifetime before command admission.' }],
+        returns: 'The committed outcome or an expected denial.',
+      },
+      {
         signature: 'actorOf(sessionId: SessionId, leadId: SessionId): ProjectTeamActor | undefined',
         description: 'Resolve the actor from the live Lead roster.',
         parameters: [{ name: 'sessionId', description: 'Exact Session id published by the Host Agent registry.' }, { name: 'leadId', description: 'Candidate Lead from the immutable parent, or the Session itself.' }],
@@ -4092,6 +4098,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read the current project graph without opening or changing a conversation.',
         parameters: [{ name: 'workspaceId', description: 'workspace whose graph belongs to the local owner.' }, { name: 'signal', description: 'caller lifetime.' }],
         returns: 'current plan, task states, run and artifact metadata, and evidence references.',
+      },
+      {
+        signature: '@Remote(\'teamCommand\') async teamCommand(request: WorkspaceTeamCommandRequest, signal: AbortSignal): Promise<ProjectTeamCommandResult>',
+        description: 'Execute a collaboration command in the project\'s owner scope.',
+        parameters: [{ name: 'request', description: 'Project identity and requested team action.' }, { name: 'signal', description: 'Caller lifetime before command admission.' }],
+        returns: 'The committed result or an expected rejection.',
       },
       {
         signature: '@Remote(\'initializeDefault\') async initializeDefault(signal: AbortSignal): Promise<WorkspaceValue | undefined>',
@@ -6974,7 +6986,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    hasGrantedTeamFullAccess(id: WorkspaceId, member: SessionId): boolean;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void>;\n    teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n    async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId, reason: \'completed\' | \'superseded\' | \'cancelled\' | \'deleted\', command: ProjectCommand, /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    hasGrantedTeamFullAccess(id: WorkspaceId, member: SessionId): boolean;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void>;\n    teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n        acceptance?: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n     /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectRunId',
@@ -6999,6 +7011,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectTeamActor',
     declaration: 'export interface ProjectTeamActor {\n    readonly sessionId: SessionId;\n    readonly teamId: SessionId;\n    readonly role: \'lead\' | \'member\';\n}',
+  },
+  {
+    name: 'ProjectTeamCommand',
+    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n};',
+  },
+  {
+    name: 'ProjectTeamCommandResult',
+    declaration: 'export type ProjectTeamCommandResult = {\n    readonly kind: \'member-created\';\n    readonly memberId: SessionId;\n} | {\n    readonly kind: \'task-assigned\' | \'message-accepted\';\n} | {\n    readonly kind: \'task-pending\' | \'task-assigned-message-pending\' | \'rejected\';\n    readonly reason: string;\n};',
   },
   {
     name: 'ProjectTeamPermission',
@@ -8214,7 +8234,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SpawnTeammateRequest',
-    declaration: 'export interface SpawnTeammateRequest {\n    readonly name: string;\n    readonly description: string;\n    readonly prompt: ContentBlock[];\n    readonly context: \'fresh\' | \'fork\';\n    readonly provider: string;\n    readonly signal: AbortSignal;\n}',
+    declaration: 'export interface SpawnTeammateRequest {\n    readonly name: string;\n    readonly description: string;\n    readonly prompt: ContentBlock[];\n    readonly context: \'fresh\' | \'fork\';\n    readonly provider: string;\n    readonly projectPermission?: {\n        readonly preset: ProjectTeamPermission;\n        readonly acknowledged: boolean;\n    };\n    readonly signal: AbortSignal;\n}',
   },
   {
     name: 'SpawnTeammateResult',
@@ -9411,6 +9431,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceRenameRequest',
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
+  },
+  {
+    name: 'WorkspaceTeamCommandRequest',
+    declaration: 'export interface WorkspaceTeamCommandRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly command: ProjectTeamCommand;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',
