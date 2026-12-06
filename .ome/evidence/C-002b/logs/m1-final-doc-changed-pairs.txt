@@ -1,0 +1,2 @@
+$ tsx scripts/verify-translation-pairing.ts docs/capability-seams.md docs/event-producer-consumer.md docs/persistence-catalog.md docs/tool-catalog.md docs/subsystems/approval.md docs/subsystems/agent-team.md packages/client/ui-workspace/README.md
+verify-translation-pairing: 7 named pair(s) consistent; the corpus-wide check still runs in doc-sync.

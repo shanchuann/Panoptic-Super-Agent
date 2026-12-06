@@ -1,0 +1,126 @@
+$ tsx scripts/run-gates.ts doc-sync
+run-gates: doc-sync running 43 gate(s) with 8 worker(s) from 12 local default worker(s) of 16 CPU(s), doc-sync cap 8.
+run-gates: start doc-typecheck
+run-gates: start documentation build
+run-gates: start doc graphs
+run-gates: start CLI help reference
+run-gates: start markdown links
+run-gates: start type equivalence
+run-gates: start cordis catalog
+run-gates: start Cordis inspect catalog
+
+== FAILED CLI help reference (32.85s) ==
+[ELIFECYCLE] Command failed with exit code 1.
+command: pnpm run verify-cli-help
+outcome: exit 1
+$ tsx scripts/gen-cli-help.ts --check
+node:internal/errors:985
+  const err = new Error(message);
+              ^
+
+Error: Command failed: C:\Users\15375\AppData\Local\Temp\superagent-1a-recovery\node_modules\.bin\node.EXE --import tsx/esm apps/cli/src/bin.ts acp --help
+
+    at genericNodeError (node:internal/errors:985:15)
+    at wrappedFn (node:internal/errors:539:14)
+    at ChildProcess.exithandler (node:child_process:417:12)
+    at ChildProcess.emit (node:events:509:28)
+    at maybeClose (node:internal/child_process:1124:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:306:5) {
+  code: null,
+  killed: true,
+  signal: 'SIGKILL',
+  cmd: 'C:\\Users\\15375\\AppData\\Local\\Temp\\superagent-1a-recovery\\node_modules\\.bin\\node.EXE --import tsx/esm apps/cli/src/bin.ts acp --help',
+  stdout: '',
+  stderr: ''
+}
+
+Node.js v24.15.0
+run-gates: start workflow guest source
+run-gates: PASS workflow guest source (4.18s)
+run-gates: start verify-mermaid
+
+== FAILED type equivalence (50.86s) ==
+[ELIFECYCLE] Command failed with exit code 1.
+command: pnpm run verify-type-equiv
+outcome: exit 1
+$ tsx scripts/verify-type-equiv.ts
+verify-type-equiv: type-equiv verification failed:
+  DRIFT: docs/subsystems/agent-team.md:30 — type-equiv block for TeamMessageSnapshot does not match packages/experimental/agent-team/src/types.ts.
+    source structure: interface TeamMessageSnapshot { readonly id: TeamMessageId readonly senderId: SessionId readonly senderName: string readonly targetId: SessionId readonly content: TeamTimelineBlock[] }
+    doc structure:    interface TeamMessageSnapshot { readonly id: TeamMessageId readonly senderId: SessionId readonly senderName: string readonly targetId: SessionId readonly content: ContentBlock[] }
+    source JSDoc:     ["/** One peer message recorded by the Team timeline; the target Session owns delivery. */"]
+    doc JSDoc:        ["/** One peer message recorded by the historical Team mailbox. */"]
+  DRIFT: docs/subsystems/agent-team.md:45 — type-equiv block for TeamMessageSource does not match packages/experimental/agent-team/src/types.ts.
+    source structure: interface TeamMessageSource { readonly kind: 'team-message' readonly teamId: TeamId readonly messageId: TeamMessageId readonly senderId: SessionId readonly senderName: string }
+    doc structure:    interface TeamMessageSource { readonly kind: 'team-message' readonly teamId: TeamId readonly messageId: TeamMessageId readonly senderId: SessionId readonly senderName: string }
+    source JSDoc:     ["/** Source recorded by a target Session for one Team delivery. */"]
+    doc JSDoc:        ["/** Source recorded by a target Session for one historical Team mailbox delivery. */"]
+
+(checked 518 primary block(s) across 51 doc(s), 518 paired derivative(s); manifest at scripts/type-equiv.manifest.json)
+run-gates: start translation pairing
+
+== FAILED markdown links (69.81s) ==
+command: pnpm run verify-md-links
+outcome: exit 1
+$ tsx scripts/verify-md-links.ts
+verify-md-links: broken relative cross-links found:
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:19  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:19  ../../../../.github/workflows/ci-python.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:19  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:19  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:27  ../../../../.github/workflows/sandbox.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:19  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:19  ../../../../.github/workflows/ci-python.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:19  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:19  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:27  ../../../../.github/workflows/sandbox.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-26-ci-failover-runbook.md:9  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-26-ci-failover-runbook.md:19  ../../../../.github/workflows/release.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-26-ci-failover-runbook.zh.md:9  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-26-ci-failover-runbook.zh.md:19  ../../../../.github/workflows/release.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.md:15  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.md:15  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.md:17  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.zh.md:15  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.zh.md:15  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.zh.md:17  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-06-python-runtime-windows-hosted.md:9  ../../../../.github/workflows/build-exe-for-python-sdk.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-06-python-runtime-windows-hosted.md:13  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+[ELIFECYCLE] Command failed with exit code 1.
+  .agents\notes\implemented\process\2026-09-06-python-runtime-windows-hosted.zh.md:9  ../../../../.github/workflows/build-exe-for-python-sdk.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-06-python-runtime-windows-hosted.zh.md:13  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-09-blacksmith-failover-leg.md:15  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-09-blacksmith-failover-leg.md:15  ../../../../.github/workflows/ci-python.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-09-blacksmith-failover-leg.zh.md:15  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-09-blacksmith-failover-leg.zh.md:15  ../../../../.github/workflows/ci-python.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-06-19-real-api-e2e-ci.md:15  ../../../../.github/workflows/e2e.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-06-19-real-api-e2e-ci.md:57  ../../../../.github/workflows/e2e.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-06-19-real-api-e2e-ci.zh.md:15  ../../../../.github/workflows/e2e.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-06-19-real-api-e2e-ci.zh.md:57  ../../../../.github/workflows/e2e.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-08-23-installed-python-wheel-black-box-ci.md:33  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-08-23-installed-python-wheel-black-box-ci.zh.md:33  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  docs\testing.md:55  ../.github/workflows/ci-master.yml  (target does not exist)
+  docs\testing.zh.md:55  ../.github/workflows/ci-master.yml  (target does not exist)
+  docs\upstream\README.md:15  SAFETY.md  (target does not exist)
+  docs\upstream\README.md:27  docs/user/guide/index.md  (target does not exist)
+  docs\upstream\README.md:51  CONTRIBUTING.md  (target does not exist)
+  docs\upstream\README.md:55  docs/development.md  (target does not exist)
+  docs\upstream\README.md:55  docs/architecture.md  (target does not exist)
+  docs\upstream\README.md:59  AGENTS.md  (target does not exist)
+  docs\upstream\README.md:75  LICENSE  (target does not exist)
+  docs\upstream\README.md:77  THIRD_PARTY_NOTICES.md  (target does not exist)
+  docs\upstream\README.zh.md:15  SAFETY.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:29  docs/user/guide/index.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:70  CONTRIBUTING.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:74  docs/development.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:74  docs/architecture.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:78  AGENTS.md  (target does not exist)
+  docs\upstream\README.zh.md:94  LICENSE  (target does not exist)
+  docs\upstream\README.zh.md:96  THIRD_PARTY_NOTICES.md  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.md:36  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.md:55  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.md:55  ../../../.github/workflows/publish-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.zh.md:36  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.zh.md:55  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.zh.md:55  ../../../.github/workflows/publish-ssh-helper.yml  (target does not exist)
+run-gates: start markdown wrap

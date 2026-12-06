@@ -1,8 +1,14 @@
 # C-002b 工作台真实接线验证记录
 
-本地分支 `codex/workbench-1b`，基线 `main@ad5b6c6b`。实现仍待验收，尚未提交或推送。
+交付分支为 `codex/workbench-1b`，以合入只读工作台 PR #118 的主分支为基线。下列浏览器审批和 Windows 取消记录来自 PR #120 的本地验收。
 
-## 所有者逐次审批
+## 浏览器所有者审批与 Windows 取消验收
+
+- [浏览器审批卡截图](owner-approval.png) · [点击批准与拒绝](logs/m1-browser-approval.txt)。从工作台打开成员只读历史，使用已有的审批卡。未批准前文件不存在；拒绝和超时的文件始终不存在。批准一次后原 Run 记录审批和写入，产物可在重启后下钻。项目审批审计记录成员会话、团队、Run 和所有者。
+- [进程树原始输出](cancel-orphans.txt) · [Windows 定向复跑](logs/m1-process-passed.txt)。成员启动 PowerShell 并创建一个子 PowerShell，工具按超时转成后台 Job。所有者取消后，CIM 查询不再返回两个 PID，标记文件不存在。成员接收下一条消息，项目重开后 Run 保持 `cancelled`。
+- 取消用例的[首次联合执行](logs/m1-process-first.txt)未取得 PID，[单独诊断](logs/m1-process-retry.txt)未取得工具结果。把 Lead 与成员的脚本分开后，定向回放通过。两次失败均保留原始结果。
+
+## 所有者逐次审批的接线记录
 
 Host 只对已开启工作台且核实为当前项目团队成员的操作发起逐次审批。项目守卫先阻止工作区外写入，再为符合条件的委派操作调用现有审批应答流程。普通委派继续使用 `approval/policy: never`，不更改会话格式。批准后的操作记录成员会话、团队、Run、审批人及批准记录。
 
@@ -34,4 +40,22 @@ Host 只对已开启工作台且核实为当前项目团队成员的操作发起
 | `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-inbox.e2e.ts` | [关闭开关，3/3](logs/project-inbox-approval-regression.txt) |
 | `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts` | [关闭开关，18/18](logs/project-conversation-approval-regression.txt) |
 
-浏览器使用 `DSH_SNAPSHOT=replay`。已知的快捷键颜色断言及全量并行超时未纳入本次工作台验证。M1 仍待产品浏览器批准和实际后台 Job 取消验证。M2–M5 尚未交付，价值基线未运行，工作台保持默认关闭。
+浏览器使用 `DSH_SNAPSHOT=replay`。已知的快捷键颜色断言及全量并行超时未纳入本次工作台验证。M2–M5 尚未交付，价值基线未运行，工作台保持默认关闭。
+
+## M1 浏览器与取消验收复跑
+
+在 Windows 上以单 worker 执行完整构建和类型检查，避免同时运行多个重型编译。每个浏览器文件使用 `DSH_SNAPSHOT=replay` 和 `--maxWorkers=1` 单独运行。
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm run build` | [并行挂起与旧启动器路径](build-hang.txt)，[串行复跑 10/10](logs/m1-final-build.txt) |
+| `pnpm run typecheck` | [5/5](logs/m1-final-typecheck.txt) |
+| `pnpm run verify-client-ui-i18n`、`pnpm run verify-doc-budgets` | [1,228 个客户端源文件](logs/m1-final-i18n.txt)、[7 篇预算文档](logs/m1-final-doc-budgets.txt) |
+| `pnpm exec vitest run --maxWorkers=1 packages/api/session-controller packages/workspace/workspace packages/experimental/agent-team` | [1,219 通过、1 跳过、1 失败](logs/m1-final-host-unit.txt)。原有媒体引用用例在本机创建软链接时遇到 `EPERM` |
+| `pnpm exec vitest run --maxWorkers=1 packages/client/ui-workspace packages/client/ui-approval packages/interaction/user-approval packages/subagent/subagent/tests/control.spec.ts` | [首次 625 通过、1 失败](logs/m1-final-client-unit.txt)。把会话 Remote 依赖限制在工作台记录读取后，[原失败文件 34/34](logs/m1-final-workspace-registration-retry.txt)，[整组复跑 626/626](logs/m1-final-client-unit-retry.txt) |
+| `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts` | [4/4](logs/m1-final-project-workbench.txt)，包括批准、拒绝、超时和取消后的回复与重启 |
+| 同一浏览器命令分别运行 `project-board.e2e.ts`、`project-inbox.e2e.ts`、`project-conversation.e2e.ts` | 关闭开关后，[看板 1/1](logs/m1-final-project-board.txt)、[收件箱 3/3](logs/m1-final-project-inbox.txt)、[项目主对话 18/18](logs/m1-final-project-conversation.txt) |
+
+修复工作区视图的依赖后，[完整构建 10/10](logs/m1-merge-build.txt)，[类型检查 5/5](logs/m1-merge-typecheck.txt)。同组浏览器命令复跑为[工作台 4/4](logs/m1-merge-project-workbench.txt)、[看板 1/1](logs/m1-merge-project-board.txt)、[收件箱 3/3](logs/m1-merge-project-inbox.txt)和[项目主对话 18/18](logs/m1-merge-project-conversation.txt)。[审批截图](owner-approval.png)与[进程树](cancel-orphans.txt)来自这次复跑。
+
+串行 `pnpm run doc-sync` [初次完整输出](logs/m1-final-doc-sync.txt)为 31 通过、12 失败，诊断标题按仓库文本规则省略一行。工作台相关的 [图谱](logs/m1-final-doc-graphs-verify.txt)、[Host 目录](logs/m1-final-doc-catalog-verify.txt)、[Client 目录](logs/m1-final-doc-inspect-catalog-verify.txt)、[工具目录](logs/m1-final-doc-verify-tool-catalog.txt)、[导出 JSDoc](logs/m1-final-doc-verify-export-jsdoc.txt)、[持久化目录](logs/m1-final-doc-verify-persistence-catalog.txt)、[类型历史](logs/m1-final-doc-verify-persistence-changes.txt)、[格式索引](logs/m1-final-doc-format-references.txt)和[改动文档配对](logs/m1-final-doc-changed-pairs.txt)均在修订后通过定向复验。[工作台投影测试](logs/m1-final-workbench-projection.txt)复跑 2/2。旧失效链接、旧 ADR 配对和语料规则遗留项未计为通过。

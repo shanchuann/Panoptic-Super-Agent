@@ -1,0 +1,2 @@
+$ tsx scripts/persistence-formats.ts
+Persistence formats: v0 through v4 verified (5 complete references).

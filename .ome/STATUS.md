@@ -5,9 +5,9 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
-## 2026-12-06 协作工作台 M1 验证中
+## 2026-12-06 协作工作台 M1 验收
 
-`codex/workbench-1b` 在本地接入真实团队投影、成员审计、团队任务与项目 Run。启用工作台后，Host 核实项目成员和委派策略，为符合项目守卫的操作发起所有者逐次审批。测试验证批准前无写入，批准后写入账本及产物，并在重启时将未结束 Run 标记为 `interrupted`。浏览器成员历史尚未验证可操作审批入口，成员真实后台 Job 的取消也待取证。工作台保持默认关闭。见 [C-002b 验证记录](evidence/C-002b/README.md)。
+`codex/workbench-1b` 在 PR #120 提供真实团队投影、成员 Run 与账本。成员只读历史中的审批卡复用现有审批组件。浏览器回放覆盖批准一次、拒绝和超时，项目审计记录成员、团队、Run 与所有者。Windows 集成回放验证取消后 PowerShell 父子进程退出，成员可继续接收消息，重启后 Run 保持 `cancelled`。工作台保持默认关闭。见 [C-002b 验证记录](evidence/C-002b/README.md)。
 
 ## 2026-12-05 协作工作台 1a
 

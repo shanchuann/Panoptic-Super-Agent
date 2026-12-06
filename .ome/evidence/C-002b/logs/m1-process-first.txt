@@ -1,0 +1,36 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-1a-recovery
+
+ ❯ apps/web/tests/project-workbench.e2e.ts (4 tests | 1 failed) 71228ms
+   × stops a member Run and its promoted PowerShell process tree 23535ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > stops a member Run and its promoted PowerShell process tree
+AssertionError: expected '' to match /^\d+ \d+$/
+
+- Expected:
+/^\d+ \d+$/
+
++ Received:
+""
+
+ ❯ apps/web/tests/project-workbench.e2e.ts:467:29
+    465|         throw error
+    466|       }
+    467|     }, { timeout: 18_000 }).toMatch(/^\d+ \d+$/)
+       |                             ^
+    468|     const ids = (await readFile(pidFile, 'utf8')).trim().split(' ').ma…
+    469|     const before = await inspectProcesses(ids)
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ apps/web/tests/project-workbench.e2e.ts:462:5
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  01:06:01
+   Duration  75.54s (transform 1.59s, setup 0ms, import 4.03s, tests 71.23s, environment 0ms)

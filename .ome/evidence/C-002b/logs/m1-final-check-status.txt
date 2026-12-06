@@ -1,0 +1,10 @@
+EXIT typecheck 0
+EXIT i18n 0
+EXIT doc-budgets 0
+EXIT host-unit 1
+EXIT client-unit 1
+EXIT project-workbench 0
+EXIT project-board 0
+EXIT project-inbox 0
+EXIT project-conversation 0
+EXIT doc-sync 1
