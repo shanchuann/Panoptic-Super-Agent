@@ -5,7 +5,7 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-workspace
 
-`workspace` 插件管理项目执行的部署默认值。可在 Cordis 配置中设置 `maxStepsPerRun`（64）、`maxRunDurationMs`（1,800,000）和 `maxRetriesPerTask`（3）。任务的 `limits.steps`、`limits.durationMs` 和 `limits.attempts` 可以分别覆盖。尝试次数包含首次 Run，按任务 ID 计数。新计划生成新任务 ID。
+`workspace` 插件管理项目执行的部署默认值。可在 Cordis 配置中设置 `maxStepsPerRun`（64）、`maxRunDurationMs`（1,800,000）和 `maxRetriesPerTask`（3）。任务的 `limits.steps`、`limits.durationMs` 和 `limits.attempts` 可以分别覆盖。尝试次数包含首次 Run，按任务 ID 计数。新计划生成新任务 ID。项目审计将团队权限选择与文件授权绑定到本地主会话。文件授权随 Run 结束而失效。导入保留历史审计，并分配新的主会话身份，默认仅允许在工作区内修改。
 
 [English](README.md) | 中文
 

@@ -1,6 +1,6 @@
 /** Read-only collaboration data from the durable project record. */
 import type { Context } from '@deepseek-ai/cordis'
-import type { ProjectTaskId } from '@deepseek-ai/dsh-workspace/types'
+import type { ProjectTaskId, ProjectTeamPermission } from '@deepseek-ai/dsh-workspace/types'
 import type { SessionWorkbenchRecord, SessionWorkbenchRecords } from './types.ts'
 
 type ProjectRecord = NonNullable<ReturnType<Context['workspaceRegistry']['projects']['readProject']>>
@@ -8,9 +8,13 @@ type ProjectRecord = NonNullable<ReturnType<Context['workspaceRegistry']['projec
 /**
  * Project existing audit, effects and member evidence without creating new records.
  * @param record - Project record selected by the owning connection.
+ * @param permissions - Selected Team default and explicit member overrides.
  * @returns A bounded event list and recorded member checks.
  */
-export function workbenchRecords(record: ProjectRecord): SessionWorkbenchRecords {
+export function workbenchRecords(record: ProjectRecord, permissions: {
+  defaultPermission: ProjectTeamPermission
+  memberPermissions: Readonly<Record<string, ProjectTeamPermission>>
+}): SessionWorkbenchRecords {
   const tasks = new Map<string, ProjectTaskId>(record.tasks.map(task => [task.id, task.id]))
   const runs = new Map<string, ProjectTaskId>(record.runs.map(run => [run.id, run.taskId]))
   const artifacts = new Map(record.artifacts.map(artifact => [String(artifact.id), artifact]))
@@ -21,7 +25,8 @@ export function workbenchRecords(record: ProjectRecord): SessionWorkbenchRecords
     const taskId = tasks.get(row.target) ?? runs.get(row.target) ?? runs.get(artifact?.runId ?? operation?.runId ?? '')
     const kind = artifact !== undefined ? 'artifact' : row.reason === 'project-limit' ? 'limit'
       : row.reason === 'interrupted' ? 'recovery'
-        : row.action === 'authority.denied' || row.action === 'approval.decided' || operation !== undefined ? 'approval' : 'task'
+        : row.action === 'authority.denied' || row.action === 'approval.decided' || row.action.startsWith('team-permission.') || row.action === 'team-write.granted'
+          || operation !== undefined ? 'approval' : 'task'
     const detail = row.reason ?? artifact?.path ?? row.to
     return {
       id: `audit:${index}`, kind, at: row.at, action: row.action,
@@ -42,7 +47,7 @@ export function workbenchRecords(record: ProjectRecord): SessionWorkbenchRecords
   }
   events.sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
   return {
-    lead: record.sessionId, events: events.slice(-200),
+    lead: record.sessionId, ...permissions, events: events.slice(-200),
     evidence: record.tasks.flatMap(task => task.teamTask === undefined ? []
       : task.evidence.map(({ sessionId, seq, tool }) => ({ taskId: task.id, sessionId, seq, tool }))),
   }

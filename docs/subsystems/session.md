@@ -848,6 +848,21 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('workbenchRecords') workbenchRecords(workspaceId: WorkspaceId, signal: AbortSignal): SessionWorkbenchRecords | null
 
 /**
+ * Change a Team preset after authenticating the project owner.
+ * @param request - Project, selected preset, optional member and risk acknowledgement.
+ * @param signal - Command lifetime before admission.
+ * @returns The preset committed in the local project.
+ */
+@Remote('setWorkbenchPermission') async setWorkbenchPermission(request: SessionWorkbenchPermissionRequest, signal: AbortSignal): Promise<ProjectTeamPermission>
+
+/**
+ * Authorize continued writes to one file for the current member Run.
+ * @param request - Workspace, Run, and project-relative path chosen by the owner.
+ * @param signal - Command lifetime before admission.
+ */
+@Remote('grantWorkbenchWrite') async grantWorkbenchWrite(request: SessionWorkbenchWriteGrantRequest, signal: AbortSignal): Promise<void>
+
+/**
  * Read all visible Session rows without resuming an Agent.
  * @param _request - reserved empty list request.
  * @param signal - cancellation for persistence reads and summary generation.

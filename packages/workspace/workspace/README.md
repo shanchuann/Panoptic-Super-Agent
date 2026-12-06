@@ -5,7 +5,7 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-workspace
 
-The `workspace` plugin owns the deployment defaults for project execution. Set `maxStepsPerRun` (64), `maxRunDurationMs` (1,800,000), or `maxRetriesPerTask` (3) in its Cordis config. Task `limits.steps`, `limits.durationMs`, and `limits.attempts` override the corresponding defaults. Attempts include the initial Run and are counted by task ID. A replacement plan creates new task IDs.
+The `workspace` plugin owns the deployment defaults for project execution. Set `maxStepsPerRun` (64), `maxRunDurationMs` (1,800,000), or `maxRetriesPerTask` (3) in its Cordis config. Task `limits.steps`, `limits.durationMs`, and `limits.attempts` override the corresponding defaults. Attempts include the initial Run and are counted by task ID. A replacement plan creates new task IDs. The project audit binds team permission selections and exact file grants to the local primary session. A file grant expires with its Run. Import retains historical audit rows and assigns a new primary identity with workspace write defaults.
 
 English | [中文](README.zh.md)
 

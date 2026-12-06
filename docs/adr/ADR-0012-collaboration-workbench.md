@@ -3,7 +3,7 @@
 English | [中文](ADR-0012-collaboration-workbench.zh.md)
 
 - Status **Accepted** (2026-12-05)
-- Decision owner project maintainer. The maintainer approved D4 and confirmed the member permissions and MVP scope on 2026-12-05.
+- Decision owner project maintainer. The maintainer approved D4 and confirmed the member identities and MVP scope on 2026-12-05. On 2026-12-06, the maintainer approved the member permission presets below.
 
 ## Context
 
@@ -18,7 +18,9 @@ P1 uses one agent and supports a single handoff. The experimental team package p
 - **D5 MVP input.** The MVP lets the project owner create members and assign tasks through audited Host commands. The existing project composer sends to the Lead by default and delivers a selected @mention directly to its member. Members coordinate with peers through the Lead. Pause, interruption, and the remaining governance controls follow the initial commands and routing.
 - **D6 Blackboard.** Defer the M2 blackboard until the D9 pass^k A/B evidence required by ADR-0006 is available. A2A, external agents, and cross-device collaboration remain outside the MVP.
 
-Members inherit restricted project identities. The member session is the tool executor and ledger actor. Approval records identify the initiating session, team, and Lead or member role. Only the project owner can approve requests. The Lead and members can initiate them. Members use the same workspace-write sandbox and work tools as the Lead. The Host denies and audits member attempts to create members, change the roster, approve requests, or manage plugins or configuration. The guard rejects writes outside the workspace, applies the project approval policy within it, and retains the recovery rules in ADR-0010.
+Members inherit restricted project identities. The member session is the tool executor and ledger actor. Approval records identify the initiating session, team, and Lead or member role. Only the project owner can approve requests. The Lead and members can initiate them. Members use the same native work tools as the Lead. The Host denies and audits member attempts to create members, change the roster, approve requests, or manage plugins or configuration.
+
+The team default is `workspace-write`. The guard permits writes within an assigned Run’s authorized paths in the workspace. It requires owner approval for other writes within the workspace and for high-risk operations, and denies writes outside the workspace. The owner can select Full access (`danger-full-access`) after the existing risk confirmation. Full access permits writes outside the workspace and skips per-operation approvals. A team setting applies to future members. Existing members switch individually through the same preset controls. Record the owner, team, previous and selected preset, time, and Full access confirmation. Both presets retain member identity checks, Run attribution, operation auditing, and ADR-0010 recovery and reconciliation.
 
 ## Delivery and evidence
 

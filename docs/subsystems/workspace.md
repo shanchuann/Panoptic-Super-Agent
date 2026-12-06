@@ -249,6 +249,24 @@ Host provider for the optional project's Team membership.
 actorOf(sessionId: SessionId, leadId: SessionId): ProjectTeamActor | undefined
 
 /**
+ * Read the preset enforced by the currently composed Team runtime.
+ * @param sessionId - Exact live member session.
+ * @param leadId - Its owning project Lead.
+ * @returns The enforced execution preset.
+ */
+permissionOf(sessionId: SessionId, leadId: SessionId): ProjectTeamPermission
+
+/**
+ * Select a preset on behalf of the authenticated project owner.
+ * @param leadId - Primary session of the target project.
+ * @param memberId - Exact active member, or undefined to update future members.
+ * @param preset - Selected member execution preset.
+ * @param acknowledged - Owner acknowledgement of the Full access risk.
+ * @returns The committed selection.
+ */
+setPermission(leadId: SessionId, memberId: SessionId | undefined, preset: ProjectTeamPermission, acknowledged: boolean): Promise<ProjectTeamPermission>
+
+/**
  * Drain active owners and settle the mapped child tasks before parent closure.
  * @param leadId - Primary Session authorizing child cleanup.
  * @param parentId - Project task whose child work must close.

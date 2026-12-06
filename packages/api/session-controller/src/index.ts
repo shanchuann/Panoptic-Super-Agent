@@ -1,10 +1,11 @@
 /** Session Remote owner: cold reads, explicit Agent commands, and live control state. */
 
 import { hostname } from 'node:os'
-import { resolve } from 'node:path'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { ProjectTeamPermission, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { errorChain, ReasoningEffortId, type MessageSource } from '@deepseek-ai/dsh-llm'
@@ -34,7 +35,9 @@ import { workbenchRecords } from './project-workbench.ts'
 import type {
   ModelCatalog,
   SessionWorkspacePathApplication,
+  SessionWorkbenchPermissionRequest,
   SessionWorkbenchRecords,
+  SessionWorkbenchWriteGrantRequest,
   SessionAddress,
   SessionAttachmentRequest,
   SessionAttachmentValue,
@@ -271,8 +274,84 @@ export class SessionController extends TypertRemoteService {
     const principal = principalOf(this.ctx.invocation)
     if ((principal !== undefined && principal.kind !== 'owner') || this.ctx.get('projectTeamIdentity') === undefined
       || this.ctx.workspaceRegistry.get(workspaceId) === undefined) return null
-    const record = this.ctx.workspaceRegistry.projects.readProject(workspaceId)
-    return record === undefined ? null : workbenchRecords(record)
+    const projects = this.ctx.workspaceRegistry.projects
+    const record = projects.readProject(workspaceId)
+    if (record === undefined) return null
+    const members = new Set(record.audit.flatMap(row => row.action === 'team-permission.selected'
+      && row.sessionId === record.sessionId && row.target !== record.sessionId ? [row.target] : []))
+    return workbenchRecords(record, {
+      defaultPermission: projects.teamPermission(workspaceId),
+      memberPermissions: Object.fromEntries([...members].map(member => [
+        member, projects.teamPermission(workspaceId, brandString<SessionId>(member)),
+      ])),
+    })
+  }
+
+  /**
+   * Change a Team preset after authenticating the project owner.
+   * @param request - Project, selected preset, optional member and risk acknowledgement.
+   * @param signal - Command lifetime before admission.
+   * @returns The preset committed in the local project.
+   */
+  @Remote('setWorkbenchPermission')
+  async setWorkbenchPermission(request: SessionWorkbenchPermissionRequest, signal: AbortSignal): Promise<ProjectTeamPermission> {
+    signal.throwIfAborted()
+    const principal = principalOf(this.ctx.invocation)
+    if (principal !== undefined && principal.kind !== 'owner') {
+      throw new RemoteError('remote-access/denied', 'Only the project owner can select member permissions', {
+        action: 'session/setWorkbenchPermission', reason: 'owner-required',
+      })
+    }
+    const identity = this.ctx.get('projectTeamIdentity')
+    const project = this.ctx.workspaceRegistry.projects.readProject(request.workspaceId)
+    if (identity === undefined || project === undefined) {
+      throw new RemoteError('gateway/bad-request', 'The project workbench is unavailable', {})
+    }
+    return await identity.setPermission(project.sessionId, request.memberId, request.preset, request.acknowledged)
+  }
+
+  /**
+   * Authorize continued writes to one file for the current member Run.
+   * @param request - Workspace, Run, and project-relative path chosen by the owner.
+   * @param signal - Command lifetime before admission.
+   */
+  @Remote('grantWorkbenchWrite')
+  async grantWorkbenchWrite(request: SessionWorkbenchWriteGrantRequest, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    if (principalOf(this.ctx.invocation) !== undefined) {
+      throw new RemoteError('remote-access/denied', 'Only the project owner can authorize a member write', {
+        action: 'session/grantWorkbenchWrite', reason: 'owner-required',
+      })
+    }
+    if (this.ctx.get('projectTeamIdentity') === undefined) {
+      throw new RemoteError('gateway/bad-request', 'The project workbench is unavailable', {})
+    }
+    const registry = this.ctx.workspaceRegistry
+    const workspace = registry.get(request.workspaceId)
+    if (workspace === undefined) {
+      throw new RemoteError('gateway/bad-request', 'The project workbench is unavailable', {})
+    }
+    if (isAbsolute(request.path) || request.path.split('/').some(part => part === '' || part === '.' || part === '..')
+      || /[\\:\x00-\x1f]/u.test(request.path)) {
+      throw new RemoteError('gateway/bad-request', 'Choose a workspace-relative file path', {})
+    }
+    const fs = this.ctx.fs
+    const path = fs.processPathFromHostPath(workspace.path)
+    if (path === undefined) {
+      throw new RemoteError('gateway/bad-request', 'The project filesystem is unavailable', {})
+    }
+    const root = await fs.resolve(path, { signal })
+    const target = await fs.resolve(request.path, { cwd: fs.processPath(root), signal })
+    if (fs.processPath(root) !== path || !fs.contains(root, target)) {
+      throw new RemoteError('gateway/bad-request', 'Choose a file inside the current project', {})
+    }
+    const info = await fs.stat(target, signal)
+    if (info !== undefined && info.type !== 'file') {
+      throw new RemoteError('gateway/bad-request', 'Choose a file rather than a directory', {})
+    }
+    signal.throwIfAborted()
+    const canonical = relative(path, fs.processPath(target)).split(sep).join('/')
+    await registry.projects.grantTeamWrite(request.workspaceId, request.runId, canonical)
   }
 
   /**

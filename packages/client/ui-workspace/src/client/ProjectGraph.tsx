@@ -15,7 +15,7 @@ import { ProjectBoard } from './ProjectBoard.tsx'
 import { ProjectWorkbench } from './ProjectWorkbench.tsx'
 import type { WorkbenchRead, WorkbenchSnapshot } from './project-workbench.ts'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { SessionWorkbenchRecords } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { SessionWorkbenchPermissionRequest, SessionWorkbenchRecords, SessionWorkbenchWriteGrantRequest } from '@deepseek-ai/dsh-api-session-controller/types'
 import { ProjectInbox, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { buildProjectBoard } from './project-board.ts'
 import { buildProjectInbox } from './project-inbox.ts'
@@ -45,6 +45,8 @@ type GraphFace = {
     openSession: (session: SessionTarget, seq?: number) => void
     retry: (workspaceId: WorkspaceId) => void
     readRecords?: (workspaceId: WorkspaceId, signal: AbortSignal) => Promise<SessionWorkbenchRecords | null>
+    setPermission?: (request: SessionWorkbenchPermissionRequest, signal: AbortSignal) => Promise<void>
+    grantWrite?: (request: SessionWorkbenchWriteGrantRequest, signal: AbortSignal) => Promise<void>
   }
   publishInboxCount: (value: ProjectInboxCount) => void
   closeHistory: () => void
@@ -415,7 +417,14 @@ export function ProjectGraph({
   )
   if (workbenchEnabled && view?.kind === 'workbench' && !historyOpen) {
     const read: WorkbenchRead = workspaceId === view.workspaceId ? workbenchRead ?? { status: 'loading' } : { status: 'unavailable' }
+    const { setPermission, grantWrite } = workbench
     return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
+      {...setPermission === undefined ? {} : {
+        setPermission: (selection, signal) => setPermission({ workspaceId: view.workspaceId, ...selection }, signal),
+      }}
+      {...grantWrite === undefined ? {} : {
+        grantWrite: (request, signal) => grantWrite({ workspaceId: view.workspaceId, ...request }, signal),
+      }}
       {...records !== undefined && records.id === view.workspaceId ? { projectRecords: records.data } : {}}
       read={read} projectCards={board.byTask} onBack={closeProjectView} openHistory={() => { workbench.openHistory(view.workspaceId) }}
       openSession={workbench.openSession} openRecord={(position, seq) => {

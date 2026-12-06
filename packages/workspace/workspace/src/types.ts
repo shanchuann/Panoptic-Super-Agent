@@ -34,6 +34,9 @@ export interface ProjectTeamActor {
 /** Cancel cause for closing a child after its Agent and jobs have drained. */
 export const projectChildClosure = 'project-child-closure'
 
+/** Execution presets supported by the project workbench. */
+export type ProjectTeamPermission = 'workspace-write' | 'danger-full-access'
+
 /** Host provider for the optional project's Team membership. */
 export interface ProjectTeamIdentity {
   /**
@@ -43,6 +46,23 @@ export interface ProjectTeamIdentity {
    * @returns The actor, if the enabled Team recognizes the Session.
    */
   actorOf(sessionId: SessionId, leadId: SessionId): ProjectTeamActor | undefined
+  /**
+   * Read the preset enforced by the currently composed Team runtime.
+   * @param sessionId - Exact live member session.
+   * @param leadId - Its owning project Lead.
+   * @returns The enforced execution preset.
+   */
+  permissionOf(sessionId: SessionId, leadId: SessionId): ProjectTeamPermission
+  /**
+   * Select a preset on behalf of the authenticated project owner.
+   * @param leadId - Primary session of the target project.
+   * @param memberId - Exact active member, or undefined to update future members.
+   * @param preset - Selected member execution preset.
+   * @param acknowledged - Owner acknowledgement of the Full access risk.
+   * @returns The committed selection.
+   */
+  setPermission(leadId: SessionId, memberId: SessionId | undefined, preset: ProjectTeamPermission,
+    acknowledged: boolean): Promise<ProjectTeamPermission>
   /**
    * Drain active owners and settle the mapped child tasks before parent closure.
    * @param leadId - Primary Session authorizing child cleanup.

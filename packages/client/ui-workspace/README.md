@@ -53,7 +53,7 @@ On devices without hover, Workspace rows keep their menu and New Session control
 
 ### Project collaboration
 
-The Workbench appears between Inbox and Board only when a Host-loaded plugin publishes an enabled workbench projection. It uses the workspace's primary conversation composer and shows the team roster, collaboration feed, and team tasks as read-only. The shipped profile keeps the workbench disabled by default. When enabled, it shows project Run and audit records through the Session Remote. Ordinary workspace views are available independently of this record reader.
+The Workbench appears between Inbox and Board only when a Host-loaded plugin publishes an enabled workbench projection. It uses the workspace's primary conversation composer and shows the team roster, collaboration feed, and team tasks as read-only. The shipped profile keeps the workbench disabled by default. When enabled, it shows project Run and audit records through the Session Remote. The project owner can set the preset for new members, change an idle member’s preset, and grant a workspace-relative file to an active member Run in its task details. Full access requires risk acknowledgement. Ordinary workspace views are available independently of this record reader.
 
 ### Search
 

@@ -107,6 +107,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
   if (leadId === undefined) return
   const teamActor = () => ctx.get('projectTeamIdentity')?.actorOf(agent.id, leadId)
   const isMember = directProject === undefined && teamActor()?.role === 'member'
+  const memberHasFullAccess = () => isMember && projects.ownerOf(leadId) === projectId && teamActor()?.role === 'member'
+    && ctx.get('projectTeamIdentity')?.permissionOf(agent.id, leadId) === 'danger-full-access'
   const projectId = directProject ?? (isMember ? projects.ownerOf(leadId) : undefined)
   if (projectId === undefined) return
   const workspace = registry.get(projectId)
@@ -389,6 +391,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       if (exec.name !== 'project_review_operation' && !forceChildren
         && (INSPECTION_TOOLS.has(exec.name) || PROJECT_TOOLS.has(exec.name)
           || (teamActor() !== undefined && TEAM_TOOLS.has(exec.name)))) return decision
+      if (memberHasFullAccess()) return decision
       if (FILE_TOOLS.has(exec.name)) {
         const input = FILE_INPUT.safeParse(exec.arguments)
         if (!input.success) return { kind: 'deny', reason: 'enter a valid file path' }
@@ -396,7 +399,10 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         const target = await scope.fs.resolve(input.data.file_path, { cwd, signal: exec.signal })
         const root = await rootTarget(exec.signal)
         if (root !== undefined && scope.fs.contains(root, target)) {
-          if (!isMember && input.data.sandbox_permissions === undefined) return decision
+          if (input.data.sandbox_permissions === undefined && (!isMember
+            || (projects.ownerOf(leadId) === projectId && teamActor()?.role === 'member'
+              && projects.teamWriteRun(projectId, agent.id, relative(scope.fs.processPath(root), scope.fs.processPath(target))
+                .split(sep).join('/')) !== undefined))) return decision
         } else if (isMember) {
           const source = await commandFor(exec.rootCallId)
           await projects.recordDenial(projectId, source, exec.name, 'member-write-outside-workspace')
@@ -465,13 +471,18 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       const write = exec.name === 'write' ? WRITE_INPUT.safeParse(exec.arguments) : undefined
       let expectedFile: { path: string; sha256: string; bytes: number } | undefined
       let target: string | undefined
+      let authorizedRun: ReturnType<typeof projects.teamWriteRun>
       let inputHash: string | null | undefined
       if (input?.success === true) {
         const cwd = await scope.workingDirectory.ensure(agent, exec.signal)
         const file = await scope.fs.resolve(input.data.file_path, { cwd, signal: exec.signal })
         const root = await rootTarget(exec.signal)
+        if (memberHasFullAccess()) target = scope.fs.processPath(file)
         if (root !== undefined && scope.fs.contains(root, file)) {
           target = scope.fs.processPath(file)
+          if (isMember && input.data.sandbox_permissions === undefined) {
+            authorizedRun = projects.teamWriteRun(projectId, agent.id, relative(scope.fs.processPath(root), target).split(sep).join('/'))
+          }
           const before = await fingerprint(target, exec.signal)
           inputHash = before === null ? null : before?.sha256
           if (write?.success === true) expectedFile = {
@@ -491,12 +502,13 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       const authorization = await authorizationFor(exec.rootCallId)
       const actor = teamActor()
       if (isMember && (actor?.role !== 'member' || projects.ownerOf(leadId) !== projectId
-        || authorization === undefined)) {
+        || (authorization === undefined && authorizedRun === undefined && !memberHasFullAccess()))) {
         throw new HarnessError('The project operation requires an active team membership and owner approval.', 'PROJECT_REVIEW_APPROVAL_REQUIRED')
       }
       await projectTool(() => projects.begin(projectId, {
         id, tool: exec.name, argsHash: hash(JSON.stringify(exec.arguments)), idempotencyKey: key,
         callId: exec.rootCallId, turn: source.turn, step: source.step,
+        ...(authorizedRun === undefined ? {} : { runId: authorizedRun }),
         ...(target === undefined ? {} : { target }), ...(inputHash === undefined ? {} : { inputHash }),
         ...(actor === undefined ? {} : { teamActor: actor }),
         ...(authorization === undefined ? {} : { authorization, ...(actor === undefined ? {} : { approver: 'local-owner' as const }) }),

@@ -6,7 +6,9 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-persistence'
 import type {} from '@deepseek-ai/dsh-workspace'
-import type { ProjectTeamIdentity } from '@deepseek-ai/dsh-workspace/types'
+import type { ProjectTeamIdentity, ProjectTeamPermission } from '@deepseek-ai/dsh-workspace/types'
+import type {} from '@deepseek-ai/dsh-permission-presets'
+import { appendDelegatedPolicyOverrides, captureDelegatedPolicyOverrides } from '@deepseek-ai/dsh-subagent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { steerHostSubagentPrompt } from '@deepseek-ai/dsh-subagent/internal'
 import { TeamActivity } from './activity.ts'
@@ -108,7 +110,12 @@ export class TeamService extends Service {
           task.teamTask === undefined ? [] : [[task.teamTask.id, task.id]]))))
     }
     this.journal = new TeamJournal(ctx, teamProjectionHandle, (root) => { this.activity.notify(TeamId(root.id)) })
-    this.roster = new TeamRoster(ctx, this.journal, this.lifecycle, this.config.maxMembers)
+    this.roster = new TeamRoster(ctx, this.journal, this.lifecycle, this.config.maxMembers,
+      this.config.enabled ? async (root, member) => {
+        const projects = ctx.workspaceRegistry.projects
+        const id = projects.ownerOf(root.id)
+        if (id !== undefined) await projects.inheritTeamPermission(id, root.id, member)
+      } : undefined)
     const projectTasks = this.config.enabled ? new ProjectTeamTasks(ctx, this.roster, this.lifecycle.signal) : undefined
     this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks, projectTasks)
     if (projectTasks !== undefined) ctx.provide('projectTeamIdentity', {
@@ -121,6 +128,39 @@ export class TeamService extends Service {
           return { sessionId, teamId: leadId, role: 'member' }
         }
       },
+      permissionOf: (sessionId, leadId) => {
+        const projects = ctx.workspaceRegistry.projects
+        const id = projects.ownerOf(leadId)
+        const agent = ctx.agents.get(sessionId)
+        return id !== undefined && agent !== undefined
+          && projects.teamPermission(id, sessionId) === 'danger-full-access'
+          && ctx.get('permissionPresets')?.current(agent.session) === 'danger-full-access'
+          ? 'danger-full-access' : 'workspace-write'
+      },
+      setPermission: (leadId, memberId, preset, acknowledged) => this.journal.transact(leadId, async () => {
+        const projects = ctx.workspaceRegistry.projects
+        const id = projects.ownerOf(leadId)
+        if (id === undefined) throw new TeamError('The project is unavailable', 'TEAM_INVALID_ARGUMENT')
+        const lead = ctx.agents.get(leadId)
+        const member = memberId === undefined ? undefined : ctx.agents.get(memberId)
+        if (memberId !== undefined && (lead === undefined || member?.status === 'running'
+          || this.journal.state(lead).members.find(item => item.id === memberId)?.phase !== 'active')) {
+          await projects.recordDenial(id, { commandId: randomUUID(), correlationId: leadId, actor: 'local-owner', sessionId: leadId },
+            'team-permission.select', 'team-permission-target-invalid-or-running')
+          throw new TeamError('Select an idle member of this team', 'TEAM_INVALID_TARGET')
+        }
+        if (preset === 'danger-full-access') this.requireFullAccessPreset()
+        const previous = projects.teamPermission(id, memberId)
+        const value = await projects.setTeamPermission(id, leadId, memberId, preset, acknowledged)
+        const live = memberId === undefined ? undefined : ctx.agents.get(memberId)
+        if (live !== undefined && ctx.sessions.get(live.id) === live.session && value !== previous) {
+          this.applyProjectPermission(live, value)
+          if (!await ctx.sessions.flush(live.session)) {
+            throw new TeamError('The member preset changed, but its session could not be saved', 'TEAM_INVALID_CONFIG')
+          }
+        }
+        return value
+      }),
       closeChildren: (leadId, parentId, reason) => {
         const lead = ctx.agents.get(leadId)
         if (lead === undefined) throw new TeamError('The project Lead is unavailable', 'TEAM_NOT_MEMBER')
@@ -129,12 +169,49 @@ export class TeamService extends Service {
     } satisfies ProjectTeamIdentity)
     ctx.effect(() => () => this.disposeRuntime(), 'agentTeams.runtimeLifecycle()')
 
-    ctx.on('agent/created', ({ agent }) => { this.scheduleRecovery(agent) })
+    ctx.on('agent/created', ({ agent }) => {
+      const parent = agent.session.header.parentSession
+      const identity = ctx.get('projectTeamIdentity')
+      if (parent !== undefined && identity?.actorOf(agent.id, parent)?.role === 'member') {
+        const projects = ctx.workspaceRegistry.projects
+        const id = projects.ownerOf(parent)
+        if (id !== undefined) this.applyProjectPermission(agent, projects.teamPermission(id, agent.id))
+      }
+      this.scheduleRecovery(agent)
+    })
     ctx.on('agent/status', ({ agent }) => {
       const membership = this.roster.tryMembership(agent)
       if (membership !== undefined) this.activity.notify(membership.id)
     })
     for (const agent of ctx.agents.list()) this.scheduleRecovery(agent)
+  }
+
+  private requireFullAccessPreset() {
+    const service = this.ctx.get('permissionPresets')
+    if (service === undefined || !service.names.includes('danger-full-access')) {
+      throw new TeamError('Full access requires the existing Full access preset', 'TEAM_INVALID_CONFIG')
+    }
+    const spec = service.resolve('danger-full-access')
+    if (spec.sandbox !== 'danger-full-access' || spec.approval !== 'never') {
+      throw new TeamError('The Full access preset must use unconstrained execution with approvals off', 'TEAM_INVALID_CONFIG')
+    }
+    return service
+  }
+
+  private applyProjectPermission(agent: Agent, preset: ProjectTeamPermission): void {
+    if (preset === 'danger-full-access') {
+      this.requireFullAccessPreset().set(agent.session, preset)
+      return
+    }
+    const ownEvents = agent.session.snapshotEvents()
+    const { sandboxMode } = captureDelegatedPolicyOverrides(agent)
+    const policy = ownEvents.findLast(event => event.type === 'approval/policy' && agent.session.isOwnSeq(event.seq))
+    appendDelegatedPolicyOverrides(agent.session, {
+      sandboxMode: sandboxMode !== undefined && sandboxMode !== 'workspace-write' ? 'workspace-write' : undefined,
+      approvalPolicy: policy?.type === 'approval/policy' && (policy.data.policy !== 'never' || policy.data.source !== 'delegation')
+        ? 'never' : undefined,
+      permissionPreset: undefined,
+    })
   }
 
   /**
