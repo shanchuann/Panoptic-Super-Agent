@@ -1034,12 +1034,26 @@ describe('project tasks and runs', () => {
     const copy = await registry.create(await makeDir('team-permissions-copy'))
     await projects.importProject(copy.id, archive)
     expect(projects.teamPermission(copy.id, created)).toBe('workspace-write')
+    expect(projects.hasGrantedTeamFullAccess(copy.id, created)).toBe(false)
     expect(projects.readProject(copy.id)?.audit).toContainEqual(expect.objectContaining({
       actor: 'local-owner', correlationId: primary, sessionId: primary, target: created,
       action: 'team-permission.selected', to: 'danger-full-access', reason: 'inherited-confirmed-team-preset',
     }))
     await projects.setTeamPermission(id, primary, created, 'workspace-write', false)
     expect(projects.teamPermission(id, created)).toBe('workspace-write')
+    expect(projects.hasGrantedTeamFullAccess(id, created)).toBe(true)
+  })
+
+  it('reserves file grants for active member Runs', async () => {
+    const { projects, workspace, primary } = await open('member-write-grants')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const [parent] = projects.listTasks(id)
+    if (parent === undefined) throw new Error('expected the saved plan task')
+    const child = await projects.bindTeamTask(id, { teamTaskId: 'review', parentTaskId: parent.id, title: 'Review' }, command)
+    const run = await projects.startRun(id, child.id, { executor: primary }, { ...command, sessionId: primary })
+    await expect(projects.grantTeamWrite(id, run.id, '.gitignore'))
+      .rejects.toMatchObject({ reason: 'active-team-run-required' })
   })
 
   it('deduplicates plan commands and exports project evidence with immutable artifact versions', async () => {

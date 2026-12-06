@@ -140,9 +140,14 @@ export class ApiSessionAgentController {
     const ctx = this.ctx
     ctx.on('agent/created', async ({ agent }) => {
       const parent = agent.session.header.parentSession
-      if (parent !== undefined && ctx.get('workspaceRegistry')?.projects.ownerOf(parent) !== undefined
-        && ctx.get('projectTeamIdentity')?.actorOf(agent.id, parent)?.role === 'member') {
+      if (parent === undefined) return
+      const projects = ctx.get('workspaceRegistry')?.projects
+      const project = projects?.ownerOf(parent)
+      if (project === undefined || projects === undefined) return
+      if (ctx.get('projectTeamIdentity')?.actorOf(agent.id, parent)?.role === 'member') {
         await this.installProject(agent.ctx, agent)
+      } else if (projects.hasGrantedTeamFullAccess(project, agent.id)) {
+        throw new RemoteError('gateway/bad-request', 'Enable the project workbench before resuming this member', {})
       }
     })
     ctx.typert.lookups.configure('agent', async (sessionId: SessionId) => {

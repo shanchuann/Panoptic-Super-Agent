@@ -6945,10 +6945,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectCommand = z.infer<typeof command>;',
   },
   {
-    name: 'ProjectEvidence',
-    declaration: 'export type ProjectEvidence = z.infer<typeof sourceEvidence>;',
-  },
-  {
     name: 'ProjectionChangeListener',
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
   },
@@ -6978,7 +6974,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void>;\n    teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n    async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId, reason: \'completed\' | \'superseded\' | \'cancelled\' | \'deleted\', command: ProjectCommand, receipt?: ProjectEvidence): Promise<void>;\n    async releaseTeamTask(id: W /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    hasGrantedTeamFullAccess(id: WorkspaceId, member: SessionId): boolean;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void>;\n    teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n    async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId, reason: \'completed\' | \'superseded\' | \'cancelled\' | \'deleted\', command: ProjectCommand, /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectRunId',

@@ -2,7 +2,7 @@
 
 import { hostname } from 'node:os'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { resolve } from 'node:path'
+import { isAbsolute, relative, resolve, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-fs'
 import type { ProjectTeamPermission, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
@@ -326,7 +326,32 @@ export class SessionController extends TypertRemoteService {
     if (this.ctx.get('projectTeamIdentity') === undefined) {
       throw new RemoteError('gateway/bad-request', 'The project workbench is unavailable', {})
     }
-    await this.ctx.workspaceRegistry.projects.grantTeamWrite(request.workspaceId, request.runId, request.path)
+    const registry = this.ctx.workspaceRegistry
+    const workspace = registry.get(request.workspaceId)
+    if (workspace === undefined) {
+      throw new RemoteError('gateway/bad-request', 'The project workbench is unavailable', {})
+    }
+    if (isAbsolute(request.path) || request.path.split('/').some(part => part === '' || part === '.' || part === '..')
+      || /[\\:\x00-\x1f]/u.test(request.path)) {
+      throw new RemoteError('gateway/bad-request', 'Choose a workspace-relative file path', {})
+    }
+    const fs = this.ctx.fs
+    const path = fs.processPathFromHostPath(workspace.path)
+    if (path === undefined) {
+      throw new RemoteError('gateway/bad-request', 'The project filesystem is unavailable', {})
+    }
+    const root = await fs.resolve(path, { signal })
+    const target = await fs.resolve(request.path, { cwd: fs.processPath(root), signal })
+    if (fs.processPath(root) !== path || !fs.contains(root, target)) {
+      throw new RemoteError('gateway/bad-request', 'Choose a file inside the current project', {})
+    }
+    const info = await fs.stat(target, signal)
+    if (info !== undefined && info.type !== 'file') {
+      throw new RemoteError('gateway/bad-request', 'Choose a file rather than a directory', {})
+    }
+    signal.throwIfAborted()
+    const canonical = relative(path, fs.processPath(target)).split(sep).join('/')
+    await registry.projects.grantTeamWrite(request.workspaceId, request.runId, canonical)
   }
 
   /**

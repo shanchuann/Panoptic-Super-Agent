@@ -104,6 +104,18 @@ export class ProjectRegistry {
   }
 
   /**
+   * Check whether the local project granted Full access to this member.
+   * @param id - Project Workspace identity.
+   * @param member - Session whose saved policy may contain Full access.
+   * @returns Whether activation requires the project workbench guard.
+   */
+  hasGrantedTeamFullAccess(id: WorkspaceId, member: SessionId): boolean {
+    const record = this.visibleRecord(id)
+    return record?.audit.some(row => row.action === 'team-permission.selected' && row.actor === 'local-owner'
+      && row.sessionId === record.sessionId && row.target === member && row.to === 'danger-full-access') === true
+  }
+
+  /**
    * Commit the local owner's confirmed Team permission selection and its audit record.
    * @param id - Project Workspace identity.
    * @param lead - Primary session of the local project at command admission.
@@ -159,7 +171,7 @@ export class ProjectRegistry {
     const command = localCommand(id)
     await this.change(id, command, 'team-write', runId, (current) => {
       const run = requireRun(current, runId, 'grant-write')
-      if (run.status !== 'running' || run.sessionId === undefined
+      if (run.status !== 'running' || run.sessionId === undefined || run.sessionId === current.sessionId
         || requireTask(current, run.taskId, 'grant-write').teamTask === undefined) {
         throw new ProjectCommandError(run.status, 'grant-write', 'active-team-run-required')
       }
@@ -1295,7 +1307,7 @@ export class ProjectRegistry {
 
 const teamWritePath = z.string().min(1).max(600).refine(value => !/[\x00-\x1f\\:]/u.test(value)
     && value.split('/').every(part => part.length > 0 && part !== '.' && part !== '..'
-      && !/^\.(?:git|ssh|env(?:\.|$))/iu.test(part)))
+      && !/^\.(?:git$|ssh$|env(?:\.|$))/iu.test(part)))
 
 function teamWriteGranted(record: ProjectRecord, run: ProjectRunId, path: string): boolean {
   return record.audit.some(row => row.action === 'team-write.granted' && row.actor === 'local-owner'

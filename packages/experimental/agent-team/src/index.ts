@@ -152,9 +152,10 @@ export class TeamService extends Service {
         if (preset === 'danger-full-access') this.requireFullAccessPreset()
         const previous = projects.teamPermission(id, memberId)
         const value = await projects.setTeamPermission(id, leadId, memberId, preset, acknowledged)
-        if (member !== undefined && value !== previous) {
-          this.applyProjectPermission(member, value)
-          if (!await ctx.sessions.flush(member.session)) {
+        const live = memberId === undefined ? undefined : ctx.agents.get(memberId)
+        if (live !== undefined && ctx.sessions.get(live.id) === live.session && value !== previous) {
+          this.applyProjectPermission(live, value)
+          if (!await ctx.sessions.flush(live.session)) {
             throw new TeamError('The member preset changed, but its session could not be saved', 'TEAM_INVALID_CONFIG')
           }
         }

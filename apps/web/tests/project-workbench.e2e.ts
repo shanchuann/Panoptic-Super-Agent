@@ -2,7 +2,8 @@
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { errorChain } from '@deepseek-ai/dsh-llm'
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -248,13 +249,14 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
   const outside = join(root, 'outside.txt')
   const adapter = new MockAdapter([
     textResponse('Ready for an assignment.'),
-    toolCallResponse('write-first', 'write', { file_path: 'review.txt', content: 'draft' }),
-    toolCallResponse('write-second', 'write', { file_path: 'review.txt', content: 'final' }),
+    toolCallResponse('write-first', 'write', { file_path: 'alias/.gitignore', content: 'draft' }),
+    toolCallResponse('write-second', 'write', { file_path: 'alias/.gitignore', content: 'final' }),
     textResponse('Saved the review.'),
     toolCallResponse('write-full-access', 'write', { file_path: outside, content: 'owner confirmed' }),
     textResponse('Saved the permitted file.'),
     toolCallResponse('write-after-downgrade', 'write', { file_path: outside, content: 'should be blocked' }),
     textResponse('The write was rejected.'),
+    textResponse('Ready to resume later.'),
   ])
   let host: Awaited<ReturnType<typeof launchWebScaffold>> | undefined
   let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined
@@ -262,6 +264,10 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
   try {
     await mkdir(world.workspaceCwd)
     await mkdir(world.persistenceRoot)
+    await mkdir(join(world.workspaceCwd, 'notes'))
+    await symlink(join(world.workspaceCwd, 'notes'), join(world.workspaceCwd, 'alias'), 'junction')
+    await mkdir(join(root, 'outside-directory'))
+    await symlink(join(root, 'outside-directory'), join(world.workspaceCwd, 'outside'), 'junction')
     host = await launchWebScaffold({ ...workbenchOptions, world })
     const current = host
     current.ctx.effect(() => current.ctx.llm.registerAdapter([provider], adapter))
@@ -296,9 +302,13 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
     const run = projects.readProject(workspace.id)?.runs.find(item => item.sessionId === member.id)
     if (run === undefined) throw new Error('Expected member Run')
     const send = async (text: string) => {
-      const done = current.whenTurnSettled()
+      using before = await current.ctx.sessionQuery.observeSession(member.id)
+      const lastTurnEnd = before.events.findLast(event => event.type === 'turn/end')?.seq ?? -1
       await current.ctx.agentTeams.sendMessage(lead, { target: member.name, content: [{ type: 'text', text }], signal })
-      expect(await done).toBe(member.id)
+      await expect.poll(async () => {
+        using observed = await current.ctx.sessionQuery.observeSession(member.id)
+        return observed.events.some(event => event.type === 'turn/end' && event.seq > lastTurnEnd)
+      }).toBe(true)
       await expect.poll(() => current.ctx.agents.get(member.id)?.status).not.toBe('running')
     }
     browser = await chromium.launch()
@@ -308,12 +318,15 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
     const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
     await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Save the review', exact: true }).click()
     const detail = page.getByRole('dialog', { name: 'Save the review' })
-    await detail.getByLabel('Workspace-relative file path').fill('review.txt')
+    await expect(current.ctx.sessionController.grantWorkbenchWrite({
+      workspaceId: workspace.id, runId: run.id, path: 'outside/ungranted.txt',
+    }, signal)).rejects.toThrow('Choose a file inside the current project')
+    await detail.getByLabel('Workspace-relative file path').fill('alias/.gitignore')
     await detail.getByRole('button', { name: 'Allow writes for this run', exact: true }).click()
-    await detail.getByText('team-write.granted · review.txt', { exact: true }).waitFor()
+    await detail.getByText('team-write.granted · notes/.gitignore', { exact: true }).waitFor()
     await detail.getByRole('button', { name: 'Close', exact: true }).click()
     await send('Write and update the review.')
-    expect(await readFile(join(world.workspaceCwd, 'review.txt'), 'utf8')).toBe('final')
+    expect(await readFile(join(world.workspaceCwd, 'notes', '.gitignore'), 'utf8')).toBe('final')
     const permissions = workbench.getByRole('button', { name: 'Change permissions for reviewer', exact: true })
     await permissions.click()
     const risk = page.getByRole('dialog', { name: 'Enable Full access?' })
@@ -344,6 +357,32 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
       actor: 'local-owner', sessionId: lead.id, target: member.id, from: 'workspace-write', to: 'danger-full-access',
       reason: 'full-access-acknowledged' }))
     expect(record?.audit).toContainEqual(expect.objectContaining({ reason: 'member-write-outside-workspace' }))
+    await current.ctx.sessionController.setWorkbenchPermission({
+      workspaceId: workspace.id, memberId: member.id, preset: 'danger-full-access', acknowledged: true,
+    }, signal)
+    await send('Wait for the owner to restart the Host.')
+    {
+      using saved = await current.ctx.sessionQuery.observeSession(member.id)
+      expect(saved.events.findLast(event => event.type === 'sandbox/mode')?.data).toMatchObject({ mode: 'danger-full-access' })
+    }
+    await browser.close()
+    browser = undefined
+    await current.close()
+    host = undefined
+    host = await launchWebScaffold({
+      ...workbenchOptions, world, extraOverlayPath: workbenchOptions.extraOverlayPath.slice(0, 1),
+      harnessHome: join(root, 'disabled-home'),
+    })
+    const disabled = host
+    disabled.ctx.effect(() => disabled.ctx.llm.registerAdapter([provider], new MockAdapter([])))
+    await disabled.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
+    const reopened = await disabled.ctx.sessionController.resolveAgent(lead.id)
+    if ('error' in reopened) throw reopened.error
+    await expect(host.ctx.agentTeams.sendMessage(reopened.agent, {
+      target: member.name, content: [{ type: 'text', text: 'Resume without the workbench.' }], signal,
+    })).rejects.toSatisfy((error: unknown) =>
+      errorChain(error).includes('Enable the project workbench before resuming this member'))
+    expect(host.ctx.agents.get(member.id)).toBeUndefined()
   } finally {
     try {
       await browser?.close()

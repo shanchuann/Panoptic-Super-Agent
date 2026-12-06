@@ -318,7 +318,8 @@ export function ProjectWorkbench({
         if (acknowledged) void submitPermission({ ...confirmation, acknowledged })
       }} />}
     {selectedTask !== undefined && <TaskDetails key={selectedTask.id} task={selectedTask}
-      {...projectRecords === undefined || grantWrite === undefined ? {} : { grantWrite }}
+      {...projectRecords === undefined || grantWrite === undefined || selectedCard?.latestRun?.executor === projectRecords.lead
+        ? {} : { grantWrite }}
       {...selectedCard === undefined ? {} : { card: selectedCard }}
       taskLabels={tasks} memberLabels={members} t={t} close={() => { setTaskId(undefined) }}
       ledger={projectRecords?.events.filter(entry => entry.taskId === selectedTask.projectTaskId && entry.taskId !== undefined) ?? []}
