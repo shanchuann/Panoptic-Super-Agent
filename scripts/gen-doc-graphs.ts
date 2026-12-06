@@ -547,6 +547,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns WorkspaceId-branded records over the domain facility; stable sessionIds accounts drive Host RPC and GUI projections.',
   },
   {
+    key: 'projectTeamIdentity',
+    pkg: 'workspace',
+    title: 'Project team identity and close ordering',
+    mode: 'seam',
+    implementations: ['experimental-agent-team'],
+    consumers: ['api-session-controller'],
+    note: 'Identifies Lead and member sessions for project operations and closes team work through the owning project Run lifecycle.',
+  },
+  {
     key: 'sessionQuery',
     pkg: 'session-query',
     title: 'Session reads, traces, filters, and search',

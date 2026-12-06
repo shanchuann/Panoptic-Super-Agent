@@ -452,7 +452,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when no turn is open or either audit event fails before the session append commit point.'],
       },
       {
-        signature: 'async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome, timedOut: boolean }>',
+        signature: 'async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome; timedOut: boolean }>',
         description: 'Ask for a verified project member operation without switching the session policy. The Host caller must verify live project membership and that the current override is the delegation pin. The request follows the usual audit and cancellation rules and requires a fresh decision for this operation.',
         parameters: [{ name: 'req', description: 'the operation already admitted to project owner review.' }],
         returns: 'the one-shot outcome and whether the owner response deadline expired.',

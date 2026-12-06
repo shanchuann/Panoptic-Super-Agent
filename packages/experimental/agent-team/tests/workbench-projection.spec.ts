@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import { SESSION_FORMAT_VERSION, SessionId, SessionSeq } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { TeamId, TeamMessageId } from '../src/types.ts'
@@ -25,7 +25,7 @@ it('keeps the latest Lead events by sequence regardless of timestamps and hides 
   const definition = teamWorkbenchDefinition(id => id === lead ? workspaceId : undefined)
   const initial = (id: typeof lead) => definition.init({
     version: SESSION_FORMAT_VERSION, id, createdAt: 0, isSeeded: false,
-  })
+  }, SessionLogOffset(0))
   const records: SessionEvent<'team/message/queued'>[] = Array.from({ length: 201 }, (_, seq) => ({
     type: 'team/message/queued', seq: SessionSeq(seq), time: 1000 - seq,
     data: {

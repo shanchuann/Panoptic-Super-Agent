@@ -2473,6 +2473,10 @@ Create one unowned pending task on the shared Team task board.
       "type": "string",
       "description": "Concise task title."
     },
+    "parent_task_id": {
+      "type": "string",
+      "description": "Project task id. Required for tasks created in the project workbench."
+    },
     "description": {
       "type": "string",
       "description": "Complete task details and acceptance criteria."

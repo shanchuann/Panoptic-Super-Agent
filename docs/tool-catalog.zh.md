@@ -2479,6 +2479,10 @@ subagent_oar 工具在为外部提供方配置的别名之间选择。本目录�
       "type": "string",
       "description": "Concise task title."
     },
+    "parent_task_id": {
+      "type": "string",
+      "description": "Project task id. Required for tasks created in the project workbench."
+    },
     "description": {
       "type": "string",
       "description": "Complete task details and acceptance criteria."

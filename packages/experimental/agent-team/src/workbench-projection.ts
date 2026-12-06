@@ -33,7 +33,7 @@ type WorkbenchState = { readonly leadId: SessionId; readonly events: TeamWorkben
  * @returns The separately versioned, opt-in Workbench projection.
  */
 export function teamWorkbenchDefinition(ownerOf: (sessionId: SessionId) => WorkspaceId | undefined,
-  tasksFor: (workspaceId: WorkspaceId) => Record<string, ProjectTaskId> = () => ({})) {
+  tasksFor: (workspaceId: WorkspaceId) => Record<string, ProjectTaskId> = () => ({})): ProjectionDefinition<'teamWorkbench', WorkbenchState> {
   const views = new WeakMap<WorkbenchState, TeamWorkbenchProjection>()
   return {
     key: 'teamWorkbench',
@@ -86,5 +86,5 @@ export function teamWorkbenchDefinition(ownerOf: (sessionId: SessionId) => Works
         return view
       },
     },
-  } satisfies ProjectionDefinition<'teamWorkbench', WorkbenchState>
+  }
 }

@@ -139,7 +139,7 @@ async request(req: ApprovalRequest): Promise<ApprovalOutcome>
  * @param req - the operation already admitted to project owner review.
  * @returns the one-shot outcome and whether the owner response deadline expired.
  */
-async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome, timedOut: boolean }>
+async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome; timedOut: boolean }>
 
 /**
  * Read the session override without applying the configured default.
