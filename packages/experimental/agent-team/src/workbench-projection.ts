@@ -26,6 +26,8 @@ const wireSchema = z.object({
 }).strict() as z.ZodType<TeamWorkbenchProjection>
 type WorkbenchState = { readonly leadId: SessionId; readonly events: TeamWorkbenchEvent[] }
 
+type WorkbenchDefinition = ProjectionDefinition<'teamWorkbench', WorkbenchState>
+
 /**
  * Fold the Lead timeline and publish its current Workspace ownership.
  * @param ownerOf - Synchronous lookup of a Session's current primary Workspace.
@@ -33,7 +35,7 @@ type WorkbenchState = { readonly leadId: SessionId; readonly events: TeamWorkben
  * @returns The separately versioned, opt-in Workbench projection.
  */
 export function teamWorkbenchDefinition(ownerOf: (sessionId: SessionId) => WorkspaceId | undefined,
-  tasksFor: (workspaceId: WorkspaceId) => Record<string, ProjectTaskId> = () => ({})): ProjectionDefinition<'teamWorkbench', WorkbenchState> {
+  tasksFor: (workspaceId: WorkspaceId) => Record<string, ProjectTaskId> = () => ({})): WorkbenchDefinition & { wire: NonNullable<WorkbenchDefinition['wire']> } {
   const views = new WeakMap<WorkbenchState, TeamWorkbenchProjection>()
   return {
     key: 'teamWorkbench',
