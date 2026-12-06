@@ -2092,6 +2092,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'The actor, if the enabled Team recognizes the Session.',
       },
       {
+        signature: 'permissionOf(sessionId: SessionId, leadId: SessionId): ProjectTeamPermission',
+        description: 'Read the preset enforced by the currently composed Team runtime.',
+        parameters: [{ name: 'sessionId', description: 'Exact live member session.' }, { name: 'leadId', description: 'Its owning project Lead.' }],
+        returns: 'The enforced execution preset.',
+      },
+      {
+        signature: 'setPermission(leadId: SessionId, memberId: SessionId | undefined, preset: ProjectTeamPermission, acknowledged: boolean): Promise<ProjectTeamPermission>',
+        description: 'Select a preset on behalf of the authenticated project owner.',
+        parameters: [{ name: 'leadId', description: 'Primary session of the target project.' }, { name: 'memberId', description: 'Exact active member, or undefined to update future members.' }, { name: 'preset', description: 'Selected member execution preset.' }, { name: 'acknowledged', description: 'Owner acknowledgement of the Full access risk.' }],
+        returns: 'The committed selection.',
+      },
+      {
         signature: 'closeChildren(leadId: SessionId, parentId: ProjectTaskId, reason: \'cancelled\' | \'superseded\'): Promise<void>',
         description: 'Drain active owners and settle the mapped child tasks before parent closure.',
         parameters: [{ name: 'leadId', description: 'Primary Session authorizing child cleanup.' }, { name: 'parentId', description: 'Project task whose child work must close.' }, { name: 'reason', description: 'The owner approved cancellation or a replacement plan.' }],
@@ -2291,6 +2303,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read existing project audit and member evidence without resuming a Session.',
         parameters: [{ name: 'workspaceId', description: 'Project selected in the enabled collaboration workbench.' }, { name: 'signal', description: 'Browser read lifetime.' }],
         returns: 'The latest project records, or null when collaboration is unavailable.',
+      },
+      {
+        signature: '@Remote(\'setWorkbenchPermission\') async setWorkbenchPermission(request: SessionWorkbenchPermissionRequest, signal: AbortSignal): Promise<ProjectTeamPermission>',
+        description: 'Change a Team preset after authenticating the project owner.',
+        parameters: [{ name: 'request', description: 'Project, selected preset, optional member and risk acknowledgement.' }, { name: 'signal', description: 'Command lifetime before admission.' }],
+        returns: 'The preset committed in the local project.',
+      },
+      {
+        signature: '@Remote(\'grantWorkbenchWrite\') async grantWorkbenchWrite(request: SessionWorkbenchWriteGrantRequest, signal: AbortSignal): Promise<void>',
+        description: 'Authorize continued writes to one file for the current member Run.',
+        parameters: [{ name: 'request', description: 'Workspace, Run, and project-relative path chosen by the owner.' }, { name: 'signal', description: 'Command lifetime before admission.' }],
       },
       {
         signature: '@Remote(\'list\') async list(_request: SessionListRequest, signal: AbortSignal): Promise<SessionListValue>',
@@ -6954,16 +6977,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProjectionSnapshot {\n    asOfSeq: SessionSeqCursor;\n    values: Partial<SessionProjectionMap>;\n}',
   },
   {
-    name: 'ProjectOperation',
-    declaration: 'export type ProjectOperation = z.infer<typeof operation>;',
-  },
-  {
-    name: 'ProjectPlan',
-    declaration: 'export type ProjectPlan = z.infer<typeof plan>;',
-  },
-  {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n    async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId, reason: \'completed\' | \'superseded\' | \'cancelled\' | \'deleted\', command: ProjectCommand, receipt?: ProjectEvidence): Promise<void>;\n    async releaseTeamTask(id: WorkspaceId, childId: ProjectTaskId, command: ProjectCommand, stopOwner?: () => Promise<void>): Promise<void>;\n    async initialize(): Promise<void>;\n    async reserve(workspaceId: WorkspaceId, selectExisting?: () => Promise<SessionId | undefined>): Promise<SessionId>;\n    ownerOf(id: SessionId): WorkspaceId | undefined;\n    context(id: WorkspaceId): {\n        plan: ProjectPlan | undefined;\n        decisions: z.infer<typeof decision>[];\n        pendingOperations: Pick<ProjectOperation, \'id\' | \'tool\'>[];\n        recentOperations: Pick< /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void>;\n    teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n    async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId, reason: \'completed\' | \'superseded\' | \'cancelled\' | \'deleted\', command: ProjectCommand, receipt?: ProjectEvidence): Promise<void>;\n    async releaseTeamTask(id: W /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectRunId',
@@ -6988,6 +7003,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectTeamActor',
     declaration: 'export interface ProjectTeamActor {\n    readonly sessionId: SessionId;\n    readonly teamId: SessionId;\n    readonly role: \'lead\' | \'member\';\n}',
+  },
+  {
+    name: 'ProjectTeamPermission',
+    declaration: 'export type ProjectTeamPermission = \'workspace-write\' | \'danger-full-access\';',
   },
   {
     name: 'PromptAssembly',
@@ -8026,12 +8045,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SessionWireHeader {\n    readonly version: number;\n    readonly id: SessionId;\n    readonly createdAt: number;\n    readonly cwd?: string;\n    readonly parentSession?: SessionId;\n    readonly isSeeded: boolean;\n    readonly origin?: \'subagent\';\n    readonly delegationDepth?: number;\n    readonly agentPreset?: string;\n}',
   },
   {
+    name: 'SessionWorkbenchPermissionRequest',
+    declaration: 'export interface SessionWorkbenchPermissionRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly memberId?: SessionId;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n}',
+  },
+  {
     name: 'SessionWorkbenchRecord',
     declaration: 'export interface SessionWorkbenchRecord {\n    readonly id: string;\n    readonly kind: \'task\' | \'approval\' | \'artifact\' | \'recovery\' | \'limit\';\n    readonly at: number;\n    readonly action: string;\n    readonly detail?: string;\n    readonly taskId?: ProjectTaskId;\n    readonly sessionId?: SessionId;\n    readonly seq?: number;\n}',
   },
   {
     name: 'SessionWorkbenchRecords',
-    declaration: 'export interface SessionWorkbenchRecords {\n    readonly lead: SessionId;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
+    declaration: 'export interface SessionWorkbenchRecords {\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
+  },
+  {
+    name: 'SessionWorkbenchWriteGrantRequest',
+    declaration: 'export interface SessionWorkbenchWriteGrantRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly runId: ProjectRunId;\n    readonly path: string;\n}',
   },
   {
     name: 'SessionWorkspacePathApplication',

@@ -1,10 +1,10 @@
-/** Read-only collaboration workbench and its project sidebar entry. */
-import { useId, useMemo, useState } from 'react'
+/** Collaboration workbench and its project sidebar entry. */
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { SessionWorkbenchRecord, SessionWorkbenchRecords } from '@deepseek-ai/dsh-api-session-controller/types'
+import type { SessionWorkbenchPermissionRequest, SessionWorkbenchRecord, SessionWorkbenchRecords, SessionWorkbenchWriteGrantRequest } from '@deepseek-ai/dsh-api-session-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular, RiskConfirmation, Tag, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ArtifactList, TaskDetailDialog } from './ProjectTaskDetails.tsx'
 import type { BoardCard } from './project-board.ts'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
@@ -41,8 +41,11 @@ export function ProjectWorkbenchLauncher({
 
 type Translate = PropsLocale<'projectGraph'>['t']
 type EventReference = NonNullable<WorkbenchEvent['reference']>
+type PermissionSelection = Omit<SessionWorkbenchPermissionRequest, 'workspaceId'>
 
-function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, followEvidence, t, close }: {
+type WriteGrant = Omit<SessionWorkbenchWriteGrantRequest, 'workspaceId'>
+
+function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, followEvidence, grantWrite, t, close }: {
   task: WorkbenchTask
   card?: BoardCard
   taskLabels: ReadonlyMap<string, string>
@@ -50,9 +53,35 @@ function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, f
   ledger: readonly SessionWorkbenchRecord[]
   evidence: SessionWorkbenchRecords['evidence']
   followEvidence: (entry: SessionWorkbenchRecords['evidence'][number]) => (() => void) | undefined
+  grantWrite?: (request: WriteGrant, signal: AbortSignal) => Promise<void>
   t: Translate
   close: () => void
 }) {
+  const [path, setPath] = useState('')
+  const [grantFailed, setGrantFailed] = useState(false)
+  const [grantPending, setGrantPending] = useState(false)
+  const grantCommand = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => grantCommand.current?.abort(), [])
+  const activeRun = card?.latestRun?.status === 'running' ? card.latestRun : undefined
+  const authorize = async (): Promise<void> => {
+    if (grantWrite === undefined || activeRun === undefined || path.trim() === '' || grantCommand.current !== undefined) return
+    const command = new AbortController()
+    grantCommand.current = command
+    setGrantFailed(false)
+    setGrantPending(true)
+    try {
+      await grantWrite({ runId: activeRun.id, path: path.trim().replaceAll('\\', '/') }, command.signal)
+      if (!command.signal.aborted) setPath('')
+    } catch (error: unknown) {
+      if (!command.signal.aborted) {
+        console.warn('Could not authorize project file', error)
+        setGrantFailed(true)
+      }
+    } finally {
+      grantCommand.current = undefined
+      if (!command.signal.aborted) setGrantPending(false)
+    }
+  }
   return <TaskDetailDialog title={task.title} onClose={close} closeLabel={t('boardClose')}>
     <p>{t(`workbench.task.${task.status}`)}</p>
     {task.description !== undefined && <p>{task.description}</p>}
@@ -67,6 +96,15 @@ function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, f
         {t(`runStatus.${run.status}`)} · <code>{run.id}</code>
         {run.executor !== undefined && <span> · {t('boardExecutor', { executor: memberLabels.get(run.executor) ?? run.executor })}</span>}
       </li>)}</ul>}
+      {activeRun !== undefined && grantWrite !== undefined && <form className={css.filters} onSubmit={(event) => {
+        event.preventDefault()
+        void authorize()
+      }}>
+        <label>{t('workbenchWritePath')} <input value={path} maxLength={600} disabled={grantPending}
+          onChange={(event) => { setPath(event.target.value) }} required /></label>
+        <Button type="submit" variant="outline" disabled={grantPending || path.trim() === ''}>{t('workbenchGrantWrite')}</Button>
+        {grantFailed && <p role="alert">{t('workbenchGrantFailed')}</p>}
+      </form>}
       <h3>{t('workbenchLedger')}</h3>
       {ledger.length === 0 ? <p>{t('boardNone')}</p> : <ul>{ledger.map(entry => <li key={entry.id}>
         {entry.action}{entry.detail === undefined ? '' : ` · ${entry.detail}`}
@@ -85,15 +123,17 @@ function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, f
 }
 
 /** @param props - read state and actions that navigate to existing records.
- * @returns the read-only workbench in the project conversation canvas.
+ * @returns the collaboration workbench in the project conversation canvas.
  */
 export function ProjectWorkbench({
-  projectTitle, read, projectCards, projectRecords, onBack, openHistory, openSession, openRecord, retry, t,
+  projectTitle, read, projectCards, projectRecords, setPermission, grantWrite, onBack, openHistory, openSession, openRecord, retry, t,
 }: {
   projectTitle?: string
   read: WorkbenchRead
   projectCards: ReadonlyMap<NonNullable<WorkbenchTask['projectTaskId']>, BoardCard>
   projectRecords?: SessionWorkbenchRecords
+  setPermission?: (selection: PermissionSelection, signal: AbortSignal) => Promise<void>
+  grantWrite?: (request: WriteGrant, signal: AbortSignal) => Promise<void>
   onBack: () => void
   openHistory: () => void
   openSession: (session: SessionTarget, seq?: number) => void
@@ -104,6 +144,45 @@ export function ProjectWorkbench({
   const [kind, setKind] = useState('')
   const [taskId, setTaskId] = useState<string>()
   const heading = useId()
+  const [confirmation, setConfirmation] = useState<PermissionSelection>()
+  const [acknowledged, setAcknowledged] = useState(false)
+  const [permissionPending, setPermissionPending] = useState(false)
+  const [permissionFailed, setPermissionFailed] = useState(false)
+  const permissionCommand = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => permissionCommand.current?.abort(), [])
+  const submitPermission = async (selection: PermissionSelection): Promise<void> => {
+    if (setPermission === undefined || permissionCommand.current !== undefined) return
+    const command = new AbortController()
+    permissionCommand.current = command
+    setPermissionPending(true)
+    setPermissionFailed(false)
+    try {
+      await setPermission(selection, command.signal)
+    } catch (error: unknown) {
+      if (!command.signal.aborted) {
+        console.warn('Could not change team permissions', error)
+        setPermissionFailed(true)
+      }
+    } finally {
+      permissionCommand.current = undefined
+      if (!command.signal.aborted) setPermissionPending(false)
+    }
+  }
+  const choosePermission = (selection: PermissionSelection): void => {
+    if (selection.preset === 'danger-full-access') {
+      setAcknowledged(false)
+      setConfirmation(selection)
+    } else void submitPermission(selection)
+  }
+  const permissionPicker = (value: PermissionSelection['preset'], memberId?: PermissionSelection['memberId'], label?: string) => <>
+    <Tag tone={value === 'danger-full-access' ? 'danger' : 'neutral'}>
+      {t(value === 'danger-full-access' ? 'workbenchFullAccess' : 'workbenchWorkspaceWrite')}
+    </Tag>
+    <Button variant="outline" disabled={permissionPending} aria-label={label} onClick={() => {
+      choosePermission({ ...(memberId === undefined ? {} : { memberId }), acknowledged: false,
+        preset: value === 'danger-full-access' ? 'workspace-write' : 'danger-full-access' })
+    }}>{t(value === 'danger-full-access' ? 'workbenchUseWorkspaceWrite' : 'workbenchEnableFullAccess')}</Button>
+  </>
   const projection = ('projection' in read ? read.projection : undefined) ?? emptyWorkbench
   const teamTasks = projection.tasks.map((task) => {
     const state = task.projectTaskId === undefined ? undefined : projectCards.get(task.projectTaskId)?.task.status
@@ -156,6 +235,11 @@ export function ProjectWorkbench({
     </>} trailing={read.status !== 'unavailable' && <Button variant="outline" className={toolbar.button} onClick={openHistory}>{t('workbenchHistory')}</Button>} />
     <div className={css.body}>
       <h1 id={heading}>{t('workbench')}</h1>
+      {projectRecords !== undefined && setPermission !== undefined && <div className={css.notice}>
+        <span>{t('workbenchTeamPermission')}</span>
+        {permissionPicker(projectRecords.defaultPermission)}
+      </div>}
+      {permissionFailed && <p className={css.notice} role="alert">{t('workbenchPermissionFailed')}</p>}
       {status !== undefined && <div className={css.notice} role="status">
         {read.status === 'error' || read.status === 'offline' || read.status === 'unavailable'
           ? <IconWarningOutlineRegular size={16} aria-hidden="true" /> : <IconClockOutlineRegular size={16} aria-hidden="true" />}
@@ -171,6 +255,11 @@ export function ProjectWorkbench({
                 : <button type="button" onClick={() => { if (item.session !== undefined) openSession(item.session) }}>{item.name}</button>}
               <small>{t(`workbench.member.${item.phase}`)}</small>
               {item.description !== undefined && <small>{item.description}</small>}
+              {projectRecords !== undefined && setPermission !== undefined && item.phase === 'idle'
+                && typeof item.session === 'object' && <div className={css.filters}>
+                {permissionPicker(projectRecords.memberPermissions[item.id] ?? 'workspace-write', item.session.childSessionId,
+                  t('workbenchMemberPermission', { name: item.name }))}
+              </div>}
             </div>
           </li>)}</ul>
         </section>
@@ -214,7 +303,23 @@ export function ProjectWorkbench({
         </section>
       </div>}
     </div>
-    {selectedTask !== undefined && <TaskDetails task={selectedTask} {...selectedCard === undefined ? {} : { card: selectedCard }}
+    {confirmation !== undefined && <RiskConfirmation open
+      title={t('workbenchConfirmFullAccess')}
+      description={t('workbenchFullAccessRisk')}
+      acknowledgeLabel={t('workbenchRiskAcknowledged')}
+      cancelLabel={t('accountCancel')}
+      closeLabel={t('boardClose')}
+      confirmLabel={t('workbenchEnableFullAccess')}
+      acknowledged={acknowledged}
+      onAcknowledgedChange={setAcknowledged}
+      onCancel={() => { setConfirmation(undefined) }}
+      onConfirm={() => {
+        setConfirmation(undefined)
+        if (acknowledged) void submitPermission({ ...confirmation, acknowledged })
+      }} />}
+    {selectedTask !== undefined && <TaskDetails key={selectedTask.id} task={selectedTask}
+      {...projectRecords === undefined || grantWrite === undefined ? {} : { grantWrite }}
+      {...selectedCard === undefined ? {} : { card: selectedCard }}
       taskLabels={tasks} memberLabels={members} t={t} close={() => { setTaskId(undefined) }}
       ledger={projectRecords?.events.filter(entry => entry.taskId === selectedTask.projectTaskId && entry.taskId !== undefined) ?? []}
       evidence={projectRecords?.evidence.filter(entry => entry.taskId === selectedTask.projectTaskId) ?? []}

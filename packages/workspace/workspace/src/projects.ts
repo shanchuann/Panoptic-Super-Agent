@@ -6,7 +6,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import type { ProjectArtifactId, ProjectGoalId, ProjectRunId, ProjectTaskId, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
+import type { ProjectArtifactId, ProjectGoalId, ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
 
 import {
   ARTIFACT_EDGES, RUN_EDGES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
@@ -91,6 +91,99 @@ export class ProjectRegistry {
     await this.change(id, command, 'approval', runId, current => [
       appendAudit(current, { ...command, actor: 'local-owner' }, 'approval.decided', runId, undefined, outcome), undefined,
     ])
+  }
+
+  /**
+   * Read the workspace's local preset for new Team members or one existing member.
+   * @param id - Project Workspace identity.
+   * @param member - Member session; omit for the team's default.
+   * @returns The selected preset, defaulting to workspace confinement.
+   */
+  teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission {
+    return teamPermissionOf(this.visibleRecord(id), member)
+  }
+
+  /**
+   * Commit the local owner's confirmed Team permission selection and its audit record.
+   * @param id - Project Workspace identity.
+   * @param lead - Primary session of the local project at command admission.
+   * @param member - Validated member session, or undefined for the team's default.
+   * @param preset - Execution preset selected by the owner.
+   * @param confirmed - Whether the owner acknowledged the Full access risk.
+   * @returns The committed preset.
+   */
+  setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined,
+    preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission> {
+    const target = member ?? lead
+    const command = { ...localCommand(lead), sessionId: lead }
+    return this.change(id, command, 'team-permission', target, (current) => {
+      if (current.sessionId !== lead || member === lead) {
+        throw new ProjectCommandError('unavailable', preset, 'team-permission-target-invalid')
+      }
+      const previous = teamPermissionOf(current, member)
+      if (preset === 'danger-full-access' && !confirmed) {
+        throw new ProjectCommandError(previous, preset, 'team-permission-confirmation-required')
+      }
+      if (previous === preset) return [current, preset]
+      return [appendAudit(current, command, 'team-permission.selected', target, previous, preset,
+        preset === 'danger-full-access' ? 'full-access-acknowledged' : undefined, this.now()), preset]
+    })
+  }
+
+  /**
+   * Save the local owner's existing Team default for a newly reserved member.
+   * @param id - Project Workspace identity.
+   * @param lead - Primary session of the project whose roster reserves the member.
+   * @param member - Newly reserved member session.
+   */
+  async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void> {
+    const command = { ...localCommand(lead), sessionId: lead }
+    await this.change(id, command, 'team-permission', member, (current) => {
+      if (current.sessionId !== lead || member === lead) {
+        throw new ProjectCommandError('unavailable', 'inherit', 'team-permission-target-invalid')
+      }
+      const preset = teamPermissionOf(current)
+      if (preset === 'workspace-write') return [current, undefined]
+      return [appendAudit(current, command, 'team-permission.selected', member, 'workspace-write', preset,
+        'inherited-confirmed-team-preset', this.now()), undefined]
+    })
+  }
+
+  /**
+   * Authorize a specific workspace-relative file for the current member Run.
+   * @param id - Project Workspace identity.
+   * @param runId - Assigned member Run that owns the write.
+   * @param path - Confirmed workspace-relative file with slash separators.
+   */
+  async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void> {
+    const command = localCommand(id)
+    await this.change(id, command, 'team-write', runId, (current) => {
+      const run = requireRun(current, runId, 'grant-write')
+      if (run.status !== 'running' || run.sessionId === undefined
+        || requireTask(current, run.taskId, 'grant-write').teamTask === undefined) {
+        throw new ProjectCommandError(run.status, 'grant-write', 'active-team-run-required')
+      }
+      if (!teamWritePath.safeParse(path).success) throw new ProjectCommandError(run.status, 'grant-write', 'invalid-write-path')
+      if (teamWriteGranted(current, runId, path)) return [current, undefined]
+      return [appendAudit(current, { ...command, sessionId: current.sessionId },
+        'team-write.granted', runId, undefined, path, undefined, this.now()), undefined]
+    })
+  }
+
+  /**
+   * Check the local owner grant for this exact file and active member attempt.
+   * @param id - Project Workspace identity.
+   * @param member - Exact member session executing the write.
+   * @param path - Canonical path relative to the project workspace.
+   * @returns The authorized Run or undefined if no current grant applies.
+   */
+  teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined {
+    const record = this.visibleRecord(id)
+    if (record === undefined) return undefined
+    const active = record.runs.filter(run => run.status === 'running' && run.sessionId === member)
+    if (active.length !== 1) return undefined
+    const run = active[0]
+    return run !== undefined && teamWriteGranted(record, run.id, path) ? run.id : undefined
   }
 
   /**
@@ -1198,6 +1291,24 @@ export class ProjectRegistry {
     if (result.kind === 'rejected') throw result.error
     return structuredClone(result.value)
   }
+}
+
+const teamWritePath = z.string().min(1).max(600).refine(value => !/[\x00-\x1f\\:]/u.test(value)
+    && value.split('/').every(part => part.length > 0 && part !== '.' && part !== '..'
+      && !/^\.(?:git|ssh|env(?:\.|$))/iu.test(part)))
+
+function teamWriteGranted(record: ProjectRecord, run: ProjectRunId, path: string): boolean {
+  return record.audit.some(row => row.action === 'team-write.granted' && row.actor === 'local-owner'
+    && row.sessionId === record.sessionId && row.target === run && row.to === path)
+}
+
+function teamPermissionOf(record: ProjectRecord | undefined, member?: SessionId): ProjectTeamPermission {
+  const selected = record?.audit.findLast(row => row.action === 'team-permission.selected'
+    && row.actor === 'local-owner' && row.sessionId === record.sessionId
+    && row.target === (member ?? record.sessionId))
+  return selected?.to === 'danger-full-access'
+    && (selected.reason === 'full-access-acknowledged' || selected.reason === 'inherited-confirmed-team-preset')
+    ? 'danger-full-access' : 'workspace-write'
 }
 
 function localCommand(correlationId: string): ProjectCommand {

@@ -12,7 +12,7 @@ import type { SessionId, SessionSeqCursor } from '@deepseek-ai/dsh-session/types
 import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ProjectTaskId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
@@ -39,9 +39,26 @@ export interface SessionWorkbenchRecord {
   readonly seq?: number
 }
 
+/** Owner selection for new members or an existing idle member in this project. */
+export interface SessionWorkbenchPermissionRequest {
+  readonly workspaceId: WorkspaceId
+  readonly memberId?: SessionId
+  readonly preset: ProjectTeamPermission
+  readonly acknowledged: boolean
+}
+
+/** Owner grants one exact workspace file to the selected member Run. */
+export interface SessionWorkbenchWriteGrantRequest {
+  readonly workspaceId: WorkspaceId
+  readonly runId: ProjectRunId
+  readonly path: string
+}
+
 /** Recorded project events and member checks, available to the project owner. */
 export interface SessionWorkbenchRecords {
   readonly lead: SessionId
+  readonly defaultPermission: ProjectTeamPermission
+  readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>
   readonly events: readonly SessionWorkbenchRecord[]
   readonly evidence: readonly {
     readonly taskId: ProjectTaskId

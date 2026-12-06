@@ -7,7 +7,7 @@
 
 ## 2026-12-06 协作工作台权限
 
-维护者批准修订 [ADR-0012](../docs/adr/ADR-0012-collaboration-workbench.zh.md)。团队默认使用 `workspace-write`，完全权限由项目所有者确认后启用。权限预设和审计仍待实现。
+维护者批准修订 [ADR-0012](../docs/adr/ADR-0012-collaboration-workbench.zh.md)。团队默认使用 `workspace-write`，完全权限由项目所有者确认后启用。PR #122 交付成员预设和按 Run 的文件授权。浏览器回放验证权限撤回、冷成员唤醒和账本归属，默认关闭回归 22 条通过。见 [权限验收](evidence/C-002c/permissions.md)。
 
 ## 2026-12-06 协作工作台 M1 验收
 

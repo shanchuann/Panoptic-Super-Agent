@@ -911,6 +911,9 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   SessionWorkbenchRecords: 'packages/api/session-controller/src/types.ts',
+  SessionWorkbenchPermissionRequest: 'packages/api/session-controller/src/types.ts',
+  SessionWorkbenchWriteGrantRequest: 'packages/api/session-controller/src/types.ts',
+  ProjectTeamPermission: 'packages/workspace/workspace/src/types.ts',
   ProjectTeamActor: 'packages/workspace/workspace/src/types.ts',
   ProjectTaskId: 'packages/workspace/workspace/src/types.ts',
   ActionCardDecision: 'packages/experimental/action-cards/README.md',

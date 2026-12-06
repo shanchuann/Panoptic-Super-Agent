@@ -1013,6 +1013,35 @@ describe('project tasks and runs', () => {
   })
 
 
+  it('requires a local owner confirmation and keeps imported Team permission records as history', async () => {
+    const { registry, projects, workspace, primary } = await open('team-permissions')
+    const id = workspace.id
+    const existing = SessionId('existing-member')
+    const created = SessionId('created-member')
+    expect(projects.teamPermission(id)).toBe('workspace-write')
+    await expect(projects.setTeamPermission(id, primary, undefined, 'danger-full-access', false))
+      .rejects.toMatchObject({ reason: 'team-permission-confirmation-required' })
+    expect(projects.teamPermission(id)).toBe('workspace-write')
+    await projects.setTeamPermission(id, primary, undefined, 'danger-full-access', true)
+    expect(projects.teamPermission(id)).toBe('danger-full-access')
+    expect(projects.teamPermission(id, existing)).toBe('workspace-write')
+    await projects.inheritTeamPermission(id, primary, created)
+    await projects.setTeamPermission(id, primary, undefined, 'workspace-write', false)
+    expect(projects.teamPermission(id, created)).toBe('danger-full-access')
+
+    const archive = projects.exportProject(id)
+    if (archive === undefined) throw new Error('expected the project archive')
+    const copy = await registry.create(await makeDir('team-permissions-copy'))
+    await projects.importProject(copy.id, archive)
+    expect(projects.teamPermission(copy.id, created)).toBe('workspace-write')
+    expect(projects.readProject(copy.id)?.audit).toContainEqual(expect.objectContaining({
+      actor: 'local-owner', correlationId: primary, sessionId: primary, target: created,
+      action: 'team-permission.selected', to: 'danger-full-access', reason: 'inherited-confirmed-team-preset',
+    }))
+    await projects.setTeamPermission(id, primary, created, 'workspace-write', false)
+    expect(projects.teamPermission(id, created)).toBe('workspace-write')
+  })
+
   it('deduplicates plan commands and exports project evidence with immutable artifact versions', async () => {
     const { registry, projects, workspace, primary } = await open('portable-project')
     const id = workspace.id
