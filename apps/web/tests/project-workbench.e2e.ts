@@ -1,13 +1,13 @@
 /** Keyless coverage of the workbench opt-in and shared composer. */
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import { errorChain } from '@deepseek-ai/dsh-llm'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import { chromium } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
@@ -642,37 +642,59 @@ it('records a member write under the assigned Run and reconciles the Run after r
   }
 }, 90_000)
 
-it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted PowerShell process tree', async () => {
+it('stops a member Run and its promoted Node process tree', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pcs-team-cancel-'))
   const world = { workspaceCwd: join(root, 'workspace'), persistenceRoot: join(root, 'sessions') }
   const controller = new AbortController()
   const provider = 'workbench-cancel-fixture'
-  const descendant = Buffer.from('Start-Sleep -Seconds 75; Set-Content -LiteralPath late.txt -Value late', 'utf16le').toString('base64')
+  const tool = process.platform === 'win32' ? 'pwsh' : 'bash'
+  const command = '# workbench-cancel-node-fixture'
+  const heartbeatMs = 100
+  const heartbeatFile = join(world.workspaceCwd, 'heartbeat.txt')
+  const pidFile = join(world.workspaceCwd, 'process-ids.txt')
+  const worker = [
+    'const { appendFileSync, writeFileSync } = require("node:fs")',
+    'appendFileSync(process.argv[2], ".")',
+    'writeFileSync(process.argv[1], [process.ppid, process.pid, Date.now()].join(" "))',
+    'const timer = setInterval(() => appendFileSync(process.argv[2], "."), Number(process.argv[3]))',
+    'setTimeout(() => clearInterval(timer), 75_000)',
+  ].join('; ')
+  const launcher = [
+    'const { spawn } = require("node:child_process")',
+    'const child = spawn(process.execPath, ["-e", process.argv[1], ...process.argv.slice(2)], {stdio: "inherit"})',
+    'child.once("exit", code => { process.exitCode = code ?? 1 })',
+  ].join('; ')
   const adapter = new MockAdapter([
     textResponse('Ready for an assignment.'),
-    toolCallResponse('member-background', 'pwsh', {
-      description: 'Run the cancellation fixture', timeoutMs: 3_000,
-      command: [
-        `$child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-EncodedCommand', '${descendant}' -NoNewWindow -PassThru`,
-        'Set-Content -LiteralPath process-ids.txt -Value "$PID $($child.Id)"',
-        '$child.WaitForExit()',
-      ].join('; '),
-    }),
+    toolCallResponse('member-background', tool, { description: 'Run the cancellation fixture', timeoutMs: 3_000, command }),
     'hang',
     textResponse('Ready for the next assignment.'),
   ])
-  const inspectProcesses = async (ids: readonly number[]) => {
-    const { stdout } = await promisify(execFile)('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-      `Get-CimInstance Win32_Process -Filter '${ids.map(id => 'ProcessId = ' + String(id)).join(' OR ')}' | Select-Object ProcessId, ParentProcessId, Name | ConvertTo-Csv -NoTypeInformation`,
-    ])
-    return stdout.trim()
+  const processState = (pid: number): 'alive' | 'ESRCH' => {
+    try {
+      process.kill(pid, 0)
+      return 'alive'
+    } catch (error: unknown) {
+      if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return 'ESRCH'
+      throw error
+    }
   }
   let host: Awaited<ReturnType<typeof launchWebScaffold>> | undefined
+  let fixtureProcess: SubprocessHandle | undefined
   try {
     await mkdir(world.workspaceCwd)
     await mkdir(world.persistenceRoot)
     host = await launchWebScaffold({ ...workbenchOptions, world })
     const first = host
+    const subprocess = first.ctx.subprocess
+    const spawn = subprocess.spawn.bind(subprocess)
+    const spawnSpy = vi.spyOn(subprocess, 'spawn').mockImplementation((spec) => {
+      if (spec.cwd !== world.workspaceCwd || !spec.argv.at(-1)?.endsWith(command)) return spawn(spec)
+      const argv = [process.execPath, '-e', launcher, worker, pidFile, heartbeatFile, String(heartbeatMs)]
+      fixtureProcess = spawn({ ...spec, argv })
+      return fixtureProcess
+    })
+    onTestFinished(() => { spawnSpy.mockRestore() })
     first.ctx.effect(() => first.ctx.llm.registerAdapter([provider], adapter))
     await first.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
     const workspace = await first.ctx.workspaceRegistry.create(world.workspaceCwd, 'Cancel the team job')
@@ -693,7 +715,7 @@ it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted Pow
     const parent = projects.listTasks(workspace.id)[0]
     if (parent === undefined) throw new Error('The plan has no parent task.')
     const task = await first.ctx.agentTeams.createTask(lead, {
-      subject: 'Run the background fixture', description: 'Start a PowerShell process tree.', parentTaskId: parent.id,
+      subject: 'Run the background fixture', description: 'Start a Node process tree.', parentTaskId: parent.id,
     })
     const initial = first.whenTurnSettled()
     const { member } = await first.ctx.agentTeams.spawnTeammate(lead, {
@@ -707,27 +729,30 @@ it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted Pow
     const run = projects.readProject(workspace.id)?.runs.find(item => item.executor === member.id)
     if (run === undefined) throw new Error('The member has no assigned Run.')
     first.ctx.effect(() => first.ctx.on('approval/request', (request, next) => request.agent.id === member.id
-      && request.projectMemberOperation === true && request.toolName === 'pwsh'
+      && request.projectMemberOperation === true && request.toolName === tool
       ? Promise.resolve('allowed-once' as const) : next(), { prepend: true }))
     await first.ctx.agentTeams.sendMessage(lead, {
       target: member.name, content: [{ type: 'text', text: 'Start the background fixture.' }], signal: controller.signal,
     })
-    const pidFile = join(workspace.path, 'process-ids.txt')
     await expect.poll(async () => {
       try { return (await readFile(pidFile, 'utf8')).trim() } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return ''
         throw error
       }
-    }, { timeout: 18_000 }).toMatch(/^\d+ \d+$/)
-    const ids = (await readFile(pidFile, 'utf8')).trim().split(' ').map(Number)
-    const before = await inspectProcesses(ids)
-    console.info('Get-CimInstance Win32_Process before cancellation:\n' + before)
-    expect(before).toContain(`"${ids[1]}","${ids[0]}",`)
+    }, { timeout: 18_000 }).toMatch(/^\d+ \d+ \d+$/)
+    const [parentPid, childPid, startedAt] = (await readFile(pidFile, 'utf8')).trim().split(' ').map(Number)
+    if (parentPid === undefined || childPid === undefined || startedAt === undefined) throw new Error('Missing process facts')
+    const ids = [parentPid, childPid]
+    expect(startedAt).toBeLessThanOrEqual(Date.now())
+    const before = ids.map(processState)
+    expect(before).toEqual(['alive', 'alive'])
+    const initialHeartbeat = (await stat(heartbeatFile)).size
+    await expect.poll(async () => (await stat(heartbeatFile)).size).toBeGreaterThan(initialHeartbeat)
     await expect.poll(() => projects.readProject(workspace.id)?.operations.find(operation => operation.callId === 'member-background'),
       { timeout: 15_000 }).toMatchObject({ runId: run.id, resultValue: { kind: 'promoted' } })
     await expect.poll(() => adapter.requests.filter(request => request.sessionId === member.id).length).toBe(3)
-    const job = first.ctx.jobs.list(member.id).find(item => item.kind === 'pwsh' && item.status === 'running')
-    if (job === undefined) throw new Error('The member has no live promoted PowerShell job.')
+    const job = first.ctx.jobs.list(member.id).find(item => item.kind === tool && item.status === 'running')
+    if (job === undefined) throw new Error('The member has no live promoted Node fixture job.')
     const stopped = first.whenTurnSettled()
     expect(first.ctx.subagents.interruptByParent(member.id, lead.id, 'continuable')).toEqual({ accepted: true })
     expect(await stopped).toBe(member.id)
@@ -739,10 +764,12 @@ it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted Pow
     }))
     expect(first.ctx.jobs.list(member.id).filter(item => item.id === job.id
       && (item.status === 'running' || item.status === 'stopping'))).toEqual([])
-    const after = await inspectProcesses(ids)
-    console.info('Get-CimInstance Win32_Process after cancellation:\n' + JSON.stringify(after))
-    expect(after).toBe('')
-    await expect(readFile(join(workspace.path, 'late.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect.poll(() => ids.map(processState)).toEqual(['ESRCH', 'ESRCH'])
+    const after = ids.map(processState)
+    const stoppedHeartbeat = (await stat(heartbeatFile)).size
+    await delay(2 * heartbeatMs)
+    const finalHeartbeat = (await stat(heartbeatFile)).size
+    expect(finalHeartbeat).toBe(stoppedHeartbeat)
     await expect.poll(() => first.ctx.agentTeams.listMembers(lead).find(item => item.id === member.id)?.status).toBe('inactive')
     const next = first.whenTurnSettled()
     await first.ctx.agentTeams.sendMessage(lead, {
@@ -769,14 +796,19 @@ it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted Pow
     if (evidence !== undefined) {
       await mkdir(evidence, { recursive: true })
       await writeFile(join(evidence, 'cancel-orphans.txt'), [
-        `Get-CimInstance Win32_Process for ProcessId ${ids.join(', ')}`,
-        'Before cancellation:', before, 'After cancellation:', JSON.stringify(after),
-        `Run ${run.id}: cancelled. No running or stopping job. Marker file absent.`,
+        `Node parent and child PID: ${ids.join(', ')}. Worker start (epoch ms): ${startedAt}.`,
+        `Signal zero before cancellation: ${before.join(', ')}. After cancellation: ${after.join(', ')}.`,
+        `Heartbeat bytes before and after two periods: ${stoppedHeartbeat}, ${finalHeartbeat}.`,
+        `Run ${run.id}: cancelled. Task cancelled. Audit recorded. No running or stopping job.`,
         'The member answered the next message. After reopening the project, the Run remained cancelled.',
       ].join('\n') + '\n')
     }
   } finally {
     controller.abort()
-    try { await host?.close() } finally { await rm(root, { recursive: true, force: true }) }
+    try {
+      try { await host?.close() } finally { await fixtureProcess?.terminate() }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   }
 }, 120_000)

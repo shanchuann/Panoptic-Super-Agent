@@ -14,3 +14,5 @@
 最终 `pnpm run typecheck` 通过 5/5，`pnpm run build` 通过 10/10。`pnpm run lint` 复跑仍报告 111 条错误和 1 条警告，逐条比对位置，均在本次改动行之外。
 
 `DSH_SNAPSHOT=replay` 下单独复跑工作台文件，5 条通过，1 条失败。取消用例在读取父子进程 PID 前超时。改用后台作业输出读取 PID 的诊断运行也超时，随后恢复了原用例。独立执行 Windows PowerShell 与 PowerShell 7 的最小输出命令，各等待 10 秒后均超时且无输出。本轮因此未能复验本机的进程清理结果。浏览器批准、拒绝、超时与此前通过的 Windows 取消证据见 [M1 验收](../C-002b/README.md)。
+
+2026-12-06 复验采用真实 Node 父子进程。取消前两者均存活，取消后两者信号零均返回 `ESRCH`，心跳在两个周期内保持 26 字节。Run 与任务为 `cancelled`，取消入账，成员能回复下一条消息，重启后 Run 状态保持。见 [进程原始输出](m2-node-cancel-orphans.txt)、[定向复跑](m2-node-cancel-replay.txt)、[首次失败](m2-powershell-replay-failure.txt)及 [PowerShell 诊断](powershell-timeout.md)。
