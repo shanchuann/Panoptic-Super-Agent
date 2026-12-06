@@ -59,3 +59,15 @@ Host 只对已开启工作台且核实为当前项目团队成员的操作发起
 修复工作区视图的依赖后，[完整构建 10/10](logs/m1-merge-build.txt)，[类型检查 5/5](logs/m1-merge-typecheck.txt)。同组浏览器命令复跑为[工作台 4/4](logs/m1-merge-project-workbench.txt)、[看板 1/1](logs/m1-merge-project-board.txt)、[收件箱 3/3](logs/m1-merge-project-inbox.txt)和[项目主对话 18/18](logs/m1-merge-project-conversation.txt)。[审批截图](owner-approval.png)与[进程树](cancel-orphans.txt)来自这次复跑。
 
 串行 `pnpm run doc-sync` [初次完整输出](logs/m1-final-doc-sync.txt)为 31 通过、12 失败，诊断标题按仓库文本规则省略一行。工作台相关的 [图谱](logs/m1-final-doc-graphs-verify.txt)、[Host 目录](logs/m1-final-doc-catalog-verify.txt)、[Client 目录](logs/m1-final-doc-inspect-catalog-verify.txt)、[工具目录](logs/m1-final-doc-verify-tool-catalog.txt)、[导出 JSDoc](logs/m1-final-doc-verify-export-jsdoc.txt)、[持久化目录](logs/m1-final-doc-verify-persistence-catalog.txt)、[类型历史](logs/m1-final-doc-verify-persistence-changes.txt)、[格式索引](logs/m1-final-doc-format-references.txt)和[改动文档配对](logs/m1-final-doc-changed-pairs.txt)均在修订后通过定向复验。[工作台投影测试](logs/m1-final-workbench-projection.txt)复跑 2/2。旧失效链接、旧 ADR 配对和语料规则遗留项未计为通过。
+
+## #120 评审修复复跑
+
+项目先校验父任务命令，再停止子任务。改派先校验新执行者与尝试上限，在同一次项目写入中结束旧 Run 和创建新 Run。重启对账后，仍开放的团队任务可释放或改派，旧 Run 保留中断原因。
+
+| 命令 | 结果 |
+|---|---|
+| `DSH_GATE_CONCURRENCY=1 pnpm run build` | [10/10](logs/review-build.txt) |
+| `pnpm exec vitest run --maxWorkers=1 packages/workspace/workspace/tests/workspace.spec.ts` | [137/137](logs/review-workspace.txt)，含父任务预检、执行者忙碌与两条重启恢复用例 |
+| `pnpm run verify-translation-pairing packages/api/session-controller/README.md packages/workspace/workspace/README.md` | [2/2](logs/review-pairing.txt) |
+| `DSH_SNAPSHOT=replay`，分别执行 `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/<文件>.e2e.ts` | [工作台 4/4](logs/review-project-workbench.txt)，关闭开关后 [看板 1/1](logs/review-project-board.txt)、[收件箱 3/3](logs/review-project-inbox.txt)、[主对话 18/18](logs/review-project-conversation.txt) |
+| `pnpm run gen-cordis-catalog`、`pnpm run verify-cordis-catalog` | doc-sync 初跑发现 Host 目录过期，[重建 1 个生成文件](logs/review-catalog-generate.txt)，[125 项复验通过](logs/review-catalog.txt) |
