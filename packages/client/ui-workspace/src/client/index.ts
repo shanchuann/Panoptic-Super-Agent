@@ -182,7 +182,14 @@ export function apply(ctx: Context): void {
     projectView.set({ workspaceId, kind })
     ctx.layout.selectPanel(null)
   }
-  if (projectHome) ctx.inject(['remote.workspace', 'remote.session'], (graphCtx) => {
+  if (projectHome) ctx.inject(['remote.workspace'], (graphCtx) => {
+    let workbenchSession: Context['remote']['session'] | undefined
+    graphCtx.inject(['remote.session'], (sessionCtx) => {
+      sessionCtx.effect(() => {
+        workbenchSession = sessionCtx.remote.session
+        return () => { workbenchSession = undefined }
+      })
+    })
     graphCtx.inject(['projectWorkbench'], (workbenchCtx) => {
       const source = workbenchCtx.projectWorkbench.snapshot
       const publish = (snapshot: WorkbenchSnapshot): void => {
@@ -217,7 +224,8 @@ export function apply(ctx: Context): void {
       inject: () => ({ hooks: { projectSelection: graphSelection } }),
     }, ProjectAccountSettings))
     const readWorkbenchRecords = async (workspaceId: WorkspaceId, signal: AbortSignal) => {
-      const result = await graphCtx.remote.session.workbenchRecords(workspaceId, signal)
+      if (workbenchSession === undefined) return null
+      const result = await workbenchSession.workbenchRecords(workspaceId, signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     }
