@@ -14,7 +14,7 @@ import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, type ToolExecutionSuccess, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
-import { projectChildClosure } from '@deepseek-ai/dsh-workspace/types'
+import { projectChildClosure, type ProjectTaskId } from '@deepseek-ai/dsh-workspace/types'
 
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
@@ -530,13 +530,13 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     const forceChildrenParameter = !isMember && ctx.get('projectTeamIdentity') !== undefined ? {
       force_children: { type: 'boolean' as const, description: 'Request owner approval to stop and close open team tasks first.' },
     } : {}
-    const requireForcedClosure = async (exec: ToolRunContext) => {
+    const requireForcedClosure = async (exec: ToolRunContext, reason: 'cancelled' | 'superseded') => {
       if (await authorizationFor(exec.rootCallId) === undefined) {
         throw new HarnessError('The project owner must approve closing child tasks.', 'PROJECT_REVIEW_APPROVAL_REQUIRED')
       }
       const team = ctx.get('projectTeamIdentity')
       if (team === undefined) throw new HarnessError('Enable the project workbench to close child tasks.', 'PROJECT_SOURCE_UNAVAILABLE')
-      return team
+      return (parentId: ProjectTaskId) => team.closeChildren(leadId, parentId, reason)
     }
 
     scope.effect(() => scope.tools.register(defineTool({
@@ -558,13 +558,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         exec.signal.throwIfAborted()
         const draft = projectPlanInput.parse(args)
         const { seq, ...command } = await commandFor(exec.rootCallId)
-        if (args.force_children === true) {
-          const team = await requireForcedClosure(exec)
-          const revision = projects.context(projectId).plan?.revision
-          const tasks = projects.listTasks(projectId).filter(task => task.plan !== undefined && task.plan.revision === revision)
-          for (const task of tasks) await projectTool(() => team.closeChildren(leadId, task.id, 'superseded'))
-        }
-        const plan = await projectTool(() => projects.plan(projectId, draft, seq, command))
+        const closeChildren = args.force_children === true ? await requireForcedClosure(exec, 'superseded') : undefined
+        const plan = await projectTool(() => projects.plan(projectId, draft, seq, command, closeChildren))
         return { revision: plan.revision, steps: plan.steps.length }
       },
     })))
@@ -604,13 +599,11 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
             throw new ProjectCommandError(task.status, 'ready', 'task-is-not-retryable')
           }
           const to = args.action === 'block' ? 'blocked' : args.action === 'retry' ? 'ready' : 'cancelled'
-          if (to === 'cancelled' && args.force_children === true) {
-            const team = await requireForcedClosure(exec)
-            await team.closeChildren(leadId, task.id, 'cancelled')
-          }
+          const closeChildren = to === 'cancelled' && args.force_children === true
+            ? await requireForcedClosure(exec, 'cancelled') : undefined
           const updated = await projects.transitionTask(projectId, task.id, {
             to, ...(to === 'blocked' && args.missing !== undefined ? { missing: [...args.missing] } : {}),
-          }, source)
+          }, source, closeChildren)
           return { taskId: task.id, status: updated.status, ...(updated.runId === undefined ? {} : { runId: updated.runId }) }
         })
       },
@@ -680,15 +673,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         const { seq: callSeq, ...command } = await commandFor(exec.rootCallId)
         if (seq >= callSeq) throw new HarnessError('Cite an inspection that finished before this command.', 'PROJECT_SOURCE_UNAVAILABLE')
         const receipt = { seq, callSeq: call.seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) }
-        if (args.force_children === true) {
-          const task = projects.listTasks(projectId).find(item => item.plan?.revision === revision && item.plan.step === step)
-          if (task !== undefined && projects.context(projectId).plan?.revision === revision
-            && (task.status === 'running' || task.status === 'verifying')) {
-            const team = await requireForcedClosure(exec)
-            await projectTool(() => team.closeChildren(leadId, task.id, 'cancelled'))
-          }
-        }
-        await projectTool(() => projects.verify(projectId, revision, step, receipt, command))
+        const closeChildren = args.force_children === true ? await requireForcedClosure(exec, 'cancelled') : undefined
+        await projectTool(() => projects.verify(projectId, revision, step, receipt, command, closeChildren))
         return { revision, step, evidence: seq }
       },
     })))

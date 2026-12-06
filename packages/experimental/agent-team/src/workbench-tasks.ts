@@ -54,15 +54,21 @@ export class ProjectTeamTasks {
     if (child === undefined) throw new TeamError('This team task has no project parent mapping', 'TEAM_INVALID_ARGUMENT')
     const command = this.command(membership, caller)
     if (action === 'reopen') throw new TeamError('Create a new team task for further work', 'TEAM_TASK_INVALID_TRANSITION')
-    if (action === 'delete' || action === 'release' || (action === 'reassign' && before.ownerId !== after.ownerId)) {
-      if (before.ownerId !== undefined && before.ownerId !== caller.id && before.ownerId !== membership.root.id) {
-        await this.stopOwners(membership.root, [before.ownerId])
-      }
-      if (action === 'delete') {
-        await projects.closeTeamTask(id, child.id, 'deleted', command)
-        return
-      }
-      if (before.ownerId !== undefined) await projects.releaseTeamTask(id, child.id, command)
+    const previousOwner = before.ownerId
+    const stopOwner = async () => {
+      if (previousOwner === undefined || previousOwner === caller.id || previousOwner === membership.root.id) return
+      const active = projects.readProject(id)?.runs.some(run => run.taskId === child.id && run.sessionId === previousOwner
+        && run.endedAt === undefined)
+      if (active) await this.stopOwners(membership.root, [previousOwner])
+    }
+    if (action === 'delete') {
+      await stopOwner()
+      await projects.closeTeamTask(id, child.id, 'deleted', command)
+      return
+    }
+    if ((action === 'release' || action === 'reassign') && previousOwner !== undefined && after.ownerId === undefined) {
+      await projects.releaseTeamTask(id, child.id, command, stopOwner)
+      return
     }
     if (action === 'complete') {
       const attempt = record?.runs.find(item => item.id === child.runId)
@@ -103,7 +109,7 @@ export class ProjectTeamTasks {
       }, {
         ...command, sessionId: owner,
         ...(start?.type === 'turn/start' ? { turn: start.data.turn } : {}),
-      })
+      }, previousOwner === undefined ? undefined : { stopOwner, command })
     }
   }
 

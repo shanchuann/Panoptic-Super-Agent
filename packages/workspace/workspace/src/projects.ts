@@ -41,6 +41,9 @@ function currentPlanOf(record: ProjectRecord | undefined): ProjectPlan | undefin
   return record?.plans.findLast(item => item.sourceSessionId === undefined || item.sourceSessionId === record.sessionId)
 }
 
+type ChildClosure = (parentId: ProjectTaskId) => Promise<void>
+type ChildCheck = typeof requireClosedChildren
+
 interface RunLimits {
   readonly maxStepsPerRun: number
   readonly maxRunDurationMs: number
@@ -169,25 +172,30 @@ export class ProjectRegistry {
   }
 
   /**
-   * Release the current Team attempt while keeping its mapped work item open.
+   * Release the current or most recent Team attempt while keeping the work item open.
    * @param id - Project Workspace identity.
    * @param childId - Mapped project child.
    * @param command - Command attribution.
+   * @param stopOwner - Drain the current executor before releasing its assignment.
    */
-  async releaseTeamTask(id: WorkspaceId, childId: ProjectTaskId, command: ProjectCommand): Promise<void> {
-    await this.change(id, command, 'team-task', childId, (current) => {
-      const task = requireTask(current, childId, 'release')
-      const run = current.runs.find(item => item.taskId === task.id && isActiveRun(item.status))
-      if (task.teamTask === undefined || task.teamTask.closeReason !== undefined || run === undefined) {
-        throw new ProjectCommandError(task.status, 'release', 'active-team-run-required')
-      }
-      if (current.operations.some(item => item.runId === run.id && outstandingOperation(item))) {
-        throw new ProjectCommandError(task.status, 'release', 'unresolved-child-operation')
-      }
-      const ended = moveRun(current, run, 'cancelled', command, 'released')
-      const ready = { ...task, status: 'ready' as const, updatedAt: this.now() }
-      return [appendAudit(replaceTask(ended.record, ready), command, 'team-task.released', childId, task.status, ready.status), undefined]
-    })
+  async releaseTeamTask(id: WorkspaceId, childId: ProjectTaskId, command: ProjectCommand,
+    stopOwner?: () => Promise<void>): Promise<void> {
+    const release = (current: ProjectRecord): [ProjectRecord, void] => [this.releaseTeamAttempt(current, childId, command), undefined]
+    return this.changeAfterPreparation(id, command, 'team-task', childId, release, stopOwner)
+  }
+
+  private releaseTeamAttempt(current: ProjectRecord, childId: ProjectTaskId, command: ProjectCommand): ProjectRecord {
+    const task = requireTask(current, childId, 'release')
+    const run = current.runs.find(item => item.id === task.runId)
+    if (task.teamTask === undefined || task.teamTask.closeReason !== undefined || run === undefined) {
+      throw new ProjectCommandError(task.status, 'release', 'team-run-required')
+    }
+    if (current.operations.some(item => item.runId === run.id && outstandingOperation(item))) {
+      throw new ProjectCommandError(task.status, 'release', 'unresolved-child-operation')
+    }
+    const record = isActiveRun(run.status) ? moveRun(current, run, 'cancelled', command, 'released').record : current
+    const ready = { ...task, status: 'ready' as const, updatedAt: this.now() }
+    return appendAudit(replaceTask(record, ready), command, 'team-task.released', childId, task.status, ready.status)
   }
 
   /** Open the registry before Workspace consumers can dispatch commands. */
@@ -579,17 +587,18 @@ export class ProjectRegistry {
    * @param draft - Validated objective, constraints, and ordered tasks.
    * @param fromSeq - The primary Session's tool call position; replay returns the same plan.
    * @param command - Attribution; omit for trusted local callers without a Session command.
+   * @param closeChildren - Approved closure to run after plan validation, if required.
    * @returns the saved revision.
    */
   plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number,
-    command: ProjectCommand = localCommand(id)): Promise<ProjectPlan> {
-    return this.change(id, command, 'plan', id, (current) => {
+    command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure): Promise<ProjectPlan> {
+    return this.changeWithChildClosure(id, command, 'plan', id, closeChildren, (current, checkChildren) => {
       const same = current.plans.find(item => item.sourceSessionId === undefined && item.fromSeq === fromSeq)
       if (same !== undefined) return [current, same]
       const active = new Set(current.runs.filter(run => isActiveRun(run.status)).map(run => run.taskId))
       const currentRevision = currentPlanOf(current)?.revision
       for (const task of current.tasks.filter(item => item.plan !== undefined && item.plan.revision === currentRevision)) {
-        requireClosedChildren(current, task, 'revise')
+        checkChildren(current, task, 'revise')
       }
       if (current.tasks.some(task => task.plan !== undefined && active.has(task.id))) {
         throw new ProjectCommandError('running', 'revise', 'finish-active-plan-runs')
@@ -626,10 +635,11 @@ export class ProjectRegistry {
    * @param step - Zero-based position in the ordered plan.
    * @param receipt - Validated Session result with inspection call position for a conversation-driven Run.
    * @param command - Attribution; omit for trusted local callers without a Session command.
+   * @param closeChildren - Approved closure to run after verification validation, if required.
    */
   async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence> & { callSeq?: number },
-    command: ProjectCommand = localCommand(id)): Promise<void> {
-    await this.change(id, command, 'verification', id, (current) => {
+    command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure): Promise<void> {
+    await this.changeWithChildClosure(id, command, 'verification', id, closeChildren, (current, checkChildren) => {
       const { callSeq, ...savedEvidence } = receipt
       const latest = current.plans.at(-1)
       const stepToVerify = latest?.steps[step]
@@ -645,7 +655,7 @@ export class ProjectRegistry {
       const task = current.tasks.find(item => item.plan?.revision === revision && item.plan.step === step)
       let record = current
       if (task !== undefined) {
-        requireClosedChildren(current, task, 'done')
+        checkChildren(current, task, 'done')
         if (task.status === 'done' && stepToVerify.evidence?.seq === receipt.seq && stepToVerify.evidence.sha256 === receipt.sha256) {
           return [current, undefined]
         }
@@ -760,12 +770,14 @@ export class ProjectRegistry {
    * @param taskId - Task in that project.
    * @param request - Requested state, optional readiness dependencies, and required missing items for waiting or blocking.
    * @param command - Command attribution.
+   * @param closeChildren - Approved closure to run after transition validation, if required.
    * @returns the updated task.
    */
-  transitionTask(id: WorkspaceId, taskId: ProjectTaskId, request: ProjectTaskTransition, command: ProjectCommand): Promise<ProjectTask> {
-    return this.change(id, command, 'task', taskId, (current) => {
+  transitionTask(id: WorkspaceId, taskId: ProjectTaskId, request: ProjectTaskTransition, command: ProjectCommand,
+    closeChildren?: ChildClosure): Promise<ProjectTask> {
+    return this.changeWithChildClosure(id, command, 'task', taskId, closeChildren, (current, checkChildren) => {
       const task = requireTask(current, taskId, request.to)
-      if (request.to === 'done' || request.to === 'cancelled') requireClosedChildren(current, task, request.to)
+      if (request.to === 'done' || request.to === 'cancelled') checkChildren(current, task, request.to)
       const active = current.runs.find(run => run.taskId === taskId && isActiveRun(run.status))
       if (request.to === 'running' && active?.status !== 'running') {
         throw new ProjectCommandError(task.status, request.to, 'run-required')
@@ -789,6 +801,7 @@ export class ProjectRegistry {
    * @param taskId - Ready task for immediate execution, or assigned task for queuing.
    * @param input - Executor, optional model, queue state, and primary Session start-call event position.
    * @param command - Command attribution.
+   * @param reassign - For a Team reassignment, attribute the release and drain the old executor after validating the replacement.
    * @returns the durable run. This command does not execute tools.
    */
   startRun(id: WorkspaceId, taskId: ProjectTaskId, input: {
@@ -796,8 +809,9 @@ export class ProjectRegistry {
     model?: string
     initial?: 'queued' | 'running'
     startSeq?: number
-  }, command: ProjectCommand): Promise<ProjectRun> {
-    return this.change(id, command, 'task', taskId, (current) => {
+  }, command: ProjectCommand, reassign?: { stopOwner: () => Promise<void>; command: ProjectCommand }): Promise<ProjectRun> {
+    return this.changeAfterPreparation(id, command, 'task', taskId, (before) => {
+      const current = reassign === undefined ? before : this.releaseTeamAttempt(before, taskId, reassign.command)
       const state = input.initial ?? 'running'
       const task = requireTask(current, taskId, state)
       const active = current.runs.find(run => run.taskId === taskId && isActiveRun(run.status))
@@ -827,7 +841,7 @@ export class ProjectRegistry {
       if (state === 'running') next = moveTask(next, assigned, { to: 'running' }, command).record
       else next = replaceTask(next, assigned)
       return [next, run]
-    })
+    }, reassign?.stopOwner)
   }
 
   private attemptsRemaining(current: ProjectRecord, task: ProjectTask): number {
@@ -1127,6 +1141,39 @@ export class ProjectRegistry {
     } finally {
       this.reservations.delete(id)
     }
+  }
+
+  private async changeWithChildClosure<T>(id: WorkspaceId, command: ProjectCommand, entity: string, target: string,
+    closeChildren: ChildClosure | undefined, transform: (current: ProjectRecord, check: ChildCheck) => [ProjectRecord, T]): Promise<T> {
+    const apply = (current: ProjectRecord) => transform(current, requireClosedChildren)
+    if (closeChildren === undefined) return this.change(id, command, entity, target, apply)
+    const parents = new Set<ProjectTaskId>()
+    const collect: ChildCheck = (current, task, to) => {
+      try {
+        requireClosedChildren(current, task, to)
+      } catch (error) {
+        if (!(error instanceof ProjectCommandError) || error.reason !== 'open-team-tasks') throw error
+        parents.add(task.id)
+      }
+    }
+    await this.change(id, command, entity, target, (current) => {
+      transform(current, collect)
+      return [current, undefined]
+    })
+    for (const parent of parents) await closeChildren(parent)
+    return this.change(id, command, entity, target, apply)
+  }
+
+  private async changeAfterPreparation<T>(id: WorkspaceId, command: ProjectCommand, entity: string, target: string,
+    transform: (current: ProjectRecord) => [ProjectRecord, T], prepare?: () => Promise<void>): Promise<T> {
+    if (prepare !== undefined) {
+      await this.change(id, command, entity, target, (current) => {
+        transform(current)
+        return [current, undefined]
+      })
+      await prepare()
+    }
+    return this.change(id, command, entity, target, transform)
   }
 
   private async change<T>(id: WorkspaceId, command: ProjectCommand, entity: string, target: string,

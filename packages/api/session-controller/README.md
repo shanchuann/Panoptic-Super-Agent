@@ -118,6 +118,8 @@ The first model request after reopening includes the latest recovery references 
 
 When the project workbench is enabled, the controller installs project guards for verified Team members. In-workspace member operations subject to approval request a one-shot project owner decision, including when the session has the default delegation pin. The project audit attributes approval, rejection, and timeout to the member session, Team, Run, and project owner. An approved operation proceeds only while its original member Run remains active.
 
+An approved forced plan change, verification, or cancellation validates the parent command before stopping child work. The project checks the command again before committing the parent change.
+
 <a id="model-experience"></a>
 ## Model Experience
 

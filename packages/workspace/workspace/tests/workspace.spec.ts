@@ -421,6 +421,80 @@ describe('project tasks and runs', () => {
     expect(record?.tasks.find(item => item.id === parent.id)?.status).toBe('ready')
   })
 
+  it('validates a forced parent command before stopping its child Run', async () => {
+    const { projects, workspace, primary } = await open('validate-parent-before-draining')
+    const id = workspace.id
+    const plan = await projects.plan(id, draft, 10, command)
+    const parent = projects.listTasks(id)[0]!
+    const child = await projects.bindTeamTask(id, { teamTaskId: 'task-1', parentTaskId: parent.id, title: 'Review' }, command)
+    const member = SessionId('member')
+    const childRun = await projects.startRun(id, child.id, { executor: member }, { ...command, sessionId: member })
+    await projects.startRun(id, parent.id, { executor: primary, startSeq: 13 }, { ...command, sessionId: primary })
+    const closeChildren = vi.fn(async () => projects.closeTeamTask(id, child.id, 'cancelled', command))
+
+    await expect(projects.plan(id, draft, 16, command, closeChildren)).rejects.toMatchObject({ reason: 'finish-active-plan-runs' })
+    await expect(projects.verify(id, plan.revision, 0, { ...receipt, callSeq: 12 }, command, closeChildren))
+      .rejects.toMatchObject({ reason: 'cite-inspection-after-run-start' })
+    expect(closeChildren).not.toHaveBeenCalled()
+    expect(projects.readProject(id)?.runs.find(run => run.id === childRun.id)?.status).toBe('running')
+
+    await projects.verify(id, plan.revision, 0, { ...receipt, callSeq: 14 }, command, closeChildren)
+    expect(closeChildren).toHaveBeenCalledExactlyOnceWith(parent.id)
+    expect(projects.listTasks(id).find(task => task.id === parent.id)?.status).toBe('done')
+    expect(projects.readProject(id)?.runs.find(run => run.id === childRun.id)?.status).toBe('cancelled')
+  })
+
+  it('keeps the original Run active when the replacement executor is busy', async () => {
+    const { projects, workspace } = await open('reassign-to-busy-member')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const parent = projects.listTasks(id)[0]!
+    const first = await projects.bindTeamTask(id, { teamTaskId: 'task-1', parentTaskId: parent.id, title: 'Review' }, command)
+    const second = await projects.bindTeamTask(id, { teamTaskId: 'task-2', parentTaskId: parent.id, title: 'Test' }, command)
+    const alpha = SessionId('alpha')
+    const beta = SessionId('beta')
+    const original = await projects.startRun(id, first.id, { executor: alpha }, { ...command, sessionId: alpha })
+    const busy = await projects.startRun(id, second.id, { executor: beta }, { ...command, sessionId: beta })
+    const stopOwner = vi.fn(async () => {})
+    const reassign = () => projects.startRun(id, first.id, { executor: beta }, { ...command, sessionId: beta }, { command, stopOwner })
+
+    await expect(reassign()).rejects.toMatchObject({ reason: 'team-executor-unavailable' })
+    expect(stopOwner).not.toHaveBeenCalled()
+    expect(projects.listTasks(id).find(task => task.id === first.id)).toMatchObject({ status: 'running', runId: original.id })
+    await projects.releaseTeamTask(id, second.id, command)
+    const replacement = await reassign()
+    expect(stopOwner).toHaveBeenCalledOnce()
+    expect(projects.readProject(id)?.runs).toMatchObject([
+      { id: original.id, status: 'cancelled', reason: 'released' },
+      { id: busy.id, status: 'cancelled' },
+      { id: replacement.id, status: 'running', sessionId: beta },
+    ])
+  })
+
+  it.each(['release', 'reassign'] as const)('can %s an open Team task after its Run was interrupted', async (action) => {
+    const { projects, workspace } = await open('interrupted-team-' + action)
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const parent = projects.listTasks(id)[0]!
+    const child = await projects.bindTeamTask(id, { teamTaskId: 'task-1', parentTaskId: parent.id, title: 'Review' }, command)
+    const alpha = SessionId('alpha')
+    const beta = SessionId('beta')
+    const original = await projects.startRun(id, child.id, { executor: alpha }, { ...command, sessionId: alpha })
+    await projects.interruptRuns(id, alpha)
+
+    if (action === 'release') {
+      await projects.releaseTeamTask(id, child.id, command)
+      expect(projects.listTasks(id).find(task => task.id === child.id)?.status).toBe('ready')
+      await projects.startRun(id, child.id, { executor: beta }, { ...command, sessionId: beta })
+    } else {
+      await projects.startRun(id, child.id, { executor: beta }, { ...command, sessionId: beta }, { command, async stopOwner() {} })
+    }
+    expect(projects.readProject(id)?.runs).toMatchObject([
+      { id: original.id, status: 'failed', reason: 'interrupted' },
+      { status: 'running', sessionId: beta },
+    ])
+  })
+
   it.each(['cancelled', 'superseded', 'deleted'] as const)('records %s after stopping the child Run', async (reason) => {
     const { projects, workspace } = await open('team-close-' + reason)
     const id = workspace.id
