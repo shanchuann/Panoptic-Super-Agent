@@ -1,0 +1,2 @@
+$ tsx scripts/gen-cordis-inspect-catalog.ts --check
+gen-cordis-inspect-catalog: packages/extensions/cordis-client-runner/src/client/api-catalog.ts is up to date

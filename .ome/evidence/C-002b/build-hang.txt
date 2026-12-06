@@ -1,0 +1,96 @@
+Windows build hang diagnostic
+Parallel build, doc-sync, unit tests and the pre-commit hook did not finish. The live build still owned an active host aggregate compiler and a pnpm Web build, so it had not reached teardown. Physical memory available: 823616 KB of 15982976 KB. This snapshot establishes overlap and resource pressure. Serial rerun determines whether the build can complete.
+
+$ tsx scripts/build.ts
+run-gates: build running 10 gate(s) with 10 worker(s) from 12 local default worker(s) of 16 CPU(s).
+run-gates: start native addon
+run-gates: start Host Typert
+run-gates: PASS native addon (0.78s)
+run-gates: PASS Host Typert (11.86s)
+run-gates: start host compiler
+run-gates: PASS host compiler (9.99s)
+run-gates: start Host bundle
+run-gates: start host aggregate check
+run-gates: PASS Host bundle (40.37s)
+run-gates: start Desktop bundle
+run-gates: PASS Desktop bundle (2.91s)
+run-gates: start client compiler
+run-gates: PASS client compiler (4.62s)
+run-gates: start Client bundle
+run-gates: start client aggregate check
+run-gates: PASS client aggregate check (73.09s)
+run-gates: PASS Client bundle (77.99s)
+run-gates: start Web build
+
+Verified processes from the four stalled task trees:
+
+ProcessId ParentProcessId Name        CreationDate
+--------- --------------- ----        ------------
+    19616           36276 cmd.exe     2026/12/6 1:09:39
+    34028           19616 node.EXE    2026/12/6 1:09:40
+    12440           34028 node.EXE    2026/12/6 1:09:40
+    25676           12440 node.EXE    2026/12/6 1:10:04
+    29820           35820 node.exe    2026/12/6 1:10:58
+     9740           29820 cmd.exe     2026/12/6 1:10:59
+    20548            9740 node.EXE    2026/12/6 1:10:59
+    18172           20548 node.EXE    2026/12/6 1:10:59
+    13840           18172 node.EXE    2026/12/6 1:10:59
+    19420           18172 node.EXE    2026/12/6 1:10:59
+    18488           18172 node.EXE    2026/12/6 1:10:59
+    18284           18172 node.EXE    2026/12/6 1:10:59
+     5184           18172 node.EXE    2026/12/6 1:10:59
+    22284           13840 cmd.exe     2026/12/6 1:11:00
+    11876           19420 cmd.exe     2026/12/6 1:11:00
+    12476           18488 cmd.exe     2026/12/6 1:11:00
+    30108           22284 node.EXE    2026/12/6 1:11:00
+    15452           11876 node.EXE    2026/12/6 1:11:00
+     7592           12476 node.EXE    2026/12/6 1:11:00
+    36884           18284 cmd.exe     2026/12/6 1:11:00
+    29212            5184 cmd.exe     2026/12/6 1:11:00
+    37732           36884 node.EXE    2026/12/6 1:11:00
+    12752           29212 node.EXE    2026/12/6 1:11:00
+    17240           30108 node.EXE    2026/12/6 1:11:00
+    20468           15452 node.EXE    2026/12/6 1:11:00
+    36684            7592 node.EXE    2026/12/6 1:11:00
+     4716           37732 node.EXE    2026/12/6 1:11:00
+    35092           12752 node.EXE    2026/12/6 1:11:00
+    32320           20468 esbuild.exe 2026/12/6 1:11:01
+     3188           36684 esbuild.exe 2026/12/6 1:11:01
+    27404           35092 esbuild.exe 2026/12/6 1:11:01
+    12312           20468 esbuild.exe 2026/12/6 1:11:11
+    37760           38736 cmd.exe     2026/12/6 1:11:14
+    36868           37760 node.EXE    2026/12/6 1:11:14
+    38880           36868 node.EXE    2026/12/6 1:11:25
+    16128           36868 node.EXE    2026/12/6 1:11:25
+    38296           36868 node.EXE    2026/12/6 1:11:25
+    36424           36868 node.EXE    2026/12/6 1:11:25
+    19744           18172 node.EXE    2026/12/6 1:11:36
+    27700           19744 cmd.exe     2026/12/6 1:11:37
+     6884           27700 node.EXE    2026/12/6 1:11:37
+    20364            6884 node.EXE    2026/12/6 1:11:38
+    37516           20364 esbuild.exe 2026/12/6 1:11:38
+    38804           18172 node.EXE    2026/12/6 1:11:50
+    12352           38804 cmd.exe     2026/12/6 1:11:51
+    16328           12352 node.EXE    2026/12/6 1:11:51
+     4628           16328 node.EXE    2026/12/6 1:11:52
+    38644            4628 esbuild.exe 2026/12/6 1:11:52
+     2376           18172 node.EXE    2026/12/6 1:12:09
+    24472           12440 node.EXE    2026/12/6 1:12:10
+    18992            2376 cmd.exe     2026/12/6 1:12:10
+    22552           18992 node.EXE    2026/12/6 1:12:10
+    19304           22552 node.EXE    2026/12/6 1:12:10
+    22136           17240 node.EXE    2026/12/6 1:12:11
+    37616           19304 esbuild.exe 2026/12/6 1:12:11
+    29292           24472 cmd.exe     2026/12/6 1:12:11
+    37296           29292 node.EXE    2026/12/6 1:12:11
+    25976            3676 git.exe     2026/12/6 1:23:01
+    19992           25976 sh.exe      2026/12/6 1:23:02
+    22520           19992 sh.exe      2026/12/6 1:23:02
+
+
+
+The first serial launch failed before pnpm started because the temporary launcher pointed to a removed Codex runtime. The launcher was regenerated against the installed Node 24.22.3 runtime. The repository build used its installed Node 24.15.0 dependency where `pnpm` selected it.
+
+Rerun: DSH_GATE_CONCURRENCY=1 pnpm run build
+Web build PASS (8.69s). Host aggregate check PASS (93.00s). Client aggregate check PASS (32.76s).
+10 passed, 0 failed, 0 skipped in 251.67s. Full output: logs/m1-final-build.txt.

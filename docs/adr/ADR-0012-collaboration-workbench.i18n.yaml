@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/adr/ADR-0012-collaboration-workbench.md
 /adr-0012-collaboration-workbench:
-  en: c2d10b34aeb09059
-  zh: 6df2e3bcd606b7ef
+  en: bd75c5fd7f2b9889
+  zh: 9dea48c9ef7fb507
 /adr-0012-collaboration-workbench/context:
   en: 4f3c29e65c415c7b
   zh: 12be8425dd95f10e
 /adr-0012-collaboration-workbench/decision:
-  en: cb827d0d604baea4
-  zh: b69d866eec01ac0e
+  en: ba041fe09a6c327f
+  zh: 98d9d49ba8c32541
 /adr-0012-collaboration-workbench/delivery-and-evidence:
-  en: a32f58b1700e6f7b
-  zh: a902184cb4bf1a1a
+  en: 0c41fc9f134cb669
+  zh: 9bdb94ae6595e376

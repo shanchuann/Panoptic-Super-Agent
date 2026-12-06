@@ -5,14 +5,16 @@ import { createHash, randomUUID } from 'node:crypto'
 import { relative, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
-import type {} from '@deepseek-ai/dsh-user-approval/types'
+import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-jobs'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
+import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, type ToolExecutionSuccess, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
+import { projectChildClosure, type ProjectTaskId } from '@deepseek-ai/dsh-workspace/types'
 
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
@@ -20,6 +22,16 @@ const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo
 const JOB_QUERIES = new Set(['job_list', 'job_output'])
 const FILE_TOOLS = new Set(['edit', 'write'])
 const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
+const MEMBER_ADMIN_TOOLS = new Set([
+  'spawn_teammate', 'interrupt_agent', 'plugin_manager', 'plugin_market',
+  'cordis_define', 'cordis_run', 'cordis_stop', 'cordis_undefine',
+  'subagent', 'subagent_fork',
+  'project_plan', 'project_task', 'project_verify', 'project_review_operation', 'project_remember',
+])
+const TEAM_TOOLS = new Set(['spawn_teammate', 'interrupt_agent', 'send_message', 'list_agents', 'wait_agent',
+  'team_task_create', 'team_task_list', 'team_task_get', 'team_task_update'])
+const SANDBOX_OVERRIDE = z.object({ sandbox_permissions: z.string() })
+const FORCE_CHILDREN = z.object({ force_children: z.literal(true) })
 const WRITE_INPUT = z.object({ file_path: z.string(), content: z.string() })
 const FILE_INPUT = z.object({ file_path: z.string(), sandbox_permissions: z.string().optional() })
 
@@ -32,21 +44,22 @@ async function projectTool<T>(operation: () => Promise<T>): Promise<T> {
     return await operation()
   } catch (error) {
     if (!(error instanceof ProjectCommandError)) throw error
-    const { from, to, reason } = error
+    const { from, to, reason, children } = error
     const guidance = reason === 'retry-limit-reached'
       ? 'Inspect the recorded results with the user before deciding whether to revise the plan.' : undefined
-    throw new HarnessError(JSON.stringify({ from, to, reason, guidance }), error.code, { cause: error })
+    throw new HarnessError(JSON.stringify({ from, to, reason, guidance, children }), error.code, { cause: error })
   }
 }
 
 const PROJECT_LIMIT = 'project-limit'
 const PROJECT_LIMIT_MESSAGE = 'The project Run reached its execution limit.'
 
-function runEndReason(reason: TurnEndReason): 'completed' | 'user' | 'disposed' | 'error' | 'interrupted' | typeof PROJECT_LIMIT {
+function runEndReason(reason: TurnEndReason): 'completed' | 'user' | 'disposed' | 'error' | 'interrupted' | typeof PROJECT_LIMIT | typeof projectChildClosure {
   if (reason.kind === 'aborted') {
     if (reason.reason.kind === 'user') return 'user'
     if (reason.reason.kind === 'disposed') return 'disposed'
     if (reason.reason.kind === 'hook' && reason.reason.reason === PROJECT_LIMIT) return PROJECT_LIMIT
+    if (reason.reason.kind === 'hook' && reason.reason.reason === projectChildClosure) return projectChildClosure
     return 'error'
   }
   if (reason.kind === 'completed' || reason.kind === 'interrupted') return reason.kind
@@ -67,6 +80,9 @@ function renderReceipt(_args: object, value: object): [{ type: 'text'; text: str
   return [{ type: 'text', text: JSON.stringify(value) }]
 }
 
+const PROJECT_APPROVAL_REASON = 'Project operation requires explicit approval'
+const PROJECT_APPROVAL_DISPLAY = { en: 'Review this operation before the project continues.', zh: '请确认这项操作后再继续项目。' }
+
 const WORK_POLICY = `Work in this project's primary conversation. Use the lightest route that fulfils the request.
 For an explanation, status question, or analysis, answer directly. Inspect files if useful. Do not create a plan or modify files.
 For a clearly authorized, localized change with a straightforward check, make the targeted change and verify it. Skip formal planning and delegation.
@@ -86,7 +102,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
   const registry = ctx.get('workspaceRegistry')
   if (registry === undefined || registry.projects === undefined) return
   const projects = registry.projects
-  const projectId = projects.ownerOf(agent.id)
+  const directProject = projects.ownerOf(agent.id)
+  const leadId = directProject === undefined ? agent.session.header.parentSession : agent.id
+  if (leadId === undefined) return
+  const teamActor = () => ctx.get('projectTeamIdentity')?.actorOf(agent.id, leadId)
+  const isMember = directProject === undefined && teamActor()?.role === 'member'
+  const projectId = directProject ?? (isMember ? projects.ownerOf(leadId) : undefined)
   if (projectId === undefined) return
   const workspace = registry.get(projectId)
   if (workspace === undefined) return
@@ -97,7 +118,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     const receipts = new Map<string, ToolExecutionSuccess['value']>()
     scope.on('tools/result', (exec, result) => {
       if (exec.parent === undefined && exec.agent?.id === agent.id && !result.isError
-        && projects.pending(projectId).some(item => item.state === 'executing' && item.callId === exec.rootCallId)
+        && projects.pending(projectId, agent.id).some(item => item.state === 'executing' && item.callId === exec.rootCallId)
         && Buffer.byteLength(JSON.stringify(result.value)) <= 64 * 1024) {
         receipts.set(exec.rootCallId, result.value)
       }
@@ -118,7 +139,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       if (reason === 'disposed') return
       const { turn } = event.data
       const jobs = scope.get('jobs')
-      if ((reason === 'user' || reason === PROJECT_LIMIT) && jobs !== undefined) {
+      if ((reason === 'user' || reason === PROJECT_LIMIT || reason === projectChildClosure) && jobs !== undefined) {
         const project = projects.readProject(projectId)
         const runs = new Set(project?.runs.filter(run => run.sessionId === agent.id && run.turn === turn
           && (run.status === 'running' || run.status === 'paused'
@@ -153,6 +174,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           }))
         }
       }
+      if (reason === projectChildClosure || (isMember && reason === 'completed')) return
       await projects.finishTurn(projectId, {
         commandId: agent.id + ':' + String(event.seq), correlationId: agent.id,
         actor: reason === 'user' ? 'local-owner' : agent.id, sessionId: agent.id, turn,
@@ -180,9 +202,11 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       if (call?.type !== 'tool/call' || !await scope.sessions.flush(agent.session)) {
         throw new HarnessError('The project command has no saved tool call. Inspect the conversation before continuing.', 'PROJECT_SOURCE_UNAVAILABLE')
       }
+      const actor = teamActor()
       return {
         commandId: agent.id + ':' + String(call.seq), correlationId: agent.id, actor: agent.id,
         sessionId: agent.id, turn: call.data.turn, step: call.data.step, seq: call.seq,
+        ...(actor === undefined ? {} : { teamActor: actor }),
       }
     }
     const authorizationFor = async (callId: ToolRunContext['rootCallId']) => {
@@ -192,6 +216,10 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       const allowed = observation.events.some(event => event.type === 'approval/decided'
         && event.seq > request.seq && event.data.id === request.data.id && event.data.outcome === 'allowed-once')
       return allowed ? request.data.id : undefined
+    }
+    const currentApprovalPolicy = async () => {
+      using observation = await scope.sessionQuery.observeSession(agent.id)
+      return observation.events.findLast(event => event.type === 'approval/policy' && agent.session.isOwnSeq(event.seq))
     }
     const rootTarget = async (signal?: AbortSignal) => {
       const path = scope.fs.processPathFromHostPath(workspace.path)
@@ -224,8 +252,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       return actual?.bytes === expected.bytes && actual.sha256 === expected.sha256
     }
 
-    const reconcile = async (events: readonly SessionEvent[]): Promise<void> => {
-      for (const item of projects.pending(projectId)) {
+    const reconcile = async (sessionId: Agent['id'], events: readonly SessionEvent[]): Promise<void> => {
+      for (const item of projects.pending(projectId, sessionId)) {
         if (item.callId !== undefined && item.state === 'pending') {
           await projects.reconcileOperation(projectId, item.id, 'failed', 'not-dispatched')
           continue
@@ -263,14 +291,38 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     const activeTurns = new Set(projects.readProject(projectId)?.runs.flatMap(run =>
       run.sessionId === agent.id && run.turn !== undefined
         && (run.status === 'queued' || run.status === 'provisioning' || run.status === 'running') ? [run.turn] : []))
-    if (activeTurns.size > 0 || projects.pending(projectId).length > 0) {
+    if (activeTurns.size > 0 || projects.pending(projectId, agent.id).length > 0) {
       using observation = await scope.sessionQuery.observeSession(agent.id)
-      await reconcile(observation.events)
+      await reconcile(agent.id, observation.events)
       for (const event of observation.events) {
         if (event.type === 'turn/end' && activeTurns.has(event.data.turn)) await finishTurn(event)
       }
     }
-    await projects.interruptRuns(projectId, agent.id)
+    if (!isMember) {
+      await projects.interruptRuns(projectId, agent.id)
+      if (ctx.get('projectTeamIdentity') !== undefined) {
+        const record = projects.readProject(projectId)
+        const members = new Set<Agent['id']>()
+        for (const run of record?.runs ?? []) {
+          if (run.endedAt === undefined && run.sessionId !== undefined && run.sessionId !== agent.id) members.add(run.sessionId)
+        }
+        for (const operation of projects.pending(projectId)) {
+          if (operation.teamActor?.role === 'member') members.add(operation.teamActor.sessionId)
+        }
+        for (const member of members) {
+          if (scope.agents.get(member) !== undefined) continue
+          let events: readonly SessionEvent[] = []
+          try {
+            using observation = await scope.sessionQuery.observeSession(member)
+            events = observation.events
+          } catch (error) {
+            if (!(error instanceof SessionQueryError) || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error
+          }
+          await reconcile(member, events)
+          await projects.interruptRuns(projectId, member)
+        }
+      }
+    }
     const stopForLimit = () => agent.cancel({ kind: 'hook', reason: PROJECT_LIMIT }, { keepInbox: true })
     const checkToolLimit = async (exec: Pick<ToolRunContext, 'agent' | 'signal'>): Promise<boolean> => {
       const requested = position
@@ -301,7 +353,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       name: 'panoptic-project',
       order: scope.systemPrompt.getSectionOrder('DEPLOYMENT_PERSONA_SUFFIX'),
       interpolate: false,
-      text: WORK_POLICY,
+      text: isMember ? 'Work on your assigned team task in this project. Use the project artifact tool to attach evidence. Ask the Lead to coordinate with other members. The project Host may ask its owner to authorize project operations one at a time. Do not request sandbox escalation.' : WORK_POLICY,
     }))
     scope.effect(() => scope.systemPrompt.context({
       name: 'panoptic-project-state',
@@ -320,23 +372,63 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     }))
 
     scope.on('tools/pre-execute', async (exec, next) => {
+      if (exec.agent?.id === agent.id && isMember && (teamActor()?.role !== 'member' || MEMBER_ADMIN_TOOLS.has(exec.name)
+        || SANDBOX_OVERRIDE.safeParse(exec.arguments).success)) {
+        const source = await commandFor(exec.rootCallId)
+        await projects.recordDenial(projectId, source, exec.name, 'member-authority-denied')
+        return { kind: 'deny', reason: 'This project action requires the Lead or the project owner.', info: {
+          name: 'ProjectAuthorityDenied', code: 'member-authority-denied',
+        } }
+      }
       if (await checkToolLimit(exec)) return { kind: 'deny', reason: PROJECT_LIMIT_MESSAGE }
       const decision = await next()
       if (decision.kind !== 'allow' || exec.agent?.id !== agent.id) return decision
       if (registry.get(projectId) === undefined) return { kind: 'deny', reason: 'project registration was removed' }
-      if (exec.name !== 'project_review_operation'
-        && (INSPECTION_TOOLS.has(exec.name) || PROJECT_TOOLS.has(exec.name))) return decision
+      const forceChildren = ['project_plan', 'project_task', 'project_verify'].includes(exec.name)
+        && FORCE_CHILDREN.safeParse(exec.arguments).success
+      if (exec.name !== 'project_review_operation' && !forceChildren
+        && (INSPECTION_TOOLS.has(exec.name) || PROJECT_TOOLS.has(exec.name)
+          || (teamActor() !== undefined && TEAM_TOOLS.has(exec.name)))) return decision
       if (FILE_TOOLS.has(exec.name)) {
         const input = FILE_INPUT.safeParse(exec.arguments)
         if (!input.success) return { kind: 'deny', reason: 'enter a valid file path' }
         const cwd = await scope.workingDirectory.ensure(agent, exec.signal)
         const target = await scope.fs.resolve(input.data.file_path, { cwd, signal: exec.signal })
         const root = await rootTarget(exec.signal)
-        if (input.data.sandbox_permissions === undefined && root !== undefined && scope.fs.contains(root, target)) return decision
+        if (root !== undefined && scope.fs.contains(root, target)) {
+          if (!isMember && input.data.sandbox_permissions === undefined) return decision
+        } else if (isMember) {
+          const source = await commandFor(exec.rootCallId)
+          await projects.recordDenial(projectId, source, exec.name, 'member-write-outside-workspace')
+          return { kind: 'deny', reason: 'Choose a file inside the current project.' }
+        }
       }
-      return { kind: 'ask', reason: 'Project operation requires explicit approval', displayReason: {
-        en: 'Review this operation before the project continues.', zh: '请确认这项操作后再继续项目。',
-      } }
+      if (isMember && teamActor()?.role === 'member') {
+        const approval = scope.get('approval')
+        if (approval?.overrideOf(agent.session) === 'never') {
+          const policy = await currentApprovalPolicy()
+          if (policy?.type === 'approval/policy' && policy.data.policy === 'never' && policy.data.source === 'delegation'
+            && projects.ownerOf(leadId) === projectId && teamActor()?.role === 'member') {
+            const source = await commandFor(exec.rootCallId)
+            const runs = projects.readProject(projectId)?.runs.filter(run => run.sessionId === agent.id && run.status === 'running')
+            const run = runs?.length === 1 ? runs[0] : undefined
+            if (source.teamActor?.role !== 'member' || run === undefined) {
+              return { kind: 'deny', reason: 'Assign an active project task before requesting owner approval.' }
+            }
+            const { outcome, timedOut } = await approval.requestDelegatedProjectOperation({
+              agent, toolName: exec.name, callId: exec.callId, signal: exec.signal,
+              reason: PROJECT_APPROVAL_REASON, displayReason: PROJECT_APPROVAL_DISPLAY,
+            })
+            await projects.recordTeamApproval(projectId, run.id, source, timedOut ? 'timed-out' : outcome)
+            if (outcome === 'cancelled' && !timedOut) return { kind: 'cancel' }
+            if (outcome === 'allowed-once' && projects.ownerOf(leadId) === projectId && teamActor()?.role === 'member'
+              && projects.readProject(projectId)?.runs.some(current => current.id === run.id && current.status === 'running'
+                && current.sessionId === agent.id && current.turn === run.turn) === true) return decision
+            return { kind: 'deny', reason: 'The project operation requires an active team membership and owner approval.' }
+          }
+        }
+      }
+      return { kind: 'ask', reason: PROJECT_APPROVAL_REASON, displayReason: PROJECT_APPROVAL_DISPLAY }
     })
 
     scope.on('tools/execute', async (exec, next) => {
@@ -348,7 +440,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         }
       }
       if (exec.parent !== undefined || exec.agent?.id !== agent.id
-        || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name) || PROJECT_TOOLS.has(exec.name)) return next()
+        || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name) || PROJECT_TOOLS.has(exec.name)
+        || (teamActor() !== undefined && TEAM_TOOLS.has(exec.name))) return next()
       await settlements
       const source = await commandFor(exec.rootCallId)
       const key = hash(source.commandId)
@@ -396,11 +489,18 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
       const id = randomUUID()
       const authorization = await authorizationFor(exec.rootCallId)
+      const actor = teamActor()
+      if (isMember && (actor?.role !== 'member' || projects.ownerOf(leadId) !== projectId
+        || authorization === undefined)) {
+        throw new HarnessError('The project operation requires an active team membership and owner approval.', 'PROJECT_REVIEW_APPROVAL_REQUIRED')
+      }
       await projectTool(() => projects.begin(projectId, {
         id, tool: exec.name, argsHash: hash(JSON.stringify(exec.arguments)), idempotencyKey: key,
         callId: exec.rootCallId, turn: source.turn, step: source.step,
         ...(target === undefined ? {} : { target }), ...(inputHash === undefined ? {} : { inputHash }),
-        ...(authorization === undefined ? {} : { authorization }), ...(expectedFile === undefined ? {} : { expectedFile }),
+        ...(actor === undefined ? {} : { teamActor: actor }),
+        ...(authorization === undefined ? {} : { authorization, ...(actor === undefined ? {} : { approver: 'local-owner' as const }) }),
+        ...(expectedFile === undefined ? {} : { expectedFile }),
       }, agent.id))
       exec.signal.throwIfAborted()
       await projectTool(() => projects.dispatchOperation(projectId, id))
@@ -427,10 +527,23 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       },
     })))
 
+    const forceChildrenParameter = !isMember && ctx.get('projectTeamIdentity') !== undefined ? {
+      force_children: { type: 'boolean' as const, description: 'Request owner approval to stop and close open team tasks first.' },
+    } : {}
+    const requireForcedClosure = async (exec: ToolRunContext, reason: 'cancelled' | 'superseded') => {
+      if (await authorizationFor(exec.rootCallId) === undefined) {
+        throw new HarnessError('The project owner must approve closing child tasks.', 'PROJECT_REVIEW_APPROVAL_REQUIRED')
+      }
+      const team = ctx.get('projectTeamIdentity')
+      if (team === undefined) throw new HarnessError('Enable the project workbench to close child tasks.', 'PROJECT_SOURCE_UNAVAILABLE')
+      return (parentId: ProjectTaskId) => team.closeChildren(leadId, parentId, reason)
+    }
+
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_plan',
       description: 'Create or revise the ordered plan for a substantial request. Skip for questions and small changes.',
       parameters: {
+        ...forceChildrenParameter,
         goal: { type: 'string', required: true },
         constraints: { type: 'array', required: true, items: { type: 'string' } },
         steps: { type: 'array', required: true, items: { type: 'object', additionalProperties: false, properties: {
@@ -445,7 +558,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         exec.signal.throwIfAborted()
         const draft = projectPlanInput.parse(args)
         const { seq, ...command } = await commandFor(exec.rootCallId)
-        const plan = await projectTool(() => projects.plan(projectId, draft, seq, command))
+        const closeChildren = args.force_children === true ? await requireForcedClosure(exec, 'superseded') : undefined
+        const plan = await projectTool(() => projects.plan(projectId, draft, seq, command, closeChildren))
         return { revision: plan.revision, steps: plan.steps.length }
       },
     })))
@@ -454,6 +568,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       name: 'project_task',
       description: 'Start or continue a task, retry a failed task or a blocked task whose missing inputs are supplied, list missing inputs with block, or abandon it with cancel. Use the current plan revision and task position.',
       parameters: {
+        ...forceChildrenParameter,
         action: { type: 'string', enum: ['start', 'retry', 'block', 'cancel'], required: true },
         revision: { type: 'integer', required: true },
         step: { type: 'integer', required: true, description: 'Zero-based task position.' },
@@ -484,9 +599,11 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
             throw new ProjectCommandError(task.status, 'ready', 'task-is-not-retryable')
           }
           const to = args.action === 'block' ? 'blocked' : args.action === 'retry' ? 'ready' : 'cancelled'
+          const closeChildren = to === 'cancelled' && args.force_children === true
+            ? await requireForcedClosure(exec, 'cancelled') : undefined
           const updated = await projects.transitionTask(projectId, task.id, {
             to, ...(to === 'blocked' && args.missing !== undefined ? { missing: [...args.missing] } : {}),
-          }, source)
+          }, source, closeChildren)
           return { taskId: task.id, status: updated.status, ...(updated.runId === undefined ? {} : { runId: updated.runId }) }
         })
       },
@@ -528,6 +645,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       parameters: {
         revision: { type: 'integer', required: true },
         step: { type: 'integer', required: true, description: 'Zero-based position in the ordered plan.' },
+        ...forceChildrenParameter,
         result_seq: { type: 'integer' },
       },
       output: { schema: { type: 'object', additionalProperties: false, properties: {
@@ -555,7 +673,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         const { seq: callSeq, ...command } = await commandFor(exec.rootCallId)
         if (seq >= callSeq) throw new HarnessError('Cite an inspection that finished before this command.', 'PROJECT_SOURCE_UNAVAILABLE')
         const receipt = { seq, callSeq: call.seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) }
-        await projectTool(() => projects.verify(projectId, revision, step, receipt, command))
+        const closeChildren = args.force_children === true ? await requireForcedClosure(exec, 'cancelled') : undefined
+        await projectTool(() => projects.verify(projectId, revision, step, receipt, command, closeChildren))
         return { revision, step, evidence: seq }
       },
     })))

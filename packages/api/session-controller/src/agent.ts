@@ -138,6 +138,13 @@ export class ApiSessionAgentController {
    */
   initialize(): void {
     const ctx = this.ctx
+    ctx.on('agent/created', async ({ agent }) => {
+      const parent = agent.session.header.parentSession
+      if (parent !== undefined && ctx.get('workspaceRegistry')?.projects.ownerOf(parent) !== undefined
+        && ctx.get('projectTeamIdentity')?.actorOf(agent.id, parent)?.role === 'member') {
+        await this.installProject(agent.ctx, agent)
+      }
+    })
     ctx.typert.lookups.configure('agent', async (sessionId: SessionId) => {
       const found = await this.resolveAgent(sessionId)
       if ('error' in found) throw found.error
@@ -266,7 +273,10 @@ export class ApiSessionAgentController {
   }
 
   private async installProject(ctx: Context, agent: Agent): Promise<void> {
-    if (ctx.get('workspaceRegistry')?.projects?.ownerOf(agent.id) === undefined) return
+    const projects = ctx.get('workspaceRegistry')?.projects
+    const parent = agent.session.header.parentSession
+    if (projects?.ownerOf(agent.id) === undefined && (parent === undefined || projects?.ownerOf(parent) === undefined
+      || this.ctx.get('projectTeamIdentity')?.actorOf(agent.id, parent)?.role !== 'member')) return
     const installed = this.projectInstallations.get(agent)
     if (installed !== undefined) return installed
     const installation = installProjectConversation(ctx, agent)

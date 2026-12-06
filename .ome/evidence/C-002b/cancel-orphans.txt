@@ -1,0 +1,9 @@
+Get-CimInstance Win32_Process for ProcessId 31508, 9900
+Before cancellation:
+"ProcessId","ParentProcessId","Name"
+"31508","3636","pwsh.exe"
+"9900","31508","pwsh.exe"
+After cancellation:
+""
+Run 1c824647-7c6b-4985-a16a-66d8ff9b1f57: cancelled. No running or stopping job. Marker file absent.
+The member answered the next message. After reopening the project, the Run remained cancelled.

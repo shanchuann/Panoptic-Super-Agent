@@ -33,6 +33,8 @@ export function ConversationContent(props: ConversationContentProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const pendingInteraction = useSessionStatus(snapshot =>
     sessionId === undefined ? undefined : snapshot.get(sessionId)?.pendingInteraction)
+  const historyApproval = historyOpen && pendingInteraction?.kind === 'approval'
+    && 'projectMemberOperation' in pendingInteraction && pendingInteraction.projectMemberOperation === true
   const inputState = useInput(s => s)
   const cwd = useSessions(s => sessionId === undefined ? undefined : s.byId[sessionId]?.cwd)
   const workspaces = useWorkspaces(s => s)
@@ -175,7 +177,7 @@ export function ConversationContent(props: ConversationContentProps) {
 
   const composer = renderSlotChain(
     'conversation.composer',
-    { sessionId, session, pendingInteraction },
+    { sessionId, session, pendingInteraction: historyOpen ? undefined : pendingInteraction },
     { fallback: composerBar, fallbackOnly: sessionId === undefined, overlay: true },
   )
 
@@ -214,6 +216,7 @@ export function ConversationContent(props: ConversationContentProps) {
           </>
         ) : sessionId === undefined ? null : <Views />}
         {composerSeat}
+        {historyApproval && renderSlotChain('conversation.composer', { sessionId, session, pendingInteraction })}
       </div>
       {historyOpen ? null : <WidthControls container={body} phase={phase} />}
     </div>

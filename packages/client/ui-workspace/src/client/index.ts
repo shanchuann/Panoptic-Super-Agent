@@ -81,7 +81,7 @@ export type {
   WorkspacePickerInjected, WorkspacePickerProps,
 } from './contract/slots.ts'
 export type { WorkspaceKey } from './locales.ts'
-export type { WorkbenchRead, WorkbenchSnapshot, WorkbenchSource } from './project-workbench.ts'
+export type { WorkbenchEvent, WorkbenchProjection, WorkbenchRead, WorkbenchSnapshot, WorkbenchSource } from './project-workbench.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface GlobalStandardProps {
@@ -183,6 +183,13 @@ export function apply(ctx: Context): void {
     ctx.layout.selectPanel(null)
   }
   if (projectHome) ctx.inject(['remote.workspace'], (graphCtx) => {
+    let workbenchSession: Context['remote']['session'] | undefined
+    graphCtx.inject(['remote.session'], (sessionCtx) => {
+      sessionCtx.effect(() => {
+        workbenchSession = sessionCtx.remote.session
+        return () => { workbenchSession = undefined }
+      })
+    })
     graphCtx.inject(['projectWorkbench'], (workbenchCtx) => {
       const source = workbenchCtx.projectWorkbench.snapshot
       const publish = (snapshot: WorkbenchSnapshot): void => {
@@ -216,6 +223,12 @@ export function apply(ctx: Context): void {
       label: () => graphText('balanceNav'),
       inject: () => ({ hooks: { projectSelection: graphSelection } }),
     }, ProjectAccountSettings))
+    const readWorkbenchRecords = async (workspaceId: WorkspaceId, signal: AbortSignal) => {
+      if (workbenchSession === undefined) return null
+      const result = await workbenchSession.workbenchRecords(workspaceId, signal)
+      if (!result.ok) throw new Error(result.error.message)
+      return result.value
+    }
     graphCtx.slots.inject('conversation.projectGraph', () => {
       return graphCtx.slots.register({ name: 'conversation.projectGraph', locale: 'projectGraph', inject: () => ({
         hooks: { projectGraphSelection: graphSelection, projectCamera, projectView, workbenchSnapshot },
@@ -229,6 +242,7 @@ export function apply(ctx: Context): void {
           openHistory: (workspaceId: WorkspaceId) => { projectView.set({ workspaceId, kind: 'timeline', returnTo: 'workbench' }) },
           openSession: (session: SessionTarget, seq?: number) => { uiWorkspace.openSession(session, seq ?? null) },
           retry: (workspaceId: WorkspaceId) => { graphCtx.get('projectWorkbench')?.retry(workspaceId) },
+          readRecords: readWorkbenchRecords,
         },
         openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => {
           void uiWorkspace.openProjectTrace(id, seq, node).catch((error: unknown) => { console.warn('project conversation could not open:', error) })

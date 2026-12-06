@@ -60,6 +60,8 @@ export interface ApprovalDetailOwnerProps {
 
 /** Client-visible fields of an approval request projected through Remote Events. */
 export interface ApprovalPresentationRequest {
+  /** Whether the Host admitted this project member operation to owner review. */
+  readonly projectMemberOperation?: true
   /** Tool requesting the decision. */
   readonly toolName: string
   /** Tool call correlated with the request. */
@@ -88,6 +90,8 @@ export class PendingApproval {
   readonly key: string
   /** Tool requesting the decision. */
   readonly toolName: string
+  /** Host-approved presentation of this request in read-only project history. */
+  readonly projectMemberOperation: true | undefined
   /** Correlated Tool call, when supplied by the asker. */
   readonly callId: ToolCallId | undefined
   /** Human-readable reason supplied by the asker. */
@@ -113,6 +117,7 @@ export class PendingApproval {
     nextApprovalKey += 1
     this.key = `approval:${String(nextApprovalKey)}`
     this.toolName = request.toolName
+    this.projectMemberOperation = request.projectMemberOperation
     this.callId = request.callId
     this.reason = request.reason
     this.displayReason = request.displayReason

@@ -1,0 +1,2 @@
+$ tsx scripts/verify-translation-pairing.ts packages/interaction/user-approval/README.md packages/api/session-controller/README.md
+verify-translation-pairing: 2 named pair(s) consistent; the corpus-wide check still runs in doc-sync.

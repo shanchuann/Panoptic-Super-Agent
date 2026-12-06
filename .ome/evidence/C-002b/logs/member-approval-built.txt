@@ -1,0 +1,28 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-1a-recovery
+
+ ❯ apps/web/tests/project-workbench.e2e.ts (3 tests | 1 failed | 2 skipped) 7228ms
+   × records a member write under the assigned Run and reconciles the Run after restart 7227ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart
+Error: EEXIST: file already exists, symlink 'C:\Users\15375\AppData\Local\Temp\superagent-1a-recovery\packages\experimental\agent-team-profile' -> 'C:\Users\15375\AppData\Local\Temp\pcs-team-recovery-ZfS2Iw\workspace\.dsh-home\profiles\scaffold\node_modules\@deepseek-ai\dsh-experimental-agent-team-profile'
+ ❯ apps/web/tests/scaffold.ts:763:7
+    761|       const installedLink = join(profileDir, 'node_modules', manifest.…
+    762|       await mkdir(dirname(installedLink), { recursive: true })
+    763|       await symlink(packageDir, installedLink, 'junction')
+       |       ^
+    764|       return {
+    765|         packageName: manifest.name,
+ ❯ launchWebScaffold apps/web/tests/scaffold.ts:753:44
+ ❯ apps/web/tests/project-workbench.e2e.ts:324:23
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 2 skipped (3)
+   Start at  00:06:25
+   Duration  11.82s (transform 1.57s, setup 0ms, import 4.37s, tests 7.23s, environment 0ms)

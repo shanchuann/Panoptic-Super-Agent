@@ -1,0 +1,2 @@
+$ tsx scripts/verify-translation-pairing.ts docs/subsystems/approval.md docs/subsystems/session.md docs/subsystems/workspace.md docs/adr/ADR-0012-collaboration-workbench.md docs/persistence-catalog.md docs/persistence-changes/2026-12-05-workbench-message-truncation.md packages/api/session-controller/README.md packages/bundle/web-app/README.md packages/interaction/user-approval/README.md
+verify-translation-pairing: 9 named pair(s) consistent; the corpus-wide check still runs in doc-sync.

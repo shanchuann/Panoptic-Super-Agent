@@ -452,6 +452,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when no turn is open or either audit event fails before the session append commit point.'],
       },
       {
+        signature: 'async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome; timedOut: boolean }>',
+        description: 'Ask for a verified project member operation without switching the session policy. The Host caller must verify live project membership and that the current override is the delegation pin. The request follows the usual audit and cancellation rules and requires a fresh decision for this operation.',
+        parameters: [{ name: 'req', description: 'the operation already admitted to project owner review.' }],
+        returns: 'the one-shot outcome and whether the owner response deadline expired.',
+      },
+      {
         signature: 'overrideOf(session: Session): ApprovalPolicy | undefined',
         description: 'Read the session override without applying the configured default.',
         parameters: [{ name: 'session', description: 'session whose log supplies the override.' }],
@@ -2075,6 +2081,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'projectTeamIdentity',
+    summary: 'Host provider for the optional project\'s Team membership.',
+    description: 'Host provider for the optional project\'s Team membership.',
+    methods: [
+      {
+        signature: 'actorOf(sessionId: SessionId, leadId: SessionId): ProjectTeamActor | undefined',
+        description: 'Resolve the actor from the live Lead roster.',
+        parameters: [{ name: 'sessionId', description: 'Exact Session id published by the Host Agent registry.' }, { name: 'leadId', description: 'Candidate Lead from the immutable parent, or the Session itself.' }],
+        returns: 'The actor, if the enabled Team recognizes the Session.',
+      },
+      {
+        signature: 'closeChildren(leadId: SessionId, parentId: ProjectTaskId, reason: \'cancelled\' | \'superseded\'): Promise<void>',
+        description: 'Drain active owners and settle the mapped child tasks before parent closure.',
+        parameters: [{ name: 'leadId', description: 'Primary Session authorizing child cleanup.' }, { name: 'parentId', description: 'Project task whose child work must close.' }, { name: 'reason', description: 'The owner approved cancellation or a replacement plan.' }],
+      },
+    ],
+  },
+  {
     key: 'ptcRuntime',
     summary: 'Registers one `ctx.ptcRuntime` implementation.',
     description: 'Registers one `ctx.ptcRuntime` implementation. Program, budget, abort, and substrate failures resolve in PtcRunResult; only Service Definition contract misuse rejects. Implementations bridge structured-cloneable bindings, materialize each declared namespace rejection class, treat programs as hostile peers, isolate distinct state owners, and terminate and await in-flight runs during disposal.',
@@ -2261,6 +2285,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Resolve or resume one ordinary Session for another Host API domain.',
         parameters: [{ name: 'sessionId', description: 'Session identity whose Agent owns the operation.' }],
         returns: 'the live Agent or the stable Session-domain failure.',
+      },
+      {
+        signature: '@Remote(\'workbenchRecords\') workbenchRecords(workspaceId: WorkspaceId, signal: AbortSignal): SessionWorkbenchRecords | null',
+        description: 'Read existing project audit and member evidence without resuming a Session.',
+        parameters: [{ name: 'workspaceId', description: 'Project selected in the enabled collaboration workbench.' }, { name: 'signal', description: 'Browser read lifetime.' }],
+        returns: 'The latest project records, or null when collaboration is unavailable.',
       },
       {
         signature: '@Remote(\'list\') async list(_request: SessionListRequest, signal: AbortSignal): Promise<SessionListValue>',
@@ -5089,7 +5119,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ApprovalRequestEvent',
-    declaration: 'export interface ApprovalRequestEvent {\n    readonly agent: Agent;\n    readonly toolName: string;\n    readonly callId?: ToolCallId;\n    readonly reason?: string;\n    readonly displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    readonly signal?: AbortSignal;\n}',
+    declaration: 'export interface ApprovalRequestEvent {\n    readonly projectMemberOperation?: true;\n    readonly agent: Agent;\n    readonly toolName: string;\n    readonly callId?: ToolCallId;\n    readonly reason?: string;\n    readonly displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    readonly signal?: AbortSignal;\n}',
   },
   {
     name: 'ArchiveSessionOptions',
@@ -5557,7 +5587,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'CreateTeamTaskRequest',
-    declaration: 'export interface CreateTeamTaskRequest {\n    readonly subject: string;\n    readonly description: string;\n    readonly blockedBy?: readonly TeamTaskId[];\n    readonly writeScopes?: readonly string[];\n}',
+    declaration: 'export interface CreateTeamTaskRequest {\n    readonly parentTaskId?: string;\n    readonly subject: string;\n    readonly description: string;\n    readonly blockedBy?: readonly TeamTaskId[];\n    readonly writeScopes?: readonly string[];\n}',
   },
   {
     name: 'CreateWorktreeRequest',
@@ -6888,6 +6918,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectArtifactStatus = \'draft\' | \'candidate\' | \'verified\' | \'delivered\' | \'rejected\';',
   },
   {
+    name: 'ProjectCommand',
+    declaration: 'export type ProjectCommand = z.infer<typeof command>;',
+  },
+  {
+    name: 'ProjectEvidence',
+    declaration: 'export type ProjectEvidence = z.infer<typeof sourceEvidence>;',
+  },
+  {
     name: 'ProjectionChangeListener',
     declaration: 'export type ProjectionChangeListener = (session: Session, key: Extract<keyof SessionProjectionMap, string>, value: unknown, seq: SessionSeq) => void;',
   },
@@ -6925,7 +6963,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async initialize(): Promise<void>;\n    async reserve(workspaceId: WorkspaceId, selectExisting?: () => Promise<SessionId | undefined>): Promise<SessionId>;\n    ownerOf(id: SessionId): WorkspaceId | undefined;\n    context(id: WorkspaceId): {\n        plan: ProjectPlan | undefined;\n        decisions: z.infer<typeof decision>[];\n        pendingOperations: Pick<ProjectOperation, \'id\' | \'tool\'>[];\n        recentOperations: Pick<ProjectOperation, \'id\' | \'tool\' | \'state\' | \'expectedFile\'>[];\n    };\n    pending(id: WorkspaceId): ProjectOperation[];\n    verifiedWrite(id: WorkspaceId, expected: NonNullable<ProjectOperation[\'expectedFile\']>): boolean;\n    async begin(id: WorkspaceId, intent: Omit<ProjectOperation, \'state\'>, executor?: string): Promise<void>;\n    async settle(id: WorkspaceId, operationId: string, state: \'returned\' | \'verified-file\' | \'reviewed\'): Promise<void>;\n    async dispatchOperation(id: WorkspaceId, operationId: string): Promise<void>;\n    async reconcileOperation(id: WorkspaceId, operationId: string, state: \'committed\' | \'failed\' | \'unknown\', reason: string, resultRef?: ProjectToolReference, commandFailed: boolean = false): Promise<void>;\n    async reviewOperation(id: WorkspaceId, operationId: string, findings: string, app /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n    async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId, reason: \'completed\' | \'superseded\' | \'cancelled\' | \'deleted\', command: ProjectCommand, receipt?: ProjectEvidence): Promise<void>;\n    async releaseTeamTask(id: WorkspaceId, childId: ProjectTaskId, command: ProjectCommand, stopOwner?: () => Promise<void>): Promise<void>;\n    async initialize(): Promise<void>;\n    async reserve(workspaceId: WorkspaceId, selectExisting?: () => Promise<SessionId | undefined>): Promise<SessionId>;\n    ownerOf(id: SessionId): WorkspaceId | undefined;\n    context(id: WorkspaceId): {\n        plan: ProjectPlan | undefined;\n        decisions: z.infer<typeof decision>[];\n        pendingOperations: Pick<ProjectOperation, \'id\' | \'tool\'>[];\n        recentOperations: Pick< /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectRunId',
@@ -6936,6 +6974,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectRunStatus = \'queued\' | \'provisioning\' | \'running\' | \'paused\' | \'succeeded\' | \'failed\' | \'limit_stopped\' | \'cancelled\' | \'timed_out\';',
   },
   {
+    name: 'ProjectTask',
+    declaration: 'export type ProjectTask = z.infer<typeof task>;',
+  },
+  {
     name: 'ProjectTaskId',
     declaration: 'export type ProjectTaskId = Branded<\'ProjectTaskId\'>;',
   },
@@ -6944,8 +6986,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectTaskStatus = \'backlog\' | \'ready\' | \'assigned\' | \'running\' | \'waiting_input\' | \'verifying\' | \'done\' | \'blocked\' | \'cancelled\' | \'failed\';',
   },
   {
-    name: 'ProjectToolReference',
-    declaration: 'export interface ProjectToolReference {\n    readonly callId: string;\n    readonly seq: number;\n}',
+    name: 'ProjectTeamActor',
+    declaration: 'export interface ProjectTeamActor {\n    readonly sessionId: SessionId;\n    readonly teamId: SessionId;\n    readonly role: \'lead\' | \'member\';\n}',
   },
   {
     name: 'PromptAssembly',
@@ -7982,6 +8024,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionWireHeader',
     declaration: 'export interface SessionWireHeader {\n    readonly version: number;\n    readonly id: SessionId;\n    readonly createdAt: number;\n    readonly cwd?: string;\n    readonly parentSession?: SessionId;\n    readonly isSeeded: boolean;\n    readonly origin?: \'subagent\';\n    readonly delegationDepth?: number;\n    readonly agentPreset?: string;\n}',
+  },
+  {
+    name: 'SessionWorkbenchRecord',
+    declaration: 'export interface SessionWorkbenchRecord {\n    readonly id: string;\n    readonly kind: \'task\' | \'approval\' | \'artifact\' | \'recovery\' | \'limit\';\n    readonly at: number;\n    readonly action: string;\n    readonly detail?: string;\n    readonly taskId?: ProjectTaskId;\n    readonly sessionId?: SessionId;\n    readonly seq?: number;\n}',
+  },
+  {
+    name: 'SessionWorkbenchRecords',
+    declaration: 'export interface SessionWorkbenchRecords {\n    readonly lead: SessionId;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
   },
   {
     name: 'SessionWorkspacePathApplication',

@@ -1,0 +1,7 @@
+The first pre-push hook ran pnpm run typecheck after adding an explicit projection return annotation. It rejected the optional wire field before any remote update:
+
+packages/experimental/agent-team/src/index.ts(106,45): error TS2769: No overload matches this call.
+Property 'wire' is optional in type 'ProjectionDefinition<"teamWorkbench", WorkbenchState>' but required in the browser-visible registration overload.
+run-gates: 1 passed, 1 failed, 3 skipped in 16.24s.
+
+The retry narrows the explicit annotation to require the wire field already returned by the function.

@@ -41,6 +41,9 @@ function currentPlanOf(record: ProjectRecord | undefined): ProjectPlan | undefin
   return record?.plans.findLast(item => item.sourceSessionId === undefined || item.sourceSessionId === record.sessionId)
 }
 
+type ChildClosure = (parentId: ProjectTaskId) => Promise<void>
+type ChildCheck = typeof requireClosedChildren
+
 interface RunLimits {
   readonly maxStepsPerRun: number
   readonly maxRunDurationMs: number
@@ -62,6 +65,138 @@ export class ProjectRegistry {
    */
   constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => { title: string } | undefined,
     private readonly limits: RunLimits, private readonly now: () => number) {}
+
+  /**
+   * Record a denied command without creating a pending side effect.
+   * @param id - Project Workspace identity.
+   * @param command - Durable position and actor of the rejected command.
+   * @param action - Tool or command rejected by the Host.
+   * @param reason - Stable authorization denial code.
+   */
+  async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void> {
+    await this.change(id, command, 'authority', action, current => [
+      appendAudit(current, command, 'authority.denied', action, undefined, undefined, reason), undefined,
+    ])
+  }
+
+  /**
+   * Attribute one owner decision to the member command and its Run.
+   * @param id - Project Workspace.
+   * @param runId - Run that requested approval.
+   * @param command - Member operation identity and source tool position.
+   * @param outcome - Outcome of the owner's decision window.
+   */
+  async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand,
+    outcome: 'allowed-once' | 'rejected' | 'timed-out' | 'cancelled' | 'unavailable'): Promise<void> {
+    await this.change(id, command, 'approval', runId, current => [
+      appendAudit(current, { ...command, actor: 'local-owner' }, 'approval.decided', runId, undefined, outcome), undefined,
+    ])
+  }
+
+  /**
+   * Bind a Team task to an existing project task before exposing it to members.
+   * @param id - Project Workspace identity.
+   * @param binding - Team-local id, parent task and initial work label.
+   * @param command - Command attribution.
+   * @returns The child project task that owns the Team task's Runs.
+   */
+  bindTeamTask(id: WorkspaceId, binding: { teamTaskId: string; parentTaskId: ProjectTaskId; title: string },
+    command: ProjectCommand): Promise<ProjectTask> {
+    return this.change(id, command, 'team-task', binding.teamTaskId, (current) => {
+      const existing = current.tasks.find(item => item.teamTask?.id === binding.teamTaskId)
+      if (existing !== undefined) {
+        if (existing.teamTask?.parentTaskId !== binding.parentTaskId || existing.title !== binding.title) {
+          throw new ProjectCommandError(existing.status, 'bind', 'team-task-already-bound')
+        }
+        return [current, existing]
+      }
+      const parent = requireTask(current, binding.parentTaskId, 'bind')
+      if (parent.teamTask !== undefined || parent.status === 'done' || parent.status === 'cancelled') {
+        throw new ProjectCommandError(parent.status, 'bind', 'team-task-parent-unavailable')
+      }
+      const at = this.now()
+      const child = taskSchema.parse({
+        ...command, id: randomUUID(), projectId: id, goalId: parent.goalId, title: binding.title,
+        status: 'ready', acceptance: parent.acceptance, blockedBy: [], evidence: [], createdAt: at, updatedAt: at,
+        teamTask: { id: binding.teamTaskId, parentTaskId: parent.id },
+      })
+      return [appendAudit({ ...current, tasks: [...current.tasks, child] }, command, 'team-task.bound', child.id), child]
+    })
+  }
+
+  /**
+   * Close a Team child after its owner's work has stopped and settled.
+   * @param id - Project Workspace identity.
+   * @param childId - Mapped project child.
+   * @param reason - Durable resolution of the Team child.
+   * @param command - Command attribution.
+   * @param receipt - Saved member result required for completion.
+   */
+  async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId,
+    reason: 'completed' | 'superseded' | 'cancelled' | 'deleted', command: ProjectCommand,
+    receipt?: ProjectEvidence): Promise<void> {
+    await this.change(id, command, 'team-task', childId, (current) => {
+      const task = requireTask(current, childId, reason)
+      const link = task.teamTask
+      if (link === undefined) throw new ProjectCommandError(task.status, reason, 'team-task-mapping-required')
+      if (link.closeReason === reason) return [current, undefined]
+      if (link.closeReason !== undefined) throw new ProjectCommandError(task.status, reason, 'team-task-already-closed')
+      const attempts = current.runs.filter(item => item.taskId === task.id)
+      if (current.operations.some(item => outstandingOperation(item) && attempts.some(run => run.id === item.runId))) {
+        throw new ProjectCommandError(task.status, reason, 'unresolved-child-operation')
+      }
+      const active = attempts.find(item => isActiveRun(item.status))
+      let record = current
+      let closed = task
+      if (reason === 'completed') {
+        if (active?.status !== 'running' || receipt === undefined || receipt.sessionId !== active.sessionId) {
+          throw new ProjectCommandError(task.status, reason, 'team-completion-evidence-required')
+        }
+        record = moveRun(record, active, 'succeeded', command).record
+        const verified = moveTask(record, { ...task, evidence: [...task.evidence, sourceEvidence.parse(receipt)] },
+          { to: 'verifying' }, command)
+        const done = moveTask(verified.record, verified.task, { to: 'done' }, command)
+        record = done.record
+        closed = done.task
+      } else {
+        if (active !== undefined) record = moveRun(record, active, 'cancelled', command, reason).record
+        if (task.status !== 'cancelled') {
+          const cancelled = moveTask(record, task, { to: 'cancelled' }, command)
+          record = cancelled.record
+          closed = cancelled.task
+        }
+      }
+      return [appendAudit(replaceTask(record, { ...closed, teamTask: { ...link, closeReason: reason } }), command,
+        'team-task.closed', childId, undefined, undefined, reason), undefined]
+    })
+  }
+
+  /**
+   * Release the current or most recent Team attempt while keeping the work item open.
+   * @param id - Project Workspace identity.
+   * @param childId - Mapped project child.
+   * @param command - Command attribution.
+   * @param stopOwner - Drain the current executor before releasing its assignment.
+   */
+  async releaseTeamTask(id: WorkspaceId, childId: ProjectTaskId, command: ProjectCommand,
+    stopOwner?: () => Promise<void>): Promise<void> {
+    const release = (current: ProjectRecord): [ProjectRecord, void] => [this.releaseTeamAttempt(current, childId, command), undefined]
+    return this.changeAfterPreparation(id, command, 'team-task', childId, release, stopOwner)
+  }
+
+  private releaseTeamAttempt(current: ProjectRecord, childId: ProjectTaskId, command: ProjectCommand): ProjectRecord {
+    const task = requireTask(current, childId, 'release')
+    const run = current.runs.find(item => item.id === task.runId)
+    if (task.teamTask === undefined || task.teamTask.closeReason !== undefined || run === undefined) {
+      throw new ProjectCommandError(task.status, 'release', 'team-run-required')
+    }
+    if (current.operations.some(item => item.runId === run.id && outstandingOperation(item))) {
+      throw new ProjectCommandError(task.status, 'release', 'unresolved-child-operation')
+    }
+    const record = isActiveRun(run.status) ? moveRun(current, run, 'cancelled', command, 'released').record : current
+    const ready = { ...task, status: 'ready' as const, updatedAt: this.now() }
+    return appendAudit(replaceTask(record, ready), command, 'team-task.released', childId, task.status, ready.status)
+  }
 
   /** Open the registry before Workspace consumers can dispatch commands. */
   async initialize(): Promise<void> {
@@ -142,10 +277,14 @@ export class ProjectRegistry {
   /**
    * List calls whose external outcome still needs reconciliation.
    * @param id - Workspace identity.
+   * @param executor - Optional Session whose pending operations are being reconciled.
    * @returns persisted pending operations in invocation order.
    */
-  pending(id: WorkspaceId): ProjectOperation[] {
-    return structuredClone(this.visibleRecord(id)?.operations.filter(outstandingOperation) ?? [])
+  pending(id: WorkspaceId, executor?: SessionId): ProjectOperation[] {
+    const current = this.visibleRecord(id)
+    if (current === undefined) return []
+    return structuredClone(current.operations.filter(item => outstandingOperation(item) && (executor === undefined
+      || operationSession(current, item) === executor)))
   }
 
   /**
@@ -179,6 +318,13 @@ export class ProjectRegistry {
         : current.runs.filter(run => run.executor === executor && run.status === 'running')
       if (matching.length > 1) throw new ProjectCommandError('running', 'pending', 'run-attribution-ambiguous')
       const runId = intent.runId ?? matching[0]?.id
+      if (intent.teamActor?.role === 'member') {
+        const run = runId === undefined ? undefined : requireRun(current, runId, 'pending')
+        if (run === undefined || run.sessionId !== intent.teamActor.sessionId
+          || requireTask(current, run.taskId, 'pending').teamTask === undefined) {
+          throw new ProjectCommandError('inactive', 'pending', 'active-team-run-required')
+        }
+      }
       if (runId !== undefined && requireRun(current, runId, 'pending').status !== 'running') {
         throw new ProjectCommandError('inactive', 'pending', 'run-not-executing')
       }
@@ -333,6 +479,7 @@ export class ProjectRegistry {
     outcome: 'committed' | 'failed' | 'unknown', value?: ProjectOperation['resultValue'], commandFailed: boolean = false): Promise<void> {
     await this.updateExecution(id, (current) => {
       const operation = current.operations.findLast(item => (item.state === 'executing' || item.state === 'pending') && item.callId === ref.callId
+        && operationSession(current, item) === position.sessionId
         && (item.turn === undefined || item.turn === position.turn) && (item.step === undefined || item.step === position.step))
       const next = operation === undefined ? current : replaceOperation(current, {
         ...operation, resultRef: ref,
@@ -363,11 +510,14 @@ export class ProjectRegistry {
    * @returns Whether the current turn must stop.
    */
   async guardRun(id: WorkspaceId, position: ProjectPosition, boundary: 'step' | 'tool'): Promise<boolean> {
-    const matches = (run: ProjectRun) => run.sessionId === position.sessionId && run.turn === position.turn
+    const record = this.visibleRecord(id)
+    const teamTasks = new Set(record?.tasks.filter(task => task.teamTask !== undefined).map(task => task.id))
+    const matches = (run: ProjectRun) => run.sessionId === position.sessionId && (run.turn === position.turn
+      || (run.status === 'running' && teamTasks.has(run.taskId)))
     const stopped = (run: ProjectRun) => run.status === 'limit_stopped'
       && (run.reason === 'step-limit' || run.reason === 'duration-limit')
     const newStep = (run: ProjectRun) => run.checkpoint?.turn !== position.turn || run.checkpoint.step !== position.step
-    if (!this.visibleRecord(id)?.runs.some(run => matches(run) && (run.status === 'running' || stopped(run)))) return false
+    if (!record?.runs.some(run => matches(run) && (run.status === 'running' || stopped(run)))) return false
     let stop = false
     await this.updateExecution(id, (current) => {
       if (current.runs.some(run => matches(run) && stopped(run))) {
@@ -399,7 +549,7 @@ export class ProjectRegistry {
       }
       if (boundary === 'tool' || active.length === 0) return current
       const runs = current.runs.map(run => matches(run) && run.status === 'running' && newStep(run)
-        ? { ...run, steps: (run.steps ?? 0) + 1 } : run)
+        ? { ...run, turn: position.turn, steps: (run.steps ?? 0) + 1 } : run)
       return runs.some((run, index) => run !== current.runs[index])
         ? checkpointRuns({ ...current, runs }, position) : current
     })
@@ -437,14 +587,19 @@ export class ProjectRegistry {
    * @param draft - Validated objective, constraints, and ordered tasks.
    * @param fromSeq - The primary Session's tool call position; replay returns the same plan.
    * @param command - Attribution; omit for trusted local callers without a Session command.
+   * @param closeChildren - Approved closure to run after plan validation, if required.
    * @returns the saved revision.
    */
   plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number,
-    command: ProjectCommand = localCommand(id)): Promise<ProjectPlan> {
-    return this.change(id, command, 'plan', id, (current) => {
+    command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure): Promise<ProjectPlan> {
+    return this.changeWithChildClosure(id, command, 'plan', id, closeChildren, (current, checkChildren) => {
       const same = current.plans.find(item => item.sourceSessionId === undefined && item.fromSeq === fromSeq)
       if (same !== undefined) return [current, same]
       const active = new Set(current.runs.filter(run => isActiveRun(run.status)).map(run => run.taskId))
+      const currentRevision = currentPlanOf(current)?.revision
+      for (const task of current.tasks.filter(item => item.plan !== undefined && item.plan.revision === currentRevision)) {
+        checkChildren(current, task, 'revise')
+      }
       if (current.tasks.some(task => task.plan !== undefined && active.has(task.id))) {
         throw new ProjectCommandError('running', 'revise', 'finish-active-plan-runs')
       }
@@ -480,10 +635,11 @@ export class ProjectRegistry {
    * @param step - Zero-based position in the ordered plan.
    * @param receipt - Validated Session result with inspection call position for a conversation-driven Run.
    * @param command - Attribution; omit for trusted local callers without a Session command.
+   * @param closeChildren - Approved closure to run after verification validation, if required.
    */
   async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence> & { callSeq?: number },
-    command: ProjectCommand = localCommand(id)): Promise<void> {
-    await this.change(id, command, 'verification', id, (current) => {
+    command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure): Promise<void> {
+    await this.changeWithChildClosure(id, command, 'verification', id, closeChildren, (current, checkChildren) => {
       const { callSeq, ...savedEvidence } = receipt
       const latest = current.plans.at(-1)
       const stepToVerify = latest?.steps[step]
@@ -499,6 +655,7 @@ export class ProjectRegistry {
       const task = current.tasks.find(item => item.plan?.revision === revision && item.plan.step === step)
       let record = current
       if (task !== undefined) {
+        checkChildren(current, task, 'done')
         if (task.status === 'done' && stepToVerify.evidence?.seq === receipt.seq && stepToVerify.evidence.sha256 === receipt.sha256) {
           return [current, undefined]
         }
@@ -613,11 +770,14 @@ export class ProjectRegistry {
    * @param taskId - Task in that project.
    * @param request - Requested state, optional readiness dependencies, and required missing items for waiting or blocking.
    * @param command - Command attribution.
+   * @param closeChildren - Approved closure to run after transition validation, if required.
    * @returns the updated task.
    */
-  transitionTask(id: WorkspaceId, taskId: ProjectTaskId, request: ProjectTaskTransition, command: ProjectCommand): Promise<ProjectTask> {
-    return this.change(id, command, 'task', taskId, (current) => {
+  transitionTask(id: WorkspaceId, taskId: ProjectTaskId, request: ProjectTaskTransition, command: ProjectCommand,
+    closeChildren?: ChildClosure): Promise<ProjectTask> {
+    return this.changeWithChildClosure(id, command, 'task', taskId, closeChildren, (current, checkChildren) => {
       const task = requireTask(current, taskId, request.to)
+      if (request.to === 'done' || request.to === 'cancelled') checkChildren(current, task, request.to)
       const active = current.runs.find(run => run.taskId === taskId && isActiveRun(run.status))
       if (request.to === 'running' && active?.status !== 'running') {
         throw new ProjectCommandError(task.status, request.to, 'run-required')
@@ -641,6 +801,7 @@ export class ProjectRegistry {
    * @param taskId - Ready task for immediate execution, or assigned task for queuing.
    * @param input - Executor, optional model, queue state, and primary Session start-call event position.
    * @param command - Command attribution.
+   * @param reassign - For a Team reassignment, attribute the release and drain the old executor after validating the replacement.
    * @returns the durable run. This command does not execute tools.
    */
   startRun(id: WorkspaceId, taskId: ProjectTaskId, input: {
@@ -648,11 +809,16 @@ export class ProjectRegistry {
     model?: string
     initial?: 'queued' | 'running'
     startSeq?: number
-  }, command: ProjectCommand): Promise<ProjectRun> {
-    return this.change(id, command, 'task', taskId, (current) => {
+  }, command: ProjectCommand, reassign?: { stopOwner: () => Promise<void>; command: ProjectCommand }): Promise<ProjectRun> {
+    return this.changeAfterPreparation(id, command, 'task', taskId, (before) => {
+      const current = reassign === undefined ? before : this.releaseTeamAttempt(before, taskId, reassign.command)
       const state = input.initial ?? 'running'
       const task = requireTask(current, taskId, state)
       const active = current.runs.find(run => run.taskId === taskId && isActiveRun(run.status))
+      if (task.teamTask !== undefined && (task.teamTask.closeReason !== undefined
+        || current.runs.some(run => run.sessionId === command.sessionId && run.taskId !== taskId && isActiveRun(run.status)))) {
+        throw new ProjectCommandError(task.status, state, 'team-executor-unavailable')
+      }
       if (state === 'running' && active?.status === 'paused' && task.status === 'waiting_input'
         && input.executor === active.executor && command.sessionId === active.sessionId) {
         const resumed = moveRun(current, active, 'running', command)
@@ -675,7 +841,7 @@ export class ProjectRegistry {
       if (state === 'running') next = moveTask(next, assigned, { to: 'running' }, command).record
       else next = replaceTask(next, assigned)
       return [next, run]
-    })
+    }, reassign?.stopOwner)
   }
 
   private attemptsRemaining(current: ProjectRecord, task: ProjectTask): number {
@@ -841,7 +1007,7 @@ export class ProjectRegistry {
     return this.change(id, source, 'artifact', artifactId, (current) => {
       const active = current.runs.filter(run => run.status === 'running' && run.sessionId === source.sessionId && run.turn === source.turn)
       const run = active.length === 1 ? active[0] : undefined
-      if (run === undefined || current.sessionId !== source.sessionId) {
+      if (run === undefined || (current.sessionId !== source.sessionId && requireTask(current, run.taskId, 'artifact').teamTask === undefined)) {
         throw new ProjectCommandError('absent', 'draft', 'active-run-required')
       }
       const previous = current.artifacts.findLast(item => item.path === file.path)
@@ -977,6 +1143,39 @@ export class ProjectRegistry {
     }
   }
 
+  private async changeWithChildClosure<T>(id: WorkspaceId, command: ProjectCommand, entity: string, target: string,
+    closeChildren: ChildClosure | undefined, transform: (current: ProjectRecord, check: ChildCheck) => [ProjectRecord, T]): Promise<T> {
+    const apply = (current: ProjectRecord) => transform(current, requireClosedChildren)
+    if (closeChildren === undefined) return this.change(id, command, entity, target, apply)
+    const parents = new Set<ProjectTaskId>()
+    const collect: ChildCheck = (current, task, to) => {
+      try {
+        requireClosedChildren(current, task, to)
+      } catch (error) {
+        if (!(error instanceof ProjectCommandError) || error.reason !== 'open-team-tasks') throw error
+        parents.add(task.id)
+      }
+    }
+    await this.change(id, command, entity, target, (current) => {
+      transform(current, collect)
+      return [current, undefined]
+    })
+    for (const parent of parents) await closeChildren(parent)
+    return this.change(id, command, entity, target, apply)
+  }
+
+  private async changeAfterPreparation<T>(id: WorkspaceId, command: ProjectCommand, entity: string, target: string,
+    transform: (current: ProjectRecord) => [ProjectRecord, T], prepare?: () => Promise<void>): Promise<T> {
+    if (prepare !== undefined) {
+      await this.change(id, command, entity, target, (current) => {
+        transform(current)
+        return [current, undefined]
+      })
+      await prepare()
+    }
+    return this.change(id, command, entity, target, transform)
+  }
+
   private async change<T>(id: WorkspaceId, command: ProjectCommand, entity: string, target: string,
     transform: (current: ProjectRecord) => [ProjectRecord, T]): Promise<T> {
     this.assertRegistered(id)
@@ -1016,6 +1215,13 @@ function requireTask(current: ProjectRecord, taskId: ProjectTaskId, to: string):
   const task = current.tasks.find(item => item.id === taskId)
   if (task === undefined) throw new ProjectCommandError('absent', to, 'task-not-found')
   return task
+}
+
+function requireClosedChildren(current: ProjectRecord, task: ProjectTask, to: string): void {
+  const children = current.tasks.filter(item => item.teamTask?.parentTaskId === task.id
+    && (item.teamTask.closeReason === undefined || current.runs.some(run => run.taskId === item.id && isActiveRun(run.status))))
+  if (children.length > 0) throw new ProjectCommandError(task.status, to, 'open-team-tasks',
+    children.map(({ id, status, runId }) => ({ id, status, runId })))
 }
 
 function requireRun(current: ProjectRecord, runId: ProjectRunId, to: string): ProjectRun {
@@ -1093,6 +1299,8 @@ function validateArchive(archive: ProjectArchive): void {
   const goals = new Set(archive.goals.map(item => item.id))
   const tasks = new Set(archive.tasks.map(item => item.id))
   const attempts = new Map(archive.runs.map(item => [item.id, item]))
+  const teamIds = new Set<string>()
+  const tasksById = new Map(archive.tasks.map(item => [item.id, item]))
   const active = new Set<ProjectTaskId>()
   if (archive.goals.some(item => item.projectId !== archive.projectId)) reject('invalid-reference')
   for (const run of archive.runs) {
@@ -1105,6 +1313,15 @@ function validateArchive(archive: ProjectArchive): void {
   for (const task of archive.tasks) {
     if (task.projectId !== archive.projectId || !goals.has(task.goalId)
       || (task.runId !== undefined && attempts.get(task.runId)?.taskId !== task.id)) reject('invalid-reference')
+    const link = task.teamTask
+    if (link !== undefined) {
+      const parent = tasksById.get(link.parentTaskId)
+      if (parent === undefined || parent.teamTask !== undefined || teamIds.has(link.id)) reject('invalid-team-task-mapping')
+      teamIds.add(link.id)
+      if ((link.closeReason === 'completed' && task.status !== 'done')
+        || (link.closeReason !== undefined && link.closeReason !== 'completed' && task.status !== 'cancelled')
+        || (link.closeReason !== undefined && active.has(task.id))) reject('invalid-team-task-state')
+    }
     const activeRun = task.runId === undefined ? undefined : attempts.get(task.runId)
     if (active.has(task.id) && (activeRun === undefined || !isActiveRun(activeRun.status))) reject('invalid-run-state')
     if ((task.status === 'running' || task.status === 'waiting_input') && !active.has(task.id)) reject('invalid-task-state')
@@ -1133,6 +1350,10 @@ function validateArchive(archive: ProjectArchive): void {
 }
 
 const noProjectWrite = Symbol('project record unchanged')
+
+function operationSession(current: ProjectRecord, operation: ProjectOperation): SessionId {
+  return operation.teamActor?.sessionId ?? current.runs.find(run => run.id === operation.runId)?.sessionId ?? current.sessionId
+}
 
 function outstandingOperation(operation: ProjectOperation): boolean {
   return operation.state === 'pending' || operation.state === 'executing' || operation.state === 'unknown'

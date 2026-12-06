@@ -1,0 +1,2 @@
+$ tsx scripts/gen-cordis-catalog.ts
+gen-cordis-catalog: 125 artifact(s) computed, 3 written.

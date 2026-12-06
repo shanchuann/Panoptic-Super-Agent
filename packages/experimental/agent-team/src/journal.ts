@@ -7,7 +7,6 @@ import type { SessionEventMap, SessionId } from '@deepseek-ai/dsh-session'
 import type { TeamEventType, TeamProjectionState, TeamState } from './projection.ts'
 
 type AppendTeamEvent = <T extends TeamEventType>(type: T, data: SessionEventMap[T]) => void
-type MutableTeamEventType = 'team/member' | 'team/task'
 
 /** Owns per-Lead transaction order and committed Team event publication. */
 export class TeamJournal {
@@ -60,7 +59,7 @@ export class TeamJournal {
    * @param type - Team event discriminant.
    * @param data - payload correlated with the event type.
    */
-  async appendAndFlush<T extends MutableTeamEventType>(
+  async appendAndFlush<T extends TeamEventType>(
     root: Agent,
     type: T,
     data: SessionEventMap[T],

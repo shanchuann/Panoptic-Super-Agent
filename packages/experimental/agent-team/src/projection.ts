@@ -2,7 +2,6 @@
 
 import { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
-import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, SessionEventMap, SessionId } from '@deepseek-ai/dsh-session'
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type {
@@ -14,6 +13,7 @@ import type {
   TeamProjection,
   TeamTaskSnapshot,
   TeamTaskView,
+  TeamTimelineBlock,
 } from './types.ts'
 import {
   TeamId as toTeamId,
@@ -34,7 +34,7 @@ const teamTaskIdSchema = z.string().min(1).refine((value) => {
 }, { message: 'numeric task id suffix must be a safe integer' }).transform(value => toTeamTaskId(value))
 const teamMessageIdSchema = z.string().min(1).transform(value => toTeamMessageId(value))
 
-const coreContentBlockTypes = new Set(['text', 'reasoning', 'image', 'tool-call', 'tool-result'])
+const coreContentBlockTypes = new Set(['text', 'reasoning', 'image', 'tool-call', 'tool-result', 'team-message-truncation'])
 const imageAttachmentSchema = z.object({
   attachmentId: z.string().min(1),
   mediaType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/gif']),
@@ -46,7 +46,7 @@ const imageAttachmentSchema = z.object({
 
 // Validate the listed variants; retired tool-result tags cannot enter the
 // merge-extensible fallback for JSON-decoded plugin content.
-const contentBlockSchema: z.ZodType<ContentBlock> = z.lazy(() => z.union([
+const contentBlockSchema: z.ZodType<TeamTimelineBlock> = z.lazy(() => z.union([
   z.object({ type: z.literal('text'), text: z.string() }).strict(),
   z.object({ type: z.literal('reasoning'), text: z.string() }).strict(),
   z.object({ type: z.literal('image'), attachment: imageAttachmentSchema }).strict(),
@@ -56,13 +56,15 @@ const contentBlockSchema: z.ZodType<ContentBlock> = z.lazy(() => z.union([
     name: z.string(),
     arguments: z.string(),
   }).strict(),
+  z.object({ type: z.literal('team-message-truncation'), truncated: z.literal(true),
+    storedChars: nonNegativeSafeInteger.max(500), originalBytes: positiveSafeInteger.min(2049) }).strict(),
   // Keep unknown JSON objects by reference; loose-object parsing drops their own __proto__ keys.
-  z.custom<ContentBlock>((value) => {
+  z.custom<TeamTimelineBlock>((value) => {
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return false
     const type = (value as { type?: unknown }).type
     return typeof type === 'string' && type.length > 0 && !coreContentBlockTypes.has(type)
   }),
-])) as z.ZodType<ContentBlock>
+])) as z.ZodType<TeamTimelineBlock>
 
 const teamMemberSnapshotSchema = z.object({
   id: sessionIdSchema,

@@ -157,6 +157,8 @@ export interface Config {
    * prompting (the deterministic CI/unattended stance).
    */
   readonly policy?: ApprovalPolicy
+  /** Maximum seconds to wait for the owner of a delegated project operation. */
+  readonly projectOperationTimeout?: number
 }
 
 /**
@@ -169,6 +171,7 @@ export class ApprovalService extends Service {
 
   static Config: z<Config> = z.object({
     policy: z.union(['ask', 'never'] as const).default('ask'),
+    projectOperationTimeout: z.number().step(1).min(1).max(2_147_483).default(120),
   })
 
   private approvalProjectionHandle!: ProjectionHandle<ApprovalState>
@@ -240,6 +243,25 @@ export class ApprovalService extends Service {
    *   append commit point.
    */
   async request(req: ApprovalRequest): Promise<ApprovalOutcome> {
+    return await this.requestWithPolicy(req, false)
+  }
+
+  /**
+   * Ask for a verified project member operation without switching the session policy.
+   * The Host caller must verify live project membership and that the current
+   * override is the delegation pin. The request follows the usual audit and
+   * cancellation rules and requires a fresh decision for this operation.
+   * @param req - the operation already admitted to project owner review.
+   * @returns the one-shot outcome and whether the owner response deadline expired.
+   */
+  async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome; timedOut: boolean }> {
+    const deadline = AbortSignal.timeout((this.config.projectOperationTimeout ?? 120) * 1000)
+    const signal = req.signal === undefined ? deadline : AbortSignal.any([req.signal, deadline])
+    const outcome = await this.requestWithPolicy({ ...req, signal, projectMemberOperation: true }, true)
+    return { outcome, timedOut: outcome === 'cancelled' && deadline.aborted && signal.reason === deadline.reason }
+  }
+
+  private async requestWithPolicy(req: ApprovalRequest, reviewDelegatedOperation: boolean): Promise<ApprovalOutcome> {
     const session = req.agent.session
     if (!this.approvalStateOf(session).turnOpen) {
       throw new Error(
@@ -255,7 +277,7 @@ export class ApprovalService extends Service {
       ...req.callId !== undefined ? { callId: req.callId } : {},
       ...req.reason !== undefined ? { reason: req.reason } : {},
     })
-    const outcome = await this.decide(req, session)
+    const outcome = await this.decide(req, session, reviewDelegatedOperation)
     session.append('approval/decided', { id, outcome })
     return outcome
   }
@@ -288,17 +310,14 @@ export class ApprovalService extends Service {
    * Dispatch the waterfall, contained and raced against the request signal.
    * @param req - the borrowed public request.
    * @param session - the request agent's session used for policy lookup.
+   * @param reviewDelegatedOperation - whether the Host verified this operation for project owner review.
    * @returns the normalized closed outcome.
    */
-  private async decide(req: ApprovalRequest, session: Session): Promise<ApprovalOutcome> {
+  private async decide(req: ApprovalRequest, session: Session, reviewDelegatedOperation: boolean): Promise<ApprovalOutcome> {
     const signal = req.signal
     if (signal?.aborted) return 'cancelled'
-    // The 'never' policy is decided HERE, before any dispatch: a listener
-    // registered with `prepend: true` after this service mounts would sit
-    // ahead of any gate LISTENER, so a listener-shaped gate cannot keep the
-    // documented promise that 'never' rejects deterministically regardless
-    // of registration order — only the service's own request path can.
-    if (this.effectivePolicy(session) === 'never') return 'rejected'
+    // Ordinary requests under 'never' reject before any answerer, including prepended listeners.
+    if (!reviewDelegatedOperation && this.effectivePolicy(session) === 'never') return 'rejected'
     // Enter the promise chain BEFORE dispatching: a listener that throws
     // SYNCHRONOUSLY (before its first await) must land in the same rejection
     // path as an async one — `Promise.resolve(call())` would let it escape

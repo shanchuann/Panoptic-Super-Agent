@@ -46,6 +46,7 @@ async function answerApproval(
   if (sessionId === undefined) return next()
   const pending = new PendingApproval(sessionId, {
     toolName: request.toolName,
+    ...(request.projectMemberOperation === true ? { projectMemberOperation: true } : {}),
     ...(request.callId === undefined
       ? {}
       : { callId: request.callId }),

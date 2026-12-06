@@ -1,0 +1,10 @@
+# Apply after the experimental Agent Teams profile bundle is enabled.
+- id: agent-team
+  disabled: false
+  inject: [workspaceRegistry]
+  config:
+    enabled: true
+    maxMembers: 8
+    maxTasks: 256
+    maxMessageBytes: 65536
+    disposalTimeoutMs: 5000

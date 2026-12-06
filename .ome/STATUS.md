@@ -5,6 +5,10 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
+## 2026-12-06 协作工作台 M1 验收
+
+`codex/workbench-1b` 在 PR #120 提供真实团队投影、成员 Run 与账本。成员只读历史中的审批卡复用现有审批组件。浏览器回放覆盖批准一次、拒绝和超时，项目审计记录成员、团队、Run 与所有者。Windows 集成回放验证取消后 PowerShell 父子进程退出，成员可继续接收消息，重启后 Run 保持 `cancelled`。评审修复覆盖父任务预检、失败改派保留原 Run 和重启后重新分派。工作台保持默认关闭。见 [C-002b 验证记录](evidence/C-002b/README.md)。
+
 ## 2026-12-05 协作工作台 1a
 
 只读工作台复用工作区主对话输入框，展示成员、协作事件与团队任务；随产品交付的配置没有提供工作台投影，默认不显示入口。Host 测试夹具覆盖投影更新、事件截断、窄屏和关闭回归。真实团队接线与成员守卫由 [C-002b](tasks/C-002b.md) 交付。见 [1a 验收](evidence/C-002a/read-only-workbench.md)。
