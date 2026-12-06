@@ -52,6 +52,8 @@ export type ProjectTeamCommand =
     readonly parentId: ProjectTaskId
     readonly title: string
     readonly description: string
+    /** Explicit child criterion. Omit to inherit the parent's criteria. */
+    readonly acceptance?: string
   }
   | { readonly kind: 'send-message'; readonly memberId: SessionId; readonly text: string }
 

@@ -42,9 +42,10 @@ export class TeamTaskBoard {
    * Create one unowned pending task in the Team Lead log.
    * @param membership - exact caller membership resolved by the Team roster.
    * @param request - task text, blockers, and advisory write scopes.
+   * @param acceptance - owner-supplied criterion for the mapped project task.
    * @returns the revision-one task view.
    */
-  async create(membership: TeamMembership, request: CreateTeamTaskRequest): Promise<TeamTaskView> {
+  async create(membership: TeamMembership, request: CreateTeamTaskRequest, acceptance?: string): Promise<TeamTaskView> {
     const { root } = membership
     return this.journal.transact(root.id, async () => {
       const state = this.journal.state(root)
@@ -66,7 +67,7 @@ export class TeamTaskBoard {
         writeScopes: this.writeScopes(request.writeScopes ?? []),
       }
       this.assertTaskGraph(state, task)
-      await this.project?.bind(membership, task, request.parentTaskId)
+      await this.project?.bind(membership, task, request.parentTaskId, acceptance)
       await this.journal.appendAndFlush(root, 'team/task', { version: 2, teamId: TeamId(root.id), task })
       return projectTaskView(state, task)
     })

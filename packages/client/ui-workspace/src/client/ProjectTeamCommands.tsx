@@ -89,8 +89,9 @@ export function ProjectTeamCommands({ execute, members, parents, defaultPermissi
         setCommandError('workbenchCommandRejected')
         return
       }
+      const acceptance = field('acceptance')
       void submit({ kind: action, memberId: member.id, parentId: parent.id,
-        title: field('title'), description: field('description') })
+        title: field('title'), description: field('description'), ...(acceptance === '' ? {} : { acceptance }) })
     }
   }
   const title = t(action === 'assign-task' ? 'workbenchAssignTask' : 'workbenchAddMember')
@@ -119,6 +120,7 @@ export function ProjectTeamCommands({ execute, members, parents, defaultPermissi
           </select></label>
           <label>{t('workbenchTaskTitle')}<input name="title" required maxLength={200} /></label>
           <label>{t('workbenchTaskDescription')}<textarea name="description" required maxLength={16_384} /></label>
+          <label>{t('workbenchTaskAcceptance')}<input name="acceptance" maxLength={600} /></label>
         </>}
         {commandError !== undefined && <p role="alert" className={css.notice}>{t(commandError)}</p>}
         <Button type="submit" disabled={pending}>{pending ? t('workbenchCommandPending') : title}</Button>

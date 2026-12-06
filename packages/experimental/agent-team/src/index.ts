@@ -190,6 +190,7 @@ export class TeamService extends Service {
             name: 'team:project-role',
             order: agent.ctx.systemPrompt.getSectionOrder('TEAM_POLICY'),
             text: `Your assigned project role: ${role}`,
+            interpolate: false,
           }), 'agentTeams.projectRole()')
         }
       }
@@ -213,6 +214,9 @@ export class TeamService extends Service {
     lifetime.throwIfAborted()
     try {
       if (request.kind === 'create-member') {
+        if (this.ctx.subagents.getProvider(this.config.workbenchMemberProvider)?.prepareContinuable === undefined) {
+          throw new TeamError('The workbench member provider must support native continuation', 'TEAM_INVALID_CONFIG')
+        }
         if (request.preset === 'danger-full-access') {
           if (!request.acknowledged) throw new TeamError('Full access requires confirmation', 'TEAM_PERMISSION_CONFIRMATION_REQUIRED')
           this.requireFullAccessPreset()
@@ -233,9 +237,9 @@ export class TeamService extends Service {
         await projects.recordTeamCommand(workspaceId, audit, request.kind, messageId)
         return { kind: 'message-accepted' }
       }
-      const created = await this.createTask(lead, {
+      const created = await this.tasks.create(this.roster.membership(lead), {
         parentTaskId: request.parentId, subject: request.title, description: request.description,
-      })
+      }, request.acceptance)
       try {
         await this.updateTask(lead, { taskId: created.id, expectedRevision: created.revision, action: 'reassign', owner: member.name })
       } catch (error: unknown) {
@@ -244,7 +248,8 @@ export class TeamService extends Service {
         return { kind: 'task-pending', reason }
       }
       await projects.recordTeamCommand(workspaceId, audit, request.kind, created.id)
-      const assignment = `You are assigned Team task ${created.id}: ${created.subject}\n\n${created.description}`
+      const criterion = request.acceptance === undefined ? '' : `\n\nAcceptance criterion: ${request.acceptance.trim()}`
+      const assignment = `You are assigned Team task ${created.id}: ${created.subject}\n\n${created.description}${criterion}`
       try {
         await this.sendOwnerMessage(lead, member.name, assignment, this.lifecycle.signal)
       } catch (error: unknown) {

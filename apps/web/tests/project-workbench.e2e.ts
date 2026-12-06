@@ -174,6 +174,18 @@ it('lets a project owner create native members and assign a mapped task from the
     ],
   }, 1, { commandId: 'm2-plan', actor: sessionId, correlationId: sessionId })
 
+  const lookup = vi.spyOn(host.ctx.subagents, 'getProvider').mockReturnValueOnce(undefined)
+  try {
+    await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+      kind: 'create-member', name: 'researcher', role: 'Find primary evidence.', preset: 'workspace-write', acknowledged: false,
+    } }, signal)).resolves.toEqual({ kind: 'rejected', reason: 'TEAM_INVALID_CONFIG' })
+  } finally {
+    lookup.mockRestore()
+  }
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: 'create-member', reason: 'TEAM_INVALID_CONFIG',
+  }))
+
   const browser = await chromium.launch()
   onTestFinished(() => browser.close())
   const page = await newEnglishPage(browser, 1260)
@@ -181,7 +193,7 @@ it('lets a project owner create native members and assign a mapped task from the
   await page.getByRole('button', { name: 'Workbench', exact: true }).click()
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
   const members = workbench.getByRole('region', { name: 'Members', exact: true })
-  for (const [name, role] of [['researcher', 'Find primary evidence.'], ['reviewer', 'Check each finding.']] as const) {
+  for (const [name, role] of [['researcher', 'Find primary evidence.'], ['reviewer', 'Check each finding for {{customer_name}}.']] as const) {
     await workbench.getByRole('button', { name: 'Create member', exact: true }).click()
     const form = page.getByRole('dialog', { name: 'Create member' })
     await form.getByLabel('Member name').fill(name)
@@ -204,7 +216,7 @@ it('lets a project owner create native members and assign a mapped task from the
   }
   await vi.waitFor(() => {
     const request = adapter.requests.find(item => item.messages.some(message => message.role === 'system'
-      && JSON.stringify(message.content).includes('Check each finding.')))
+      && JSON.stringify(message.content).includes('Check each finding for {{customer_name}}.')))
     expect(request?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['read', 'team_task_update']))
   })
 
@@ -213,11 +225,13 @@ it('lets a project owner create native members and assign a mapped task from the
   await form.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
   await form.getByLabel('Assigned member').selectOption({ label: 'reviewer' })
   await form.getByLabel('Task title').fill('Check the report')
-  await form.getByLabel('Task details and acceptance criteria').fill('Verify each citation.')
+  await form.getByLabel('Task details', { exact: true }).fill('Review the source list.')
+  await form.getByLabel('Child task acceptance criterion (optional)').fill('Verify each citation.')
   await form.getByRole('button', { name: 'Assign team task', exact: true }).click()
   await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Check the report' }).click()
   const details = page.getByRole('dialog', { name: 'Check the report' })
   await details.getByText(/Executor reviewer/).waitFor()
+  await details.getByText('Verify each citation.', { exact: true }).waitFor()
   const evidence = process.env.PCS_WORKBENCH_EVIDENCE_PATH
   if (evidence !== undefined) {
     await mkdir(evidence, { recursive: true })
@@ -226,7 +240,13 @@ it('lets a project owner create native members and assign a mapped task from the
   const record = projects.readProject(workspace.id)
   const child = record?.tasks.find(item => item.title === 'Check the report')
   expect(child?.teamTask?.parentTaskId).toBe(record?.tasks.find(item => item.title === 'Prepare a review')?.id)
+  expect(child?.acceptance).toEqual(['Verify each citation.'])
   expect(record?.runs.find(run => run.id === child?.runId)?.executor).toBe(reviewerSession)
+  if (child?.teamTask === undefined) throw new Error('The assignment has no mapped project task')
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'assign-task', parentId: child.teamTask.parentTaskId, memberId: reviewerSession,
+    title: 'Review the follow-up', description: 'Check the additional source.',
+  } }, signal)).resolves.toEqual({ kind: 'task-pending', reason: 'team-executor-unavailable' })
   await details.getByRole('button', { name: 'Close', exact: true }).click()
 
   await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
