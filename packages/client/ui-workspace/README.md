@@ -53,7 +53,7 @@ On devices without hover, Workspace rows keep their menu and New Session control
 
 ### Project collaboration
 
-The Workbench appears between Inbox and Board when the Host publishes an enabled projection. The shipped profile disables it by default. It shares the primary conversation composer and displays members, tasks, events, and project Run and audit records. The owner can create a member, assign a child task, change an idle member’s preset, or grant an active Run writes to a file inside the workspace. Full access requires risk acknowledgement.
+The Workbench appears between Inbox and Board when the Host publishes an enabled projection. The shipped profile disables it by default. It shares the primary conversation composer and displays members, tasks, events, and project Run and audit records. The owner can create a member, assign a child task, change an idle member’s preset, or grant an active Run writes to a file inside the workspace. Full access requires risk acknowledgement. The Workbench task details display the criteria stored on the mapped project task.
 
 ### Search
 

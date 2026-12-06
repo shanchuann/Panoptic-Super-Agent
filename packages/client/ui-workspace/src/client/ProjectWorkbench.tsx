@@ -93,6 +93,10 @@ function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, f
       <ul>{task.writeScopes.map(path => <li key={path}><code>{path}</code></li>)}</ul></>}
     {task.conflict !== undefined && <p><IconWarningOutlineRegular size={16} aria-hidden="true" /> {task.conflict}</p>}
     {card !== undefined && <>
+      {card.criteria.length > 0 && <>
+        <h3>{t('boardChecks')}</h3>
+        <ul>{card.criteria.map((criterion, index) => <li key={index}>{criterion}</li>)}</ul>
+      </>}
       <h3>{t('boardRuns')}</h3>
       {card.runs.length === 0 ? <p>{t('boardNone')}</p> : <ul>{card.runs.map(run => <li key={run.id}>
         {t(`runStatus.${run.status}`)} · <code>{run.id}</code>

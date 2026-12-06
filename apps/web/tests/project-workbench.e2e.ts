@@ -241,6 +241,10 @@ it('lets a project owner create native members and assign a mapped task from the
   const child = record?.tasks.find(item => item.title === 'Check the report')
   expect(child?.teamTask?.parentTaskId).toBe(record?.tasks.find(item => item.title === 'Prepare a review')?.id)
   expect(child?.acceptance).toEqual(['Verify each citation.'])
+  await vi.waitFor(() => {
+    expect(adapter.requests.some(request => request.messages.some(message => message.role === 'user'
+      && JSON.stringify(message.content).includes('Acceptance criterion: Verify each citation.')))).toBe(true)
+  }, { timeout: 5_000 })
   expect(record?.runs.find(run => run.id === child?.runId)?.executor).toBe(reviewerSession)
   if (child?.teamTask === undefined) throw new Error('The assignment has no mapped project task')
   await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
