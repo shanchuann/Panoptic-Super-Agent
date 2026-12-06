@@ -18,3 +18,7 @@
 2026-12-06 复验采用真实 Node 父子进程。取消前两者均存活，取消后两者信号零均返回 `ESRCH`，心跳在两个周期内保持 26 字节。Run 与任务为 `cancelled`，取消入账，成员能回复下一条消息，重启后 Run 状态保持。见 [进程原始输出](m2-node-cancel-orphans.txt)、[定向复跑](m2-node-cancel-replay.txt)、[首次失败](m2-powershell-replay-failure.txt)及 [PowerShell 诊断](powershell-timeout.md)。
 
 `DSH_SNAPSHOT=replay` 下执行 `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts`，复跑 6/6，退出码 0。见 [完整回放输出](m2-workbench-replay.txt)。扩展专项测试通过 1,765 条，跳过 1 条。另有 1 条因 Windows 符号链接 `EPERM` 失败，路径为 `packages/api/session-controller/tests/media-references.host.spec.ts`。
+
+评审修订覆盖四项。角色说明中的模板符号原样送入原生成员的系统提示。工作台提供者必须支持续跑，配置有误时会在占用成员名额前拒绝并入审计。Team 和 Workspace 共用打包后的命令错误类型，已有活跃 Run 时新派工留在待处理状态。显式验收条件保存到现有项目任务字段，工作台、看板和成员通知从同一次派工取得该条件。
+
+首次构建发现严格可选类型错误，修正后最终构建 10/10。受影响包的 28 个测试文件共通过 835 条。首次浏览器定向测试发现工作台弹窗缺少验收条件，补齐后四文件回放通过 27/28，其中默认关闭的三个文件通过 22/22，唯一失败为所有者验收用例的忙碌 Run 前置未成立。定向复跑逐步改用项目域建立可观测的活跃 Run 并等待建成员提交完成，最终所有者用例 1/1。原始输出见同目录 `m2-review-build-first.txt`、`m2-review-build.txt`、`m2-review-packages.txt` 和 `m2-review-workbench-*.txt`。

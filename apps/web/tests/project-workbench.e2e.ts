@@ -200,6 +200,7 @@ it('lets a project owner create native members and assign a mapped task from the
     await form.getByLabel('Role description').fill(role)
     await form.getByRole('button', { name: 'Create member', exact: true }).click()
     await members.getByRole('button', { name, exact: true }).waitFor()
+    await form.waitFor({ state: 'hidden' })
   }
   const project = projects.readProject(workspace.id)
   const reviewer = project?.audit.findLast(item => item.action === 'team-command.create-member')?.target
@@ -246,11 +247,22 @@ it('lets a project owner create native members and assign a mapped task from the
       && JSON.stringify(message.content).includes('Acceptance criterion: Verify each citation.')))).toBe(true)
   }, { timeout: 5_000 })
   expect(record?.runs.find(run => run.id === child?.runId)?.executor).toBe(reviewerSession)
-  if (child?.teamTask === undefined) throw new Error('The assignment has no mapped project task')
+  if (child?.teamTask === undefined) throw new Error('The assignment fixture has no project task')
+  await expect.poll(() => projects.readProject(workspace.id)?.runs.find(run => run.id === child.runId)?.endedAt)
+    .toBeDefined()
+  const busyCommand = { commandId: 'm2-busy-run', correlationId: sessionId, actor: sessionId, sessionId: reviewerSession }
+  const busyTask = await projects.bindTeamTask(workspace.id, {
+    teamTaskId: 'fixture-busy-task', parentTaskId: child.teamTask.parentTaskId, title: 'Verify another source',
+  }, { ...busyCommand, commandId: 'm2-bind-busy-task' })
+  const busyRun = await projects.startRun(workspace.id, busyTask.id, { executor: reviewerSession }, busyCommand)
   await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
     kind: 'assign-task', parentId: child.teamTask.parentTaskId, memberId: reviewerSession,
     title: 'Review the follow-up', description: 'Check the additional source.',
   } }, signal)).resolves.toEqual({ kind: 'task-pending', reason: 'team-executor-unavailable' })
+  expect(projects.readProject(workspace.id)?.tasks.find(task => task.title === 'Review the follow-up')).toMatchObject({
+    status: 'ready', acceptance: ['Record the findings'],
+  })
+  await projects.endRun(workspace.id, busyRun.id, 'cancelled', { ...busyCommand, commandId: 'm2-end-busy-run' })
   await details.getByRole('button', { name: 'Close', exact: true }).click()
 
   await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {

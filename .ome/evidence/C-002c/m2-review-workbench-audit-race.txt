@@ -1,0 +1,35 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-m2-review-validation
+
+ ↓ apps/web/tests/project-workbench.e2e.ts > keeps the standard project journey and follows the optional workbench projection
+ × apps/web/tests/project-workbench.e2e.ts > lets a project owner create native members and assign a mapped task from the browser 8745ms
+   → expected '79fdb6f1-275f-4790-befa-e0e54acb99f6' to be '39049e42-911f-4b25-930a-1de111bbc0c5' // Object.is equality
+ ↓ apps/web/tests/project-workbench.e2e.ts > shows a project task from the enabled Host team projection
+ ↓ apps/web/tests/project-workbench.e2e.ts > applies confirmed member permissions while preserving Run attribution
+ ↓ apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart
+ ↓ apps/web/tests/project-workbench.e2e.ts > stops a member Run and its promoted Node process tree
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > lets a project owner create native members and assign a mapped task from the browser
+AssertionError: expected '79fdb6f1-275f-4790-befa-e0e54acb99f6' to be '39049e42-911f-4b25-930a-1de111bbc0c5' // Object.is equality
+
+Expected: "39049e42-911f-4b25-930a-1de111bbc0c5"
+Received: "79fdb6f1-275f-4790-befa-e0e54acb99f6"
+
+ ❯ apps/web/tests/project-workbench.e2e.ts:210:20
+    208|   const roster = host.ctx.agentTeams.listMembers(lead)
+    209|   const reviewerSession = roster.find(item => item.name === 'reviewer'…
+    210|   expect(reviewer).toBe(reviewerSession)
+       |                    ^
+    211|   if (reviewerSession === undefined) throw new Error('The reviewer is …
+    212|   {
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  20:29:05
+   Duration  12.11s (transform 1.25s, setup 0ms, import 3.18s, tests 8.75s, environment 0ms)
