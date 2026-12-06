@@ -452,10 +452,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when no turn is open or either audit event fails before the session append commit point.'],
       },
       {
-        signature: 'async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<ApprovalOutcome>',
+        signature: 'async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome, timedOut: boolean }>',
         description: 'Ask for a verified project member operation without switching the session policy. The Host caller must verify live project membership and that the current override is the delegation pin. The request follows the usual audit and cancellation rules and requires a fresh decision for this operation.',
         parameters: [{ name: 'req', description: 'the operation already admitted to project owner review.' }],
-        returns: 'the same one-shot outcome as {@link request}.',
+        returns: 'the one-shot outcome and whether the owner response deadline expired.',
       },
       {
         signature: 'overrideOf(session: Session): ApprovalPolicy | undefined',
@@ -5119,7 +5119,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ApprovalRequestEvent',
-    declaration: 'export interface ApprovalRequestEvent {\n    readonly agent: Agent;\n    readonly toolName: string;\n    readonly callId?: ToolCallId;\n    readonly reason?: string;\n    readonly displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    readonly signal?: AbortSignal;\n}',
+    declaration: 'export interface ApprovalRequestEvent {\n    readonly projectMemberOperation?: true;\n    readonly agent: Agent;\n    readonly toolName: string;\n    readonly callId?: ToolCallId;\n    readonly reason?: string;\n    readonly displayReason?: {\n        readonly en: string;\n        readonly [locale: string]: string;\n    };\n    readonly signal?: AbortSignal;\n}',
   },
   {
     name: 'ArchiveSessionOptions',
@@ -6963,7 +6963,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n    async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId, reason: \'completed\' | \'superseded\' | \'cancelled\' | \'deleted\', command: ProjectCommand, receipt?: ProjectEvidence): Promise<void>;\n    async releaseTeamTask(id: WorkspaceId, childId: ProjectTaskId, command: ProjectCommand): Promise<void>;\n    async initialize(): Promise<void>;\n    async reserve(workspaceId: WorkspaceId, selectExisting?: () => Promise<SessionId | undefined>): Promise<SessionId>;\n    ownerOf(id: SessionId): WorkspaceId | undefined;\n    context(id: WorkspaceId): {\n        plan: ProjectPlan | undefined;\n        decisions: z.infer<typeof decision>[];\n        pendingOperations: Pick<ProjectOperation, \'id\' | \'tool\'>[];\n        recentOperations: Pick<ProjectOperation, \'id\' | \'tool\' | \'state\' | \'expectedFile\'>[];\n    };\n    pending(id: WorkspaceId, executor?: SessionId): ProjectOperation[];\n    verifiedWrite(id: WorkspaceId, expected: NonNullable<ProjectOperation[\'expect /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n    async closeTeamTask(id: WorkspaceId, childId: ProjectTaskId, reason: \'completed\' | \'superseded\' | \'cancelled\' | \'deleted\', command: ProjectCommand, receipt?: ProjectEvidence): Promise<void>;\n    async releaseTeamTask(id: WorkspaceId, childId: ProjectTaskId, command: ProjectCommand): Promise<void>;\n    async initialize(): Promise<void>;\n    async reserve(workspaceId: WorkspaceId, selectExisting?: () => Promise<SessionId | undefined>): Promise<SessionId>;\n    ownerOf(id: SessionId): WorkspaceId | undefined;\n    context(id: WorkspaceId): {\n        plan: ProjectPlan | undefined;\n        decisions: z.infer<typeof decision>[];\n        pendingOperations: Pick<ProjectOperation, \'id\' | \'tool\'>[];\n        recentOperations: Pick<ProjectOperation, \'id\' | \'tool\' | /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectRunId',

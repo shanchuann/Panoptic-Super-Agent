@@ -61,6 +61,8 @@ declare module '@deepseek-ai/dsh-session/types' {
 
 /** Client-safe payload declared for the approval answerer waterfall. */
 export interface ApprovalRequestEvent {
+  /** Allows the verified project member request to appear in read-only history. */
+  readonly projectMemberOperation?: true
   /** Agent identity projected to the corresponding Client Context in transit. */
   readonly agent: Agent
   /** Tool whose operation requires a decision. */

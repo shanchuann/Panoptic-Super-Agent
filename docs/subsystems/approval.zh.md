@@ -137,9 +137,9 @@ async request(req: ApprovalRequest): Promise<ApprovalOutcome>
  * override is the delegation pin. The request follows the usual audit and
  * cancellation rules and requires a fresh decision for this operation.
  * @param req - the operation already admitted to project owner review.
- * @returns the same one-shot outcome as {@link request}.
+ * @returns the one-shot outcome and whether the owner response deadline expired.
  */
-async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<ApprovalOutcome>
+async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome, timedOut: boolean }>
 
 /**
  * Read the session override without applying the configured default.

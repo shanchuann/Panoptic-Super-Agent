@@ -21,7 +21,7 @@ export function workbenchRecords(record: ProjectRecord): SessionWorkbenchRecords
     const taskId = tasks.get(row.target) ?? runs.get(row.target) ?? runs.get(artifact?.runId ?? operation?.runId ?? '')
     const kind = artifact !== undefined ? 'artifact' : row.reason === 'project-limit' ? 'limit'
       : row.reason === 'interrupted' ? 'recovery'
-        : row.action === 'authority.denied' || operation !== undefined ? 'approval' : 'task'
+        : row.action === 'authority.denied' || row.action === 'approval.decided' || operation !== undefined ? 'approval' : 'task'
     const detail = row.reason ?? artifact?.path ?? row.to
     return {
       id: `audit:${index}`, kind, at: row.at, action: row.action,

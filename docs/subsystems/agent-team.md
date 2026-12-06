@@ -6,7 +6,7 @@ Types shared by the experimental implicit-root Team domain, model tools, and hos
 
 ## Identity and roster
 
-`TeamId` is the root `SessionId` under a distinct [brand](core.md#branded-ids). `TeamTaskId` is allocated as `task-<n>`. New sends return the target inbox `MessageId`; `TeamMessageId` is retained only for historical mailbox records. Teammate names are immutable labels.
+`TeamId` is the root `SessionId` under a distinct [brand](core.md#branded-ids). `TeamTaskId` is allocated as `task-<n>`. New sends return the target inbox `MessageId`; `TeamMessageId` identifies messages in the Lead timeline and historical mailbox records. Teammate names are immutable labels.
 
 ```ts type-equiv
 /** Whole durable value written on every teammate lifecycle change. */
@@ -25,25 +25,25 @@ Every member starts in `provisioning` and reaches exactly one terminal roster ph
 
 ## Messages and historical mailbox
 
-New sends return inbox acceptance or reject. The target stores the existing `agent-message` source with the real sender Session id and a sender-name content prefix. Team has no new-message outbox or resend deduplication. The [package contract](../../packages/experimental/agent-team/README.md#understand-the-implementation) defines persistence. The following mailbox types remain readable so historical Lead logs still replay; Team does not deliver their pending records.
+Sends return inbox acceptance or reject. With the project workbench enabled, the Lead records queued and delivered timeline events and the target stores a `team-message` source with the real sender Session id. Other sends use the `agent-message` source. Both carry a sender-name prefix. The [package reference](../../packages/experimental/agent-team/README.md#understand-the-implementation) defines persistence. Historical mailbox records remain readable during replay.
 
 ```ts type-equiv
-/** One peer message recorded by the historical Team mailbox. */
+/** One peer message recorded by the Team timeline; the target Session owns delivery. */
 interface TeamMessageSnapshot {
   readonly id: TeamMessageId
   readonly senderId: SessionId
   readonly senderName: string
   readonly targetId: SessionId
-  readonly content: ContentBlock[]
+  readonly content: TeamTimelineBlock[]
 }
 ```
 
 Every message attempts Steer delivery. A running target receives it at the nearest step boundary; an inactive target starts a turn if loaded or cold-resumes otherwise. Scheduling is not stored in the durable record because callers cannot select another mode.
 
-Historical `team-message` sources retain the old message id and sender attribution; the client uses them for the message title and icon.
+The client uses `team-message` source attribution for the message title and icon.
 
 ```ts type-equiv
-/** Source recorded by a target Session for one historical Team mailbox delivery. */
+/** Source recorded by a target Session for one Team delivery. */
 interface TeamMessageSource {
   readonly kind: 'team-message'
   readonly teamId: TeamId

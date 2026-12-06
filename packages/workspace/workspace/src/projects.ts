@@ -77,6 +77,20 @@ export class ProjectRegistry {
   }
 
   /**
+   * Attribute one owner decision to the member command and its Run.
+   * @param id - Project Workspace.
+   * @param runId - Run that requested approval.
+   * @param command - Member operation identity and source tool position.
+   * @param outcome - Outcome of the owner's decision window.
+   */
+  async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand,
+    outcome: 'allowed-once' | 'rejected' | 'timed-out' | 'cancelled' | 'unavailable'): Promise<void> {
+    await this.change(id, command, 'approval', runId, current => [
+      appendAudit(current, { ...command, actor: 'local-owner' }, 'approval.decided', runId, undefined, outcome), undefined,
+    ])
+  }
+
+  /**
    * Bind a Team task to an existing project task before exposing it to members.
    * @param id - Project Workspace identity.
    * @param binding - Team-local id, parent task and initial work label.

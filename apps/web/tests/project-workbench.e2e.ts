@@ -1,10 +1,12 @@
 /** Keyless coverage of the workbench opt-in and shared composer. */
+import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { promisify } from 'node:util'
 import { chromium } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
@@ -248,14 +250,19 @@ it('records a member write under the assigned Run and reconciles the Run after r
   const adapter = new MockAdapter([
     textResponse('Ready for an assignment.'),
     toolCallResponse('outside-write', 'write', { file_path: join(root, 'outside.txt'), content: 'blocked' }),
+    toolCallResponse('deny-write', 'write', { file_path: 'declined.txt', content: 'blocked' }),
     toolCallResponse('own-write', 'write', { file_path: 'review.txt', content: 'reviewed ledger\n' }),
+    toolCallResponse('expire-write', 'write', { file_path: 'expired.txt', content: 'blocked' }),
     toolCallResponse('record-review', 'project_artifact', { path: 'review.txt' }),
     'hang',
   ])
   try {
     await mkdir(world.workspaceCwd)
     await mkdir(world.persistenceRoot)
-    host = await launchWebScaffold({ ...workbenchOptions, world })
+    const approvalOverlay = join(root, 'approval-deadline.patch.yml')
+    await writeFile(approvalOverlay, '- id: approval\n  config:\n    projectOperationTimeout: 8\n')
+    host = await launchWebScaffold({ ...workbenchOptions, world,
+      extraOverlayPath: [...workbenchOptions.extraOverlayPath, approvalOverlay] })
     const first = host
     first.ctx.effect(() => first.ctx.llm.registerAdapter([provider], adapter))
     await first.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
@@ -288,27 +295,54 @@ it('records a member write under the assigned Run and reconciles the Run after r
     await first.ctx.agentTeams.updateTask(lead, {
       taskId: task.id, action: 'reassign', expectedRevision: task.revision, owner: member.name,
     })
-    const ownerAnswer = Promise.withResolvers<'allowed-once'>()
-    const ownerRequest = vi.fn()
-    first.ctx.effect(() => first.ctx.on('approval/request', (request, next) => {
-      if (request.agent.id !== member.id) return next()
-      ownerRequest(request.callId)
-      return ownerAnswer.promise
-    }, { prepend: true }))
-    await first.ctx.agentTeams.sendMessage(lead, {
-      target: member.name, content: [{ type: 'text', text: 'Write the approved review.' }], signal: controller.signal,
-    })
-    await expect.poll(() => ownerRequest.mock.calls).toEqual([['own-write']])
-    await expect(readFile(join(world.workspaceCwd, 'review.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-    expect(projects.readProject(workspace.id)?.operations).toEqual([])
-    ownerAnswer.resolve('allowed-once')
-    await expect.poll(() => adapter.requests.filter(request => request.sessionId === member.id).length, { timeout: 10_000 }).toBe(5)
+    const ownerBrowser = await chromium.launch()
+    try {
+      const page = await newEnglishPage(ownerBrowser, 1260)
+      await page.goto(first.authenticatedUrl)
+      await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+      await page.getByRole('region', { name: 'Members', exact: true }).getByRole('button', { name: 'reviewer', exact: true }).click()
+      await page.locator('[data-project-history]:visible').getByText('Ready for an assignment.', { exact: true }).waitFor()
+      await first.ctx.agentTeams.sendMessage(lead, {
+        target: member.name, content: [{ type: 'text', text: 'Write the approved review.' }], signal: controller.signal,
+      })
+      const reject = page.getByRole('button', { name: 'Reject', exact: true })
+      await reject.waitFor({ timeout: 10_000 })
+      await reject.click()
+      const runId = projects.readProject(workspace.id)?.runs.find(run => run.executor === member.id)?.id
+      expect(runId).toBeDefined()
+      const expectDecision = (outcome: string, timeout = 5_000) => expect.poll(
+        () => projects.readProject(workspace.id)?.audit, { timeout },
+      ).toContainEqual(expect.objectContaining({
+        action: 'approval.decided', target: runId, to: outcome, actor: 'local-owner',
+        sessionId: member.id, teamActor: { role: 'member', sessionId: member.id, teamId: lead.id },
+      }))
+      await expectDecision('rejected')
+      await expect(readFile(join(world.workspaceCwd, 'declined.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+      const allow = page.getByRole('button', { name: 'Allow once', exact: true })
+      await allow.waitFor({ timeout: 10_000 })
+      expect(await page.locator('[data-composer-seat]:visible').count()).toBe(0)
+      await expect(readFile(join(world.workspaceCwd, 'review.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+      expect(projects.readProject(workspace.id)?.operations).toEqual([])
+      const evidence = process.env.PCS_WORKBENCH_EVIDENCE_PATH
+      if (evidence !== undefined) {
+        await mkdir(evidence, { recursive: true })
+        await page.screenshot({ animations: 'disabled', path: join(evidence, 'owner-approval.png') })
+      }
+      await allow.click()
+      await expectDecision('allowed-once')
+      await expectDecision('timed-out', 15_000)
+      await allow.waitFor({ state: 'hidden' })
+      await expect(readFile(join(world.workspaceCwd, 'expired.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    } finally {
+      await ownerBrowser.close()
+    }
+    await expect.poll(() => adapter.requests.filter(request => request.sessionId === member.id).length, { timeout: 10_000 }).toBe(7)
     {
       using afterWrite = await first.ctx.sessionQuery.observeSession(member.id)
       expect(afterWrite.events.filter(event => event.type === 'approval/policy').map(event => event.data))
         .toEqual([{ policy: 'never', source: 'delegation' }])
       expect(afterWrite.events.filter(event => event.type === 'approval/asked').map(event => event.data.callId))
-        .toEqual(['own-write'])
+        .toEqual(['deny-write', 'own-write', 'expire-write'])
     }
     await expect.poll(() => projects.readProject(workspace.id)?.operations).toMatchObject([
       { state: 'committed', tool: 'write', approver: 'local-owner', authorization: expect.any(String),
@@ -357,3 +391,142 @@ it('records a member write under the assigned Run and reconciles the Run after r
     }
   }
 }, 90_000)
+
+it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted PowerShell process tree', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pcs-team-cancel-'))
+  const world = { workspaceCwd: join(root, 'workspace'), persistenceRoot: join(root, 'sessions') }
+  const controller = new AbortController()
+  const provider = 'workbench-cancel-fixture'
+  const descendant = Buffer.from('Start-Sleep -Seconds 75; Set-Content -LiteralPath late.txt -Value late', 'utf16le').toString('base64')
+  const adapter = new MockAdapter([
+    textResponse('Ready for an assignment.'),
+    toolCallResponse('member-background', 'pwsh', {
+      description: 'Run the cancellation fixture', timeoutMs: 3_000,
+      command: [
+        `$child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-EncodedCommand', '${descendant}' -NoNewWindow -PassThru`,
+        'Set-Content -LiteralPath process-ids.txt -Value "$PID $($child.Id)"',
+        '$child.WaitForExit()',
+      ].join('; '),
+    }),
+    'hang',
+    textResponse('Ready for the next assignment.'),
+  ])
+  const inspectProcesses = async (ids: readonly number[]) => {
+    const { stdout } = await promisify(execFile)('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+      `Get-CimInstance Win32_Process -Filter '${ids.map(id => 'ProcessId = ' + String(id)).join(' OR ')}' | Select-Object ProcessId, ParentProcessId, Name | ConvertTo-Csv -NoTypeInformation`,
+    ])
+    return stdout.trim()
+  }
+  let host: Awaited<ReturnType<typeof launchWebScaffold>> | undefined
+  try {
+    await mkdir(world.workspaceCwd)
+    await mkdir(world.persistenceRoot)
+    host = await launchWebScaffold({ ...workbenchOptions, world })
+    const first = host
+    first.ctx.effect(() => first.ctx.llm.registerAdapter([provider], adapter))
+    await first.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
+    const workspace = await first.ctx.workspaceRegistry.create(world.workspaceCwd, 'Cancel the team job')
+    const { sessionId } = await first.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+    const lead = first.ctx.agents.get(sessionId)
+    if (lead === undefined) throw new Error('The project conversation did not start its Lead.')
+    const leadReplies = new MockAdapter([textResponse('I will wait for the fixture.')])
+    const memberStream = adapter.stream.bind(adapter)
+    vi.spyOn(adapter, 'stream').mockImplementation(options => options.sessionId === lead.id
+      ? leadReplies.stream(options) : memberStream(options))
+    const { projects } = first.ctx.workspaceRegistry
+    await projects.plan(workspace.id, {
+      goal: 'Verify child process cancellation', constraints: [], steps: [
+        { title: 'Run the fixture', acceptance: 'Stop the child process' },
+        { title: 'Check recovery', acceptance: 'Preserve the cancellation on reopen' },
+      ],
+    }, 1, { commandId: 'workbench-cancel-plan', actor: sessionId, correlationId: sessionId })
+    const parent = projects.listTasks(workspace.id)[0]
+    if (parent === undefined) throw new Error('The plan has no parent task.')
+    const task = await first.ctx.agentTeams.createTask(lead, {
+      subject: 'Run the background fixture', description: 'Start a PowerShell process tree.', parentTaskId: parent.id,
+    })
+    const initial = first.whenTurnSettled()
+    const { member } = await first.ctx.agentTeams.spawnTeammate(lead, {
+      name: 'researcher', description: 'Check cancellation', prompt: [{ type: 'text', text: 'Wait for assignment.' }],
+      context: 'fresh', provider: 'spawn', signal: controller.signal,
+    })
+    expect(await initial).toBe(member.id)
+    await first.ctx.agentTeams.updateTask(lead, {
+      taskId: task.id, action: 'reassign', expectedRevision: task.revision, owner: member.name,
+    })
+    const run = projects.readProject(workspace.id)?.runs.find(item => item.executor === member.id)
+    if (run === undefined) throw new Error('The member has no assigned Run.')
+    first.ctx.effect(() => first.ctx.on('approval/request', (request, next) => request.agent.id === member.id
+      && request.projectMemberOperation === true && request.toolName === 'pwsh'
+      ? Promise.resolve('allowed-once' as const) : next(), { prepend: true }))
+    await first.ctx.agentTeams.sendMessage(lead, {
+      target: member.name, content: [{ type: 'text', text: 'Start the background fixture.' }], signal: controller.signal,
+    })
+    const pidFile = join(workspace.path, 'process-ids.txt')
+    await expect.poll(async () => {
+      try { return (await readFile(pidFile, 'utf8')).trim() } catch (error) {
+        if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return ''
+        throw error
+      }
+    }, { timeout: 18_000 }).toMatch(/^\d+ \d+$/)
+    const ids = (await readFile(pidFile, 'utf8')).trim().split(' ').map(Number)
+    const before = await inspectProcesses(ids)
+    console.info('Get-CimInstance Win32_Process before cancellation:\n' + before)
+    expect(before).toContain(`"${ids[1]}","${ids[0]}",`)
+    await expect.poll(() => projects.readProject(workspace.id)?.operations.find(operation => operation.callId === 'member-background'),
+      { timeout: 15_000 }).toMatchObject({ runId: run.id, resultValue: { kind: 'promoted' } })
+    await expect.poll(() => adapter.requests.filter(request => request.sessionId === member.id).length).toBe(3)
+    const job = first.ctx.jobs.list(member.id).find(item => item.kind === 'pwsh' && item.status === 'running')
+    if (job === undefined) throw new Error('The member has no live promoted PowerShell job.')
+    const stopped = first.whenTurnSettled()
+    expect(first.ctx.subagents.interruptByParent(member.id, lead.id, 'continuable')).toEqual({ accepted: true })
+    expect(await stopped).toBe(member.id)
+    await expect.poll(() => projects.readProject(workspace.id)?.runs.find(item => item.id === run.id)?.status,
+      { timeout: 20_000 }).toBe('cancelled')
+    expect(projects.listTasks(workspace.id).find(item => item.id === run.taskId)?.status).toBe('cancelled')
+    expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+      action: 'run.ended', target: run.id, to: 'cancelled', actor: 'local-owner', sessionId: member.id,
+    }))
+    expect(first.ctx.jobs.list(member.id).filter(item => item.id === job.id
+      && (item.status === 'running' || item.status === 'stopping'))).toEqual([])
+    const after = await inspectProcesses(ids)
+    console.info('Get-CimInstance Win32_Process after cancellation:\n' + JSON.stringify(after))
+    expect(after).toBe('')
+    await expect(readFile(join(workspace.path, 'late.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect.poll(() => first.ctx.agentTeams.listMembers(lead).find(item => item.id === member.id)?.status).toBe('inactive')
+    const next = first.whenTurnSettled()
+    await first.ctx.agentTeams.sendMessage(lead, {
+      target: member.name, content: [{ type: 'text', text: 'Confirm the member can continue.' }], signal: controller.signal,
+    })
+    expect(await next).toBe(member.id)
+    expect(adapter.requests.filter(request => request.sessionId === member.id)).toHaveLength(4)
+    {
+      using history = await first.ctx.sessionQuery.observeSession(member.id)
+      expect(history.events.filter(event => event.type === 'assistant/message').at(-1)?.data.message.content)
+        .toEqual([{ type: 'text', text: 'Ready for the next assignment.' }])
+    }
+    await first.close()
+    host = undefined
+
+    const restarted = await launchWebScaffold({ ...workbenchOptions, world, harnessHome: join(root, 'restarted-home') })
+    host = restarted
+    const reopened = await restarted.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+    expect(reopened.sessionId).toBe(sessionId)
+    expect(restarted.ctx.workspaceRegistry.projects.readProject(workspace.id)?.runs).toMatchObject([
+      { id: run.id, sessionId: member.id, status: 'cancelled', reason: 'user' },
+    ])
+    const evidence = process.env.PCS_WORKBENCH_EVIDENCE_PATH
+    if (evidence !== undefined) {
+      await mkdir(evidence, { recursive: true })
+      await writeFile(join(evidence, 'cancel-orphans.txt'), [
+        `Get-CimInstance Win32_Process for ProcessId ${ids.join(', ')}`,
+        'Before cancellation:', before, 'After cancellation:', JSON.stringify(after),
+        `Run ${run.id}: cancelled. No running or stopping job. Marker file absent.`,
+        'The member answered the next message. After reopening the project, the Run remained cancelled.',
+      ].join('\n') + '\n')
+    }
+  } finally {
+    controller.abort()
+    try { await host?.close() } finally { await rm(root, { recursive: true, force: true }) }
+  }
+}, 120_000)

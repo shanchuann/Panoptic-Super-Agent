@@ -6,7 +6,7 @@
 
 ## 身份与 roster
 
-`TeamId` 是使用独立[品牌类型](core.zh.md#branded-ids)的 root `SessionId`。`TeamTaskId` 按 `task-<n>` 分配。新发送返回目标 inbox 的 `MessageId`；`TeamMessageId` 仅供历史 mailbox 记录保留。teammate 名称是不可变标签。
+`TeamId` 是使用独立[品牌类型](core.zh.md#branded-ids)的 root `SessionId`。`TeamTaskId` 按 `task-<n>` 分配。新发送返回目标 inbox 的 `MessageId`；`TeamMessageId` 标识 Lead 时间线和历史 mailbox 中的消息。teammate 名称是不可变标签。
 
 ```ts type-equiv
 /** Whole durable value written on every teammate lifecycle change. */
@@ -25,25 +25,25 @@ interface TeamMemberSnapshot {
 
 ## 消息与历史 mailbox
 
-新发送返回 inbox 接收结果或拒绝。目标保存现有 `agent-message` source，包含真实发送者 Session id 和发送者名称正文前缀。Team 不为新消息提供 outbox 或重发去重。[包约定](../../packages/experimental/agent-team/README.zh.md#understand-the-implementation)定义持久化。以下 mailbox 类型继续可读，以便历史 Lead 日志仍能回放；Team 不投递其中的 pending 记录。
+发送返回 inbox 接收结果或拒绝。启用协作工作台时，Lead 记录排队和投递事件，目标保存含真实发送者 Session id 的 `team-message` source。其他发送使用 `agent-message` source。两种消息都带发送者名称前缀。[包参考](../../packages/experimental/agent-team/README.zh.md#understand-the-implementation)定义持久化。历史 mailbox 记录仍可回放。
 
 ```ts type-equiv
-/** One peer message recorded by the historical Team mailbox. */
+/** One peer message recorded by the Team timeline; the target Session owns delivery. */
 interface TeamMessageSnapshot {
   readonly id: TeamMessageId
   readonly senderId: SessionId
   readonly senderName: string
   readonly targetId: SessionId
-  readonly content: ContentBlock[]
+  readonly content: TeamTimelineBlock[]
 }
 ```
 
 每条消息都会尝试 Steer 投递。running target 在最近的步骤边界收到消息，inactive target 在已加载时启动一个轮次，否则冷恢复。调用方不能选择其他模式，因此持久记录不存储调度方式。
 
-历史 `team-message` source 保留旧消息 id 与发送者归属；客户端用它们展示消息标题和图标。
+客户端用 `team-message` source 的归属信息展示消息标题和图标。
 
 ```ts type-equiv
-/** Source recorded by a target Session for one historical Team mailbox delivery. */
+/** Source recorded by a target Session for one Team delivery. */
 interface TeamMessageSource {
   readonly kind: 'team-message'
   readonly teamId: TeamId

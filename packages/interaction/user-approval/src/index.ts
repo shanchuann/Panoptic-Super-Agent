@@ -157,6 +157,8 @@ export interface Config {
    * prompting (the deterministic CI/unattended stance).
    */
   readonly policy?: ApprovalPolicy
+  /** Maximum seconds to wait for the owner of a delegated project operation. */
+  readonly projectOperationTimeout?: number
 }
 
 /**
@@ -169,6 +171,7 @@ export class ApprovalService extends Service {
 
   static Config: z<Config> = z.object({
     policy: z.union(['ask', 'never'] as const).default('ask'),
+    projectOperationTimeout: z.number().step(1).min(1).max(2_147_483).default(120),
   })
 
   private approvalProjectionHandle!: ProjectionHandle<ApprovalState>
@@ -249,10 +252,13 @@ export class ApprovalService extends Service {
    * override is the delegation pin. The request follows the usual audit and
    * cancellation rules and requires a fresh decision for this operation.
    * @param req - the operation already admitted to project owner review.
-   * @returns the same one-shot outcome as {@link request}.
+   * @returns the one-shot outcome and whether the owner response deadline expired.
    */
-  async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<ApprovalOutcome> {
-    return await this.requestWithPolicy(req, true)
+  async requestDelegatedProjectOperation(req: ApprovalRequest): Promise<{ outcome: ApprovalOutcome; timedOut: boolean }> {
+    const deadline = AbortSignal.timeout((this.config.projectOperationTimeout ?? 120) * 1000)
+    const signal = req.signal === undefined ? deadline : AbortSignal.any([req.signal, deadline])
+    const outcome = await this.requestWithPolicy({ ...req, signal, projectMemberOperation: true }, true)
+    return { outcome, timedOut: outcome === 'cancelled' && deadline.aborted && signal.reason === deadline.reason }
   }
 
   private async requestWithPolicy(req: ApprovalRequest, reviewDelegatedOperation: boolean): Promise<ApprovalOutcome> {

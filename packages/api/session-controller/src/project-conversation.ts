@@ -409,12 +409,21 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           const policy = await currentApprovalPolicy()
           if (policy?.type === 'approval/policy' && policy.data.policy === 'never' && policy.data.source === 'delegation'
             && projects.ownerOf(leadId) === projectId && teamActor()?.role === 'member') {
-            const outcome = await approval.requestDelegatedProjectOperation({
+            const source = await commandFor(exec.rootCallId)
+            const runs = projects.readProject(projectId)?.runs.filter(run => run.sessionId === agent.id && run.status === 'running')
+            const run = runs?.length === 1 ? runs[0] : undefined
+            if (source.teamActor?.role !== 'member' || run === undefined) {
+              return { kind: 'deny', reason: 'Assign an active project task before requesting owner approval.' }
+            }
+            const { outcome, timedOut } = await approval.requestDelegatedProjectOperation({
               agent, toolName: exec.name, callId: exec.callId, signal: exec.signal,
               reason: PROJECT_APPROVAL_REASON, displayReason: PROJECT_APPROVAL_DISPLAY,
             })
-            if (outcome === 'cancelled') return { kind: 'cancel' }
-            if (outcome === 'allowed-once' && projects.ownerOf(leadId) === projectId && teamActor()?.role === 'member') return decision
+            await projects.recordTeamApproval(projectId, run.id, source, timedOut ? 'timed-out' : outcome)
+            if (outcome === 'cancelled' && !timedOut) return { kind: 'cancel' }
+            if (outcome === 'allowed-once' && projects.ownerOf(leadId) === projectId && teamActor()?.role === 'member'
+              && projects.readProject(projectId)?.runs.some(current => current.id === run.id && current.status === 'running'
+                && current.sessionId === agent.id && current.turn === run.turn) === true) return decision
             return { kind: 'deny', reason: 'The project operation requires an active team membership and owner approval.' }
           }
         }
