@@ -69,6 +69,7 @@ function deferred<T>(): Deferred<T> {
 }
 
 class FakeWorkspaceRemote implements WorkspaceRemote {
+  readonly teamCommand = vi.fn<WorkspaceRemote['teamCommand']>(async () => remoteOk({ kind: 'rejected', reason: 'workbench-unavailable' }))
   readonly projectGraph = vi.fn<WorkspaceRemote['projectGraph']>(async () => remoteOk({ tasks: [], constraints: [], decisions: [], pending: [] }))
   readonly initializeDefault = vi.fn<WorkspaceRemote['initializeDefault']>(async () => remoteOk({ workspace: workspace('default') }))
   readonly calls: Array<{ readonly method: string; readonly request: unknown }> = []

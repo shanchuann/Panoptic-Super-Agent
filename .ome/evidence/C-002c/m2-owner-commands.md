@@ -1,0 +1,16 @@
+# M2 所有者命令
+
+- 验证基点为 PR #122 合入后的主分支，Windows，Host 启用实验工作台。浏览器测试使用脚本模型和原生子会话。
+- `pnpm exec vitest run packages/api/workspace-controller packages/client/ui-workspace packages/workspace/workspace packages/experimental/agent-team` 通过 28 个文件、835 条。首次运行 834 条通过，1 条因测试重复注册 Workspace Controller 失败。复跑使用调用方上下文中的现有服务。
+- `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts -t 'lets a project owner'` 在 `DSH_SNAPSHOT=replay` 下通过。界面创建研究员和评审者，拒绝未确认的完全权限。会话头确认原生父子关系，模型请求包含角色说明、read 和 team_task_update。派工映射项目父任务，任务详情显示评审者 Run。Host 的所有者消息进入事件流，非团队目标被拒绝并审计。
+- 浏览器复跑修正了三个断言，分别读取已卸载成员的持久化会话头，等待指定成员的实际模型请求，以及匹配任务详情中的执行者标签。
+- `pnpm run build` 通过 10/10，后续 `pnpm run build:artifacts` 和 `pnpm run build:check` 分别通过 8/8 和 2/2。首次 typecheck 的 Client 聚合检查缺少 teamCommand 的测试替身，已补齐。
+- `pnpm run verify-client-ui-i18n` 检查 1,229 个源文件，`pnpm run verify-doc-budgets` 检查 7 份文档。
+
+[任务详情截图](m2-assignment.png)
+
+完整单 worker 回放合并运行工作台、看板、收件箱和项目对话，27 条通过，1 条失败。失败发生在既有 Windows 取消用例等待父子进程 PID 阶段。默认关闭的三个文件共 22 条通过。
+
+最终 `pnpm run typecheck` 通过 5/5，`pnpm run build` 通过 10/10。`pnpm run lint` 复跑仍报告 111 条错误和 1 条警告，逐条比对位置，均在本次改动行之外。
+
+`DSH_SNAPSHOT=replay` 下单独复跑工作台文件，5 条通过，1 条失败。取消用例在读取父子进程 PID 前超时。改用后台作业输出读取 PID 的诊断运行也超时，随后恢复了原用例。独立执行 Windows PowerShell 与 PowerShell 7 的最小输出命令，各等待 10 秒后均超时且无输出。本轮因此未能复验本机的进程清理结果。浏览器批准、拒绝、超时与此前通过的 Windows 取消证据见 [M1 验收](../C-002b/README.md)。

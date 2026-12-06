@@ -80,6 +80,19 @@ export class ProjectRegistry {
   }
 
   /**
+   * Record an accepted workbench command on the owning project.
+   * @param id - Project Workspace identity.
+   * @param command - Authenticated owner and command identity.
+   * @param action - Owner command name.
+   * @param target - Durable Team member, work item or message identity.
+   */
+  async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void> {
+    await this.change(id, command, 'team-command', target, current => [
+      appendAudit(current, command, `team-command.${action}`, target, undefined, 'accepted', undefined, this.now()), undefined,
+    ])
+  }
+
+  /**
    * Attribute one owner decision to the member command and its Run.
    * @param id - Project Workspace.
    * @param runId - Run that requested approval.

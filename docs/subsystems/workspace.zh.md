@@ -241,6 +241,15 @@ Host provider for the optional project's Team membership.
 
 ```ts cordis-catalog
 /**
+ * Execute a team command after the Host authenticates the project owner.
+ * @param leadId - Primary Session of the target project.
+ * @param command - Owner action and its validated wire parameters.
+ * @param signal - Caller lifetime before command admission.
+ * @returns The committed outcome or an expected denial.
+ */
+executeOwnerCommand(leadId: SessionId, command: ProjectTeamCommand, signal: AbortSignal): Promise<ProjectTeamCommandResult>
+
+/**
  * Resolve the actor from the live Lead roster.
  * @param sessionId - Exact Session id published by the Host Agent registry.
  * @param leadId - Candidate Lead from the immutable parent, or the Session itself.
@@ -378,6 +387,14 @@ Host service backing the generated `ctx.remote.workspace` namespace.
  * @returns current plan, task states, run and artifact metadata, and evidence references.
  */
 @Remote('projectGraph') projectGraph(workspaceId: WorkspaceId, signal: AbortSignal): WorkspaceProjectGraph
+
+/**
+ * Execute a collaboration command in the project's owner scope.
+ * @param request - Project identity and requested team action.
+ * @param signal - Caller lifetime before command admission.
+ * @returns The committed result or an expected rejection.
+ */
+@Remote('teamCommand') async teamCommand(request: WorkspaceTeamCommandRequest, signal: AbortSignal): Promise<ProjectTeamCommandResult>
 
 /**
  * Initialize or reuse the default Workspace during first-use startup. The

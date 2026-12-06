@@ -5,9 +5,13 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
+## 2026-12-06 协作工作台 M2
+
+所有者可从工作台创建原生成员和分派团队任务。Host 命令留审计，角色说明进入成员的系统提示，派工生成成员自己的项目 Run。实验功能保持默认关闭。见 [M2 验证记录](evidence/C-002c/m2-owner-commands.md)。
+
 ## 2026-12-06 协作工作台权限
 
-维护者批准修订 [ADR-0012](../docs/adr/ADR-0012-collaboration-workbench.zh.md)。团队默认使用 `workspace-write`，完全权限由项目所有者确认后启用。PR #122 交付成员预设和按 Run 的文件授权。浏览器回放验证权限撤回、冷成员唤醒和账本归属，默认关闭回归 22 条通过。见 [权限验收](evidence/C-002c/permissions.md)。
+维护者批准修订 [ADR-0012](../docs/adr/ADR-0012-collaboration-workbench.zh.md)。团队默认使用 `workspace-write`，完全权限由项目所有者确认后启用。PR #122 已合入主分支，交付成员预设和按 Run 的文件授权。浏览器回放验证权限撤回、冷成员唤醒和账本归属，默认关闭回归 22 条通过。见 [权限验收](evidence/C-002c/permissions.md)。
 
 ## 2026-12-06 协作工作台 M1 验收
 

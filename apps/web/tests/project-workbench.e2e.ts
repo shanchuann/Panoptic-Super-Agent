@@ -150,6 +150,101 @@ const workbenchOptions = {
   extraInstallAnchors: [fileURLToPath(new URL(teamProfile + 'package.json', import.meta.url))],
 }
 
+it('lets a project owner create native members and assign a mapped task from the browser', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const provider = 'workbench-owner-commands-fixture'
+  const adapter = new MockAdapter([
+    textResponse('Researcher ready.'), textResponse('Reviewer ready.'),
+    textResponse('Assignment received.'), textResponse('Owner message received.'),
+  ])
+  host.ctx.effect(() => host.ctx.llm.registerAdapter([provider], adapter))
+  await host.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Workbench owner commands')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const signal = new AbortController().signal
+  const { projects } = host.ctx.workspaceRegistry
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'create-member', name: 'unconfirmed', role: 'Review the input', preset: 'danger-full-access', acknowledged: false,
+  } }, signal)).resolves.toEqual({ kind: 'rejected', reason: 'TEAM_PERMISSION_CONFIRMATION_REQUIRED' })
+  await projects.plan(workspace.id, {
+    goal: 'Review the input', constraints: [], steps: [
+      { title: 'Prepare a review', acceptance: 'Record the findings' },
+      { title: 'Publish a review', acceptance: 'Link the findings' },
+    ],
+  }, 1, { commandId: 'm2-plan', actor: sessionId, correlationId: sessionId })
+
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1260)
+  await page.goto(host.authenticatedUrl)
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+  const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+  const members = workbench.getByRole('region', { name: 'Members', exact: true })
+  for (const [name, role] of [['researcher', 'Find primary evidence.'], ['reviewer', 'Check each finding.']] as const) {
+    await workbench.getByRole('button', { name: 'Create member', exact: true }).click()
+    const form = page.getByRole('dialog', { name: 'Create member' })
+    await form.getByLabel('Member name').fill(name)
+    await form.getByLabel('Role description').fill(role)
+    await form.getByRole('button', { name: 'Create member', exact: true }).click()
+    await members.getByRole('button', { name, exact: true }).waitFor()
+  }
+  const project = projects.readProject(workspace.id)
+  const reviewer = project?.audit.findLast(item => item.action === 'team-command.create-member')?.target
+  const lead = host.ctx.agents.get(sessionId)
+  if (lead === undefined) throw new Error('The project Lead is unavailable')
+  const roster = host.ctx.agentTeams.listMembers(lead)
+  const reviewerSession = roster.find(item => item.name === 'reviewer')?.id
+  expect(reviewer).toBe(reviewerSession)
+  if (reviewerSession === undefined) throw new Error('The reviewer is not rostered')
+  {
+    using saved = await host.ctx.sessionQuery.observeSession(reviewerSession)
+    expect(saved.header.parentSession).toBe(sessionId)
+    expect(saved.header.origin).toBe('subagent')
+  }
+  await vi.waitFor(() => {
+    const request = adapter.requests.find(item => item.messages.some(message => message.role === 'system'
+      && JSON.stringify(message.content).includes('Check each finding.')))
+    expect(request?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['read', 'team_task_update']))
+  })
+
+  await workbench.getByRole('button', { name: 'Assign team task', exact: true }).click()
+  const form = page.getByRole('dialog', { name: 'Assign team task' })
+  await form.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
+  await form.getByLabel('Assigned member').selectOption({ label: 'reviewer' })
+  await form.getByLabel('Task title').fill('Check the report')
+  await form.getByLabel('Task details and acceptance criteria').fill('Verify each citation.')
+  await form.getByRole('button', { name: 'Assign team task', exact: true }).click()
+  await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Check the report' }).click()
+  const details = page.getByRole('dialog', { name: 'Check the report' })
+  await details.getByText(/Executor reviewer/).waitFor()
+  const evidence = process.env.PCS_WORKBENCH_EVIDENCE_PATH
+  if (evidence !== undefined) {
+    await mkdir(evidence, { recursive: true })
+    await page.screenshot({ animations: 'disabled', path: join(evidence, 'm2-assignment.png') })
+  }
+  const record = projects.readProject(workspace.id)
+  const child = record?.tasks.find(item => item.title === 'Check the report')
+  expect(child?.teamTask?.parentTaskId).toBe(record?.tasks.find(item => item.title === 'Prepare a review')?.id)
+  expect(record?.runs.find(run => run.id === child?.runId)?.executor).toBe(reviewerSession)
+  await details.getByRole('button', { name: 'Close', exact: true }).click()
+
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'send-message', memberId: reviewerSession, text: 'Verify the appendices too.',
+  } }, signal)).resolves.toEqual({ kind: 'message-accepted' })
+  await workbench.getByRole('region', { name: 'Collaboration feed' }).getByText('Verify the appendices too.').waitFor()
+  expect(projects.readProject(workspace.id)?.audit).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: 'team-command.assign-task', actor: 'local-owner', sessionId }),
+    expect.objectContaining({ action: 'team-command.send-message', actor: 'local-owner', sessionId }),
+  ]))
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'send-message', memberId: sessionId, text: 'The Lead is not a registered teammate.',
+  } }, signal)).resolves.toEqual({ kind: 'rejected', reason: 'TEAM_INVALID_TARGET' })
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: 'send-message', reason: 'TEAM_INVALID_TARGET', actor: 'local-owner',
+  }))
+})
+
 it('shows a project task from the enabled Host team projection', async () => {
   const host = await launchWebScaffold(workbenchOptions)
   onTestFinished(() => host.close())
