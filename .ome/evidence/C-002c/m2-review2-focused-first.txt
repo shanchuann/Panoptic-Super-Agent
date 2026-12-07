@@ -1,0 +1,46 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-m2-review-validation
+
+ ↓ apps/web/tests/project-workbench.e2e.ts > keeps the standard project journey and follows the optional workbench projection
+ × apps/web/tests/project-workbench.e2e.ts > lets a project owner create native members and assign a mapped task from the browser 37888ms
+   → expected undefined to deeply equal ArrayContaining{…}
+ ↓ apps/web/tests/project-workbench.e2e.ts > shows a project task from the enabled Host team projection
+ ↓ apps/web/tests/project-workbench.e2e.ts > applies confirmed member permissions while preserving Run attribution
+ ↓ apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart
+ ↓ apps/web/tests/project-workbench.e2e.ts > stops a member Run and its promoted Node process tree
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > lets a project owner create native members and assign a mapped task from the browser
+AssertionError: expected undefined to deeply equal ArrayContaining{…}
+
+- Expected:
+ArrayContaining [
+  ObjectContaining {
+    "text": StringContaining "Acceptance criterion: Verify the original date.",
+    "type": "text",
+  },
+]
+
++ Received:
+undefined
+
+ ❯ apps/web/tests/project-workbench.e2e.ts:283:6
+    281|       && event.data.message.toolCallId === 'review-pending-task')
+    282|     return result?.type === 'tool/result' ? result.data.message.conten…
+    283|   }).toEqual(expect.arrayContaining([expect.objectContaining({
+       |      ^
+    284|     type: 'text', text: expect.stringContaining('Acceptance criterion:…
+    285|   })]))
+
+Caused by: Error: Matcher did not succeed in time.
+ ❯ apps/web/tests/project-workbench.e2e.ts:278:3
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 5 skipped (6)
+   Start at  19:04:04
+   Duration  53.96s (transform 3.88s, setup 0ms, import 15.18s, tests 37.89s, environment 0ms)

@@ -1,7 +1,7 @@
 /** Keyless coverage of the workbench opt-in and shared composer. */
 import { randomUUID } from 'node:crypto'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import { errorChain } from '@deepseek-ai/dsh-llm'
+import { errorChain, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -154,10 +154,17 @@ it('lets a project owner create native members and assign a mapped task from the
   const host = await launchWebScaffold(workbenchOptions)
   onTestFinished(() => host.close())
   const provider = 'workbench-owner-commands-fixture'
-  const adapter = new MockAdapter([
-    textResponse('Researcher ready.'), textResponse('Reviewer ready.'),
-    textResponse('Assignment received.'), textResponse('Owner message received.'),
-  ])
+  let pendingTaskId: string
+  let targetSessionId: typeof reviewerSession
+  const respond = (request: GenerateOptions) => {
+    if (targetSessionId !== undefined && request.sessionId === targetSessionId
+      && request.messages.some(message => message.role === 'user' && JSON.stringify(message).includes('Verify the appendices too.'))
+      && !request.messages.some(message => message.role === 'tool' && message.toolCallId === 'review-pending-task')) {
+      return toolCallResponse('review-pending-task', 'team_task_get', { task_id: pendingTaskId })
+    }
+    return textResponse('Acknowledged.')
+  }
+  const adapter = new MockAdapter(Array.from({ length: 20 }, () => respond))
   host.ctx.effect(() => host.ctx.llm.registerAdapter([provider], adapter))
   await host.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
   const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Workbench owner commands')
@@ -248,27 +255,34 @@ it('lets a project owner create native members and assign a mapped task from the
   }, { timeout: 5_000 })
   expect(record?.runs.find(run => run.id === child?.runId)?.executor).toBe(reviewerSession)
   if (child?.teamTask === undefined) throw new Error('The assignment fixture has no project task')
-  await expect.poll(() => projects.readProject(workspace.id)?.runs.find(run => run.id === child.runId)?.endedAt)
-    .toBeDefined()
-  const busyCommand = { commandId: 'm2-busy-run', correlationId: sessionId, actor: sessionId, sessionId: reviewerSession }
-  const busyTask = await projects.bindTeamTask(workspace.id, {
-    teamTaskId: 'fixture-busy-task', parentTaskId: child.teamTask.parentTaskId, title: 'Verify another source',
-  }, { ...busyCommand, commandId: 'm2-bind-busy-task' })
-  const busyRun = await projects.startRun(workspace.id, busyTask.id, { executor: reviewerSession }, busyCommand)
   await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
     kind: 'assign-task', parentId: child.teamTask.parentTaskId, memberId: reviewerSession,
-    title: 'Review the follow-up', description: 'Check the additional source.',
+    title: 'Review the follow-up', description: 'Check the additional source.', acceptance: 'Verify the original date.',
   } }, signal)).resolves.toEqual({ kind: 'task-pending', reason: 'team-executor-unavailable' })
-  expect(projects.readProject(workspace.id)?.tasks.find(task => task.title === 'Review the follow-up')).toMatchObject({
-    status: 'ready', acceptance: ['Record the findings'],
+  const pending = projects.readProject(workspace.id)?.tasks.find(task => task.title === 'Review the follow-up')
+  expect(pending).toMatchObject({
+    status: 'ready', acceptance: ['Verify the original date.'],
   })
-  await projects.endRun(workspace.id, busyRun.id, 'cancelled', { ...busyCommand, commandId: 'm2-end-busy-run' })
+  if (pending?.teamTask === undefined) throw new Error('The pending assignment has no team task')
+  pendingTaskId = pending.teamTask.id
+  targetSessionId = reviewerSession
+  const assigned = host.ctx.agentTeams.listTasks(lead).find(task => task.id === child.teamTask?.id)
+  if (assigned === undefined) throw new Error('The active team task is unavailable')
+  await host.ctx.agentTeams.updateTask(lead, { taskId: assigned.id, action: 'release', expectedRevision: assigned.revision })
   await details.getByRole('button', { name: 'Close', exact: true }).click()
 
   await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
     kind: 'send-message', memberId: reviewerSession, text: 'Verify the appendices too.',
   } }, signal)).resolves.toEqual({ kind: 'message-accepted' })
   await workbench.getByRole('region', { name: 'Collaboration feed' }).getByText('Verify the appendices too.').waitFor()
+  await expect.poll(async () => {
+    using history = await host.ctx.sessionQuery.observeSession(reviewerSession)
+    const result = history.events.find(event => event.type === 'tool/result'
+      && event.data.message.toolCallId === 'review-pending-task')
+    return result?.type === 'tool/result' ? result.data.message.content : undefined
+  }).toEqual(expect.arrayContaining([expect.objectContaining({
+    type: 'text', text: expect.stringContaining('Acceptance criterion: Verify the original date.'),
+  })]))
   expect(projects.readProject(workspace.id)?.audit).toEqual(expect.arrayContaining([
     expect.objectContaining({ action: 'team-command.assign-task', actor: 'local-owner', sessionId }),
     expect.objectContaining({ action: 'team-command.send-message', actor: 'local-owner', sessionId }),

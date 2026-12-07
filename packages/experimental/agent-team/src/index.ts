@@ -248,8 +248,7 @@ export class TeamService extends Service {
         return { kind: 'task-pending', reason }
       }
       await projects.recordTeamCommand(workspaceId, audit, request.kind, created.id)
-      const criterion = request.acceptance === undefined ? '' : `\n\nAcceptance criterion: ${request.acceptance.trim()}`
-      const assignment = `You are assigned Team task ${created.id}: ${created.subject}\n\n${created.description}${criterion}`
+      const assignment = `You are assigned Team task ${created.id}: ${created.subject}\n\n${created.description}`
       try {
         await this.sendOwnerMessage(lead, member.name, assignment, this.lifecycle.signal)
       } catch (error: unknown) {

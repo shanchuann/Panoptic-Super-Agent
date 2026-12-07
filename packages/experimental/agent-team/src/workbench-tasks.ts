@@ -5,7 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { projectChildClosure, type ProjectTaskId, type ProjectTeamActor } from '@deepseek-ai/dsh-workspace/types'
 import type { TeamMembership, TeamRoster } from './roster.ts'
-import type { TeamTaskAction, TeamTaskSnapshot } from './types.ts'
+import type { TeamTaskAction, TeamTaskSnapshot, TeamTaskView } from './types.ts'
 import { TeamError } from './error.ts'
 import { readPersistedSession } from './persisted.ts'
 
@@ -36,6 +36,26 @@ export class ProjectTeamTasks {
       teamTaskId: task.id, parentTaskId: brandString<ProjectTaskId>(parentId), title: task.subject,
       ...(acceptance === undefined ? {} : { acceptance }),
     }, this.command(membership, membership.root))
+  }
+
+  /**
+   * Include current project acceptance criteria in the member-facing description.
+   * @param leadId - Project primary Session.
+   * @param tasks - Team task views from the Lead journal.
+   * @returns Views with project criteria appended to mapped task descriptions.
+   */
+  withAcceptance(leadId: Agent['id'], tasks: readonly TeamTaskView[]): TeamTaskView[] {
+    const projects = this.ctx.workspaceRegistry.projects
+    const id = projects.ownerOf(leadId)
+    if (id === undefined) return [...tasks]
+    const criteriaByTask = new Map(projects.listTasks(id).flatMap(task => task.teamTask === undefined
+      ? [] : [[task.teamTask.id, task.acceptance] as const]))
+    return tasks.map(task => {
+      const criteria = criteriaByTask.get(task.id)
+      if (criteria === undefined || criteria.length === 0) return task
+      const label = criteria.length === 1 ? 'Acceptance criterion' : 'Acceptance criteria'
+      return { ...task, description: `${task.description}\n\n${label}: ${criteria.join('\n')}` }
+    })
   }
 
   /**
