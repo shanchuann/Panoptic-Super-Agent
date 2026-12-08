@@ -64,7 +64,7 @@
     "typescript": "^6.0.3",
     "vite": "8.3.4",
     "vitest": "^4.1.11",
-    "ws": "8.22.0",
+    "ws": "8.22.2",
     "@deepseek-ai/dsh-client-ui-theme": "workspace:*",
     "@deepseek-ai/dsh-launch-environment": "workspace:*",
     "@deepseek-ai/dsh-workspace-changes": "workspace:*",
