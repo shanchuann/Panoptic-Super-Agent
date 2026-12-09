@@ -1,0 +1,15 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-m2-review-validation
+
+ ✓ apps/web/tests/project-workbench.e2e.ts > keeps the standard project journey and follows the optional workbench projection 9456ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > lets a project owner create native members and assign a mapped task from the browser 8328ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > shows a project task from the enabled Host team projection 8270ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > applies confirmed member permissions while preserving Run attribution 14761ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart 22102ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > stops a member Run and its promoted Node process tree 10879ms
+
+ Test Files  1 passed (1)
+      Tests  6 passed (6)
+   Start at  12:07:20
+   Duration  77.82s (transform 1.42s, setup 0ms, import 3.79s, tests 73.80s, environment 0ms)

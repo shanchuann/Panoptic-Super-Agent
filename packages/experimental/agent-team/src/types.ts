@@ -90,6 +90,7 @@ export interface TeamTaskView {
   readonly revision: number
   readonly subject: string
   readonly description: string
+  readonly acceptanceCriteria?: string[]
   readonly status: TeamTaskStatus
   readonly blockedBy: TeamTaskId[]
   readonly writeScopes: string[]

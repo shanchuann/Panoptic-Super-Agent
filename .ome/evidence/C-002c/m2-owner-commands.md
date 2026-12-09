@@ -28,3 +28,8 @@
 首次完整回放为 5/6，失败在下一轮模型请求中的验收条件断言。读取成员会话确认了夹具的固定回复序列被 Lead 的请求提前消耗。改用按目标会话和消息匹配的脚本后，首次定向复跑暴露了旧夹具依赖意外失败来结束 Run 的问题。最终用真实派工 Run 验证忙碌拒绝并通过团队命令释放，再检查评审者会话实际保存的 team_task_get 结果：定向回放 1/1，完整单 worker 回放 6/6。
 
 命令和原始输出：[构建 10/10](m2-review2-build.txt)、[Team 和 Workspace 219/219](m2-review2-packages.txt)、[首次完整回放](m2-review2-web.txt)、[首次定向复跑](m2-review2-focused-first.txt)、[Run 前置失败](m2-review2-focused-run.txt)、[定向回放通过](m2-review2-focused.txt)、[完整回放通过](m2-review2-web-passed.txt)。
+第三轮评审：任务工具通过独立的 `acceptanceCriteria` 字段返回项目验收条件。成员可编辑任务描述。派工通知分段显示描述与条件。浏览器回放覆盖忙碌时保留待办，成员再次收到消息后读取、领取、编辑和重读；修订号为 3，描述仅包含修改后的详情，验收条件只有一份。
+
+含本轮变更的首次构建因类型字段位置错误失败，修正后 Host 和 Client 产物全部构建完成，聚合检查发现夹具使用了未标记的工具调用 ID。修正类型后单独复跑聚合检查。浏览器定向测试首次失败在通知断言，修正文本读取并使用更新后的构建产物后通过 1/1。完整工作台单 worker 回放通过 6/6，Team、Team tools 和 Workspace 专项通过 250/250。
+
+原始输出：[首次构建](m2-review3-build-first.txt)、[聚合类型失败](m2-review3-build-aggregate-first.txt)、[首次定向回放](m2-review3-focused-first.txt)、[定向回放通过](m2-review3-focused-passed.txt)、[完整回放通过](m2-review3-web-passed.txt)、[包测试](m2-review3-packages.txt)。

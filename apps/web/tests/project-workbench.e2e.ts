@@ -154,13 +154,30 @@ it('lets a project owner create native members and assign a mapped task from the
   const host = await launchWebScaffold(workbenchOptions)
   onTestFinished(() => host.close())
   const provider = 'workbench-owner-commands-fixture'
-  let pendingTaskId: string
-  let targetSessionId: typeof reviewerSession
+  const scenario: { pending?: { taskId: string; sessionId: NonNullable<typeof reviewerSession> } } = {}
   const respond = (request: GenerateOptions) => {
-    if (targetSessionId !== undefined && request.sessionId === targetSessionId
-      && request.messages.some(message => message.role === 'user' && JSON.stringify(message).includes('Verify the appendices too.'))
-      && !request.messages.some(message => message.role === 'tool' && message.toolCallId === 'review-pending-task')) {
-      return toolCallResponse('review-pending-task', 'team_task_get', { task_id: pendingTaskId })
+    const pending = scenario.pending
+    if (pending === undefined || request.sessionId !== pending.sessionId
+      || !request.messages.some(message => message.role === 'user' && JSON.stringify(message).includes('Verify the appendices too.'))) {
+      return textResponse('Acknowledged.')
+    }
+    const calls = new Set(request.messages.flatMap(message => message.role === 'tool' ? [String(message.toolCallId)] : []))
+    if (!calls.has('review-pending-task')) {
+      return toolCallResponse('review-pending-task', 'team_task_get', { task_id: pending.taskId })
+    }
+    if (!calls.has('review-claim-pending-task')) {
+      return toolCallResponse('review-claim-pending-task', 'team_task_update', {
+        task_id: pending.taskId, expected_revision: 1, action: 'claim',
+      })
+    }
+    if (!calls.has('review-edit-pending-task')) {
+      return toolCallResponse('review-edit-pending-task', 'team_task_update', {
+        task_id: pending.taskId, expected_revision: 2, action: 'edit',
+        description: 'Check the additional source. Retain audit notes.',
+      })
+    }
+    if (!calls.has('review-read-pending-task')) {
+      return toolCallResponse('review-read-pending-task', 'team_task_get', { task_id: pending.taskId })
     }
     return textResponse('Acknowledged.')
   }
@@ -251,7 +268,7 @@ it('lets a project owner create native members and assign a mapped task from the
   expect(child?.acceptance).toEqual(['Verify each citation.'])
   await vi.waitFor(() => {
     expect(adapter.requests.some(request => request.messages.some(message => message.role === 'user'
-      && JSON.stringify(message.content).includes('Acceptance criterion: Verify each citation.')))).toBe(true)
+      && message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').includes('Acceptance criteria:\n- Verify each citation.')))).toBe(true)
   }, { timeout: 5_000 })
   expect(record?.runs.find(run => run.id === child?.runId)?.executor).toBe(reviewerSession)
   if (child?.teamTask === undefined) throw new Error('The assignment fixture has no project task')
@@ -264,8 +281,7 @@ it('lets a project owner create native members and assign a mapped task from the
     status: 'ready', acceptance: ['Verify the original date.'],
   })
   if (pending?.teamTask === undefined) throw new Error('The pending assignment has no team task')
-  pendingTaskId = pending.teamTask.id
-  targetSessionId = reviewerSession
+  scenario.pending = { taskId: pending.teamTask.id, sessionId: reviewerSession }
   const assigned = host.ctx.agentTeams.listTasks(lead).find(task => task.id === child.teamTask?.id)
   if (assigned === undefined) throw new Error('The active team task is unavailable')
   await host.ctx.agentTeams.updateTask(lead, { taskId: assigned.id, action: 'release', expectedRevision: assigned.revision })
@@ -278,11 +294,15 @@ it('lets a project owner create native members and assign a mapped task from the
   await expect.poll(async () => {
     using history = await host.ctx.sessionQuery.observeSession(reviewerSession)
     const result = history.events.find(event => event.type === 'tool/result'
-      && event.data.message.toolCallId === 'review-pending-task')
-    return result?.type === 'tool/result' ? result.data.message.content : undefined
-  }).toEqual(expect.arrayContaining([expect.objectContaining({
-    type: 'text', text: expect.stringContaining('Acceptance criterion: Verify the original date.'),
-  })]))
+      && event.data.message.toolCallId === 'review-read-pending-task')
+    const block = result?.type === 'tool/result' ? result.data.message.content.find(item => item.type === 'text') : undefined
+    if (block?.type !== 'text') return undefined
+    return JSON.parse(block.text) as { description: string; acceptanceCriteria?: string[] }
+  }).toMatchObject({
+    revision: 3,
+    description: 'Check the additional source. Retain audit notes.',
+    acceptanceCriteria: ['Verify the original date.'],
+  })
   expect(projects.readProject(workspace.id)?.audit).toEqual(expect.arrayContaining([
     expect.objectContaining({ action: 'team-command.assign-task', actor: 'local-owner', sessionId }),
     expect.objectContaining({ action: 'team-command.send-message', actor: 'local-owner', sessionId }),

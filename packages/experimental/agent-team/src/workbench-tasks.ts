@@ -39,10 +39,10 @@ export class ProjectTeamTasks {
   }
 
   /**
-   * Include current project acceptance criteria in the member-facing description.
+   * Include current project acceptance criteria in the member-facing task view.
    * @param leadId - Project primary Session.
    * @param tasks - Team task views from the Lead journal.
-   * @returns Views with project criteria appended to mapped task descriptions.
+   * @returns Views with project criteria in a separate field on mapped tasks.
    */
   withAcceptance(leadId: Agent['id'], tasks: readonly TeamTaskView[]): TeamTaskView[] {
     const projects = this.ctx.workspaceRegistry.projects
@@ -50,11 +50,10 @@ export class ProjectTeamTasks {
     if (id === undefined) return [...tasks]
     const criteriaByTask = new Map(projects.listTasks(id).flatMap(task => task.teamTask === undefined
       ? [] : [[task.teamTask.id, task.acceptance] as const]))
-    return tasks.map(task => {
+    return tasks.map((task) => {
       const criteria = criteriaByTask.get(task.id)
       if (criteria === undefined || criteria.length === 0) return task
-      const label = criteria.length === 1 ? 'Acceptance criterion' : 'Acceptance criteria'
-      return { ...task, description: `${task.description}\n\n${label}: ${criteria.join('\n')}` }
+      return { ...task, acceptanceCriteria: [...criteria] }
     })
   }
 
