@@ -2,22 +2,18 @@ $ tsx scripts/run-gates.ts doc-sync
 run-gates: doc-sync running 43 gate(s) with 2 worker(s) from $DSH_GATE_CONCURRENCY.
 run-gates: start doc-typecheck
 run-gates: start documentation build
-run-gates: PASS doc-typecheck (32.03s)
+run-gates: PASS doc-typecheck (30.55s)
 run-gates: start doc graphs
-
-== FAILED doc graphs (33.94s) ==
-command: pnpm run verify-doc-graphs
-outcome: exit 1
-$ tsx scripts/gen-doc-graphs.ts --check
-gen-doc-graphs: stale graph doc(s): docs/event-producer-consumer.md, docs/event-producer-consumer.zh.md. Run `pnpm run gen-doc-graphs` and commit the result.
-[ELIFECYCLE] Command failed with exit code 1.
+run-gates: PASS doc graphs (29.85s)
 run-gates: start CLI help reference
-run-gates: PASS CLI help reference (9.15s)
+run-gates: PASS CLI help reference (8.23s)
 run-gates: start markdown links
-run-gates: PASS documentation build (97.16s)
+run-gates: PASS documentation build (71.64s)
 run-gates: start type equivalence
+run-gates: PASS type equivalence (3.39s)
+run-gates: start cordis catalog
 
-== FAILED markdown links (24.94s) ==
+== FAILED markdown links (15.20s) ==
 command: pnpm run verify-md-links
 outcome: exit 1
 $ tsx scripts/verify-md-links.ts
@@ -81,25 +77,17 @@ verify-md-links: broken relative cross-links found:
   packages\ssh\ssh-helper-runtime\README.zh.md:36  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
   packages\ssh\ssh-helper-runtime\README.zh.md:55  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
   packages\ssh\ssh-helper-runtime\README.zh.md:55  ../../../.github/workflows/publish-ssh-helper.yml  (target does not exist)
-run-gates: start cordis catalog
-run-gates: PASS type equivalence (3.82s)
 run-gates: start Cordis inspect catalog
-
-== FAILED cordis catalog (22.92s) ==
-command: pnpm run verify-cordis-catalog
-outcome: exit 1
-$ tsx scripts/gen-cordis-catalog.ts --check
-gen-cordis-catalog: stale — packages/extensions/tool-cordis/src/api-catalog.ts, docs/subsystems/agent-team.md, docs/subsystems/agent-team.zh.md. Run `pnpm run gen-cordis-catalog` and commit the result.
-[ELIFECYCLE] Command failed with exit code 1.
+run-gates: PASS cordis catalog (16.78s)
 run-gates: start workflow guest source
-run-gates: PASS workflow guest source (2.50s)
+run-gates: PASS workflow guest source (0.93s)
 run-gates: start verify-mermaid
-run-gates: PASS Cordis inspect catalog (25.93s)
+run-gates: PASS Cordis inspect catalog (12.62s)
 run-gates: start translation pairing
-run-gates: PASS verify-mermaid (19.75s)
+run-gates: PASS verify-mermaid (18.35s)
 run-gates: start markdown wrap
 
-== FAILED translation pairing (30.56s) ==
+== FAILED translation pairing (18.48s) ==
 [ELIFECYCLE] Command failed with exit code 1.
 command: pnpm run verify-translation-pairing
 outcome: exit 1
@@ -121,52 +109,52 @@ verify-translation-pairing: bilingual pairing rules violated (see docs/i18n/READ
   docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/contributing changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
   docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/development changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
 run-gates: start client catalog
-run-gates: PASS markdown wrap (15.99s)
+run-gates: PASS client catalog (5.85s)
 run-gates: start export jsdoc
-run-gates: PASS client catalog (5.68s)
+run-gates: PASS markdown wrap (14.71s)
 run-gates: start tool catalog
-run-gates: PASS tool catalog (6.02s)
+run-gates: PASS tool catalog (2.79s)
 run-gates: start config catalog
+run-gates: PASS export jsdoc (10.85s)
+run-gates: start skill plugin package list
 
-== FAILED config catalog (3.08s) ==
+== FAILED config catalog (3.17s) ==
+[ELIFECYCLE] Command failed with exit code 1.
 command: pnpm run verify-config-catalog
 outcome: exit 1
 $ tsx scripts/gen-config-catalog.ts --check
-[ELIFECYCLE] Command failed with exit code 1.
 gen-config-catalog: stale — docs/config-catalog.md, docs/config-catalog.zh.md. Run `pnpm run gen-config-catalog` and commit the result.
-run-gates: start skill plugin package list
-run-gates: PASS export jsdoc (12.63s)
 run-gates: start npm dependency catalog
-run-gates: PASS npm dependency catalog (0.81s)
+run-gates: PASS npm dependency catalog (0.72s)
 run-gates: start persistence catalog
-run-gates: PASS skill plugin package list (2.41s)
+run-gates: PASS skill plugin package list (2.40s)
 run-gates: start persistence type history
 
 [ELIFECYCLE] Command failed with exit code 1.
-== FAILED persistence type history (16.67s) ==
+== FAILED persistence type history (16.49s) ==
 command: pnpm run verify-persistence-changes
 outcome: exit 1
 $ tsx scripts/persistence-changes.ts --check
 docs/persistence-schema.json is stale; regenerate the persistence catalog
 run-gates: start released persistence history
-run-gates: PASS released persistence history (3.06s)
-run-gates: start Session format references
 
-== FAILED persistence catalog (20.44s) ==
+== FAILED persistence catalog (20.05s) ==
 [ELIFECYCLE] Command failed with exit code 1.
 command: pnpm run verify-persistence-catalog
 outcome: exit 1
 $ tsx scripts/gen-persistence-catalog.ts --check
 gen-persistence-catalog: docs/persistence-catalog.md, docs/persistence-catalog.zh.md, docs/persistence-catalog.i18n.yaml, docs/persistence-schema.json stale. Run `pnpm run gen-persistence-catalog` and commit the result.
+run-gates: start Session format references
+run-gates: PASS released persistence history (2.76s)
 run-gates: start Session format catalog
-run-gates: PASS Session format catalog (0.74s)
+run-gates: PASS Session format catalog (0.69s)
 run-gates: start public repository links
-run-gates: PASS Session format references (4.91s)
+run-gates: PASS Session format references (4.55s)
 run-gates: start repository references
-run-gates: PASS public repository links (57.53s)
+run-gates: PASS public repository links (6.65s)
 run-gates: start concrete terms
 
-== FAILED concrete terms (4.39s) ==
+== FAILED concrete terms (4.25s) ==
 command: pnpm run verify-concrete-terms
 outcome: exit 1
 $ tsx scripts/verify-concrete-terms.ts
@@ -177,6 +165,7 @@ verify-concrete-terms: provenance is forbidden; name the exact source, field, id
   .ome/design/projects.md:419
   .ome/design/projects.md:434
   .ome/evidence/C-002c/m3-doc-sync-retry.txt:174
+  .ome/evidence/C-002c/m4-doc-sync-retry-2.txt:143
   .ome/evidence/U-004/logs/09-doc-sync.txt:244
   .ome/research/00-synthesis.md:54
   .ome/research/04-memory-landscape.md:378
@@ -191,69 +180,65 @@ verify-concrete-terms: provenance is forbidden; name the exact source, field, id
 [ELIFECYCLE] Command failed with exit code 1.
 run-gates: start doc refs
 
-== FAILED repository references (59.43s) ==
+== FAILED repository references (8.18s) ==
 [ELIFECYCLE] Command failed with exit code 1.
 command: pnpm run verify-repository-references
 outcome: exit 1
 $ tsx scripts/verify-repository-references.ts
 verify-repository-references: use release tags or maintained repository links:
-  .ome/evidence/C-002c/m4-write-scope.md:4 commit-hash
   .ome/STATUS.md:104 commit-hash
   .ome/STATUS.md:110 commit-hash
   .ome/evidence/C-002a/read-only-workbench.md:14 commit-hash
+  .ome/evidence/C-002c/m4-write-scope.md:4 commit-hash
   .ome/research/09-project-audit.md:4 commit-hash
 run-gates: start subsystem pages
-run-gates: PASS doc refs (1.75s)
+run-gates: PASS subsystem pages (1.15s)
 run-gates: start package paths
-run-gates: PASS subsystem pages (1.19s)
+run-gates: PASS doc refs (1.73s)
 run-gates: start tsconfig paths
-run-gates: PASS tsconfig paths (0.87s)
+run-gates: PASS tsconfig paths (0.86s)
 run-gates: start config source ownership
-run-gates: PASS config source ownership (0.78s)
+run-gates: PASS config source ownership (0.75s)
 run-gates: start package README Summaries
-run-gates: PASS package paths (2.73s)
+run-gates: PASS package README Summaries (0.77s)
 run-gates: start package README model experience
-run-gates: PASS package README Summaries (0.80s)
+run-gates: PASS package paths (2.72s)
 run-gates: start agent note classification
-run-gates: PASS agent note classification (0.79s)
+run-gates: PASS agent note classification (0.77s)
 run-gates: start agent note format
-run-gates: PASS agent note format (0.86s)
+run-gates: PASS agent note format (0.85s)
 run-gates: start archived agent notes
-run-gates: PASS archived agent notes (1.25s)
+run-gates: PASS archived agent notes (1.22s)
 run-gates: start skill invocation metadata
-run-gates: PASS package README model experience (3.57s)
+run-gates: PASS package README model experience (3.59s)
 run-gates: start translation prompt
-run-gates: PASS skill invocation metadata (0.74s)
+run-gates: PASS skill invocation metadata (0.72s)
 run-gates: start doc budgets
-run-gates: PASS translation prompt (0.73s)
+run-gates: PASS translation prompt (0.69s)
 run-gates: start upgrade guides
-run-gates: PASS doc budgets (0.72s)
+run-gates: PASS doc budgets (0.69s)
 run-gates: start documentation standard tests
-run-gates: PASS upgrade guides (0.99s)
+run-gates: PASS upgrade guides (0.96s)
 run-gates: start documentation site checks
-run-gates: PASS documentation standard tests (2.82s)
+run-gates: PASS documentation standard tests (2.70s)
 run-gates: start package README limitations
-run-gates: PASS package README limitations (4.13s)
-run-gates: PASS documentation site checks (18.41s)
+run-gates: PASS package README limitations (4.63s)
+run-gates: PASS documentation site checks (14.67s)
 
-run-gates: 34 passed, 9 failed, 0 skipped in 285.93s.
+run-gates: 36 passed, 7 failed, 0 skipped in 188.88s.
 run-gates: unsuccessful gates:
-  - FAILED doc graphs (33.94s, exit 1)
-    pnpm run verify-doc-graphs
-  - FAILED markdown links (24.94s, exit 1)
+  - FAILED markdown links (15.20s, exit 1)
     pnpm run verify-md-links
-  - FAILED cordis catalog (22.92s, exit 1)
-    pnpm run verify-cordis-catalog
-  - FAILED translation pairing (30.56s, exit 1)
+  - FAILED translation pairing (18.48s, exit 1)
     pnpm run verify-translation-pairing
-  - FAILED config catalog (3.08s, exit 1)
+  - FAILED config catalog (3.17s, exit 1)
     pnpm run verify-config-catalog
-  - FAILED persistence catalog (20.44s, exit 1)
+  - FAILED persistence catalog (20.05s, exit 1)
     pnpm run verify-persistence-catalog
-  - FAILED persistence type history (16.67s, exit 1)
+  - FAILED persistence type history (16.49s, exit 1)
     pnpm run verify-persistence-changes
-  - FAILED repository references (59.43s, exit 1)
+  - FAILED repository references (8.18s, exit 1)
     pnpm run verify-repository-references
-  - FAILED concrete terms (4.39s, exit 1)
+  - FAILED concrete terms (4.25s, exit 1)
     pnpm run verify-concrete-terms
 [ELIFECYCLE] Command failed with exit code 1.

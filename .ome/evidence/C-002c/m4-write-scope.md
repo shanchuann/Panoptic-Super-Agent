@@ -16,7 +16,7 @@ Host 在 Team 任务领取或重新分配为进行中状态前检查活动任务
 - `$env:DSH_SNAPSHOT='replay'; pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts`：6/6 通过。随后加入的成员空闲断言、工具超限审计和容量不变断言分别在定向场景复跑通过。
 - `$env:DSH_SNAPSHOT='replay'; pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts apps/web/tests/project-conversation.e2e.ts -t 'stops a member Run and its promoted Node process tree|recovers an operation interrupted after commit without repeating its effect|pauses and resumes the same Run'`：2 个文件、2/2 选中用例通过，原始输出见 [打断与暂停](m4-intervention.txt)。
 - `$env:DSH_SNAPSHOT='replay'; pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts -t 'recovers an operation interrupted'`：3/3 通过，原始输出见 [恢复去重](m4-recovery.txt)。
-- `pnpm run doc-sync`（`DSH_GATE_CONCURRENCY=2`）：首次 34 项通过、9 项失败。修复生成内容并复验后，重跑为 39 项通过、4 项失败，原始输出见 [最新 doc-sync 日志](m4-doc-sync-retry-2.txt)。剩余失败位于既有流程笔记链接、旧 ADR 双语配对、历史状态/研究记录中的仓库引用和具体术语，均未指向本次 M4 文件。
+- `pnpm run doc-sync`（`DSH_GATE_CONCURRENCY=2`）首轮为 34 项通过、9 项失败；修复生成内容后第二轮为 39 项通过、4 项失败，旧输出见 [第二轮日志](m4-doc-sync-retry-2.txt)。本轮文档更新后的第三轮为 36 项通过、7 项失败，见 [最终日志](m4-doc-sync-final.txt)；失败门禁和路径在 [复验摘要](m4-doc-sync-final-acceptance.md)。
 - 按注释要求重试 `pnpm run verify-cli-help`：退出码 0，7 份帮助页均为最新，原始输出见 [CLI help 重试](m4-cli-help-retry.txt)；客户端 i18n、升级指南、文档预算和本功能双语配对检查通过。
 
-M4 的写域、上限、打断和恢复路径已有可执行证据。C-002c 仍需完成最终全卡逐项复核，并处理或明确记录全库文档门禁失败；M5 价值基线尚未启动，阶段 2 尚未放行。实验功能仍默认关闭。
+M4 的写域、上限、打断和恢复路径均有可执行证据。C-002c 八项完成判据已逐项复核，交叉表见 [最终验收](final-acceptance.md)。本轮文档修改后的全库 doc-sync 为 36 项通过、7 项失败；失败摘要见 [M4 doc-sync 复验](m4-doc-sync-final-acceptance.md)，上一轮原始输出见 [日志](m4-doc-sync-retry-2.txt)。M5 尚未运行，阶段 2 尚未放行；实验功能仍默认关闭。
