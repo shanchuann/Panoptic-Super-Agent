@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-协作工作台保持默认关闭。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M4 本地验收已完成：Host 阻止重叠写域任务同时进入进行中状态，并为拒绝写入项目审计；C-002c 八项判据的证据交叉表见 [最终验收](evidence/C-002c/final-acceptance.md)，M4 测试与门禁结果见 [M4 写域治理验证](evidence/C-002c/m4-write-scope.md)。PR #126 已合入 main（`b13bfea2`）。M5 的具体方案、提示词、命令与随机顺序见 [预注册草案](evidence/C-002a/M5-preregistration.md)；基线检查见 [命令输出](evidence/C-002a/M5-command-baseline.txt)。运行 18 次实测前需用户确认最终协议。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。
+协作工作台保持默认关闭。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M4 本地验收已完成：Host 阻止重叠写域任务同时进入进行中状态，并为拒绝写入项目审计；C-002c 八项判据的证据交叉表见 [最终验收](evidence/C-002c/final-acceptance.md)，M4 测试与门禁结果见 [M4 写域治理验证](evidence/C-002c/m4-write-scope.md)。PR #126 已合入 main（`b13bfea2`）。M5 的具体方案、提示词、命令与随机顺序见 [预注册方案](evidence/C-002a/M5-preregistration.md)；基线检查见 [命令输出](evidence/C-002a/M5-command-baseline.txt)。用户已批准执行全部 18 次实测。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。
 
 主分支合并 PR #99 后已有独立 PCS 工作区和既有会话适配。P-001 第二增量提供持久化任务、Run、产物版本和审计，保留既有主会话与会话格式。读取 [P-001 证据](evidence/P-001/README.md) 核对验证状态；书架和搜索只在 `codex/web-shelf-search` 分支。
 
@@ -45,8 +45,8 @@ P-005 将模型步数、墙钟时长和尝试上限接入项目执行。超限�
 
 ## 下一步
 
-1. 用户确认 [M5 预注册方案](evidence/C-002a/M5-preregistration.md)中的基线、模型、任务提示词、检查命令与全部 18 次运行预算。
-2. 确认后先提交并推送预注册，再执行 18 次配对评测，将原始记录写入 `.ome/evidence/C-002a/`。
+1. 提交并推送已批准的 [M5 预注册方案](evidence/C-002a/M5-preregistration.md)，验证两组配置、隔离和硬上限。
+2. 启动前检查通过后执行 18 次配对评测，将原始记录写入 `.ome/evidence/C-002a/`。
 3. 按固定判据决定是否建议放行阶段 2；之后回到 P-002 主线。
 
 
