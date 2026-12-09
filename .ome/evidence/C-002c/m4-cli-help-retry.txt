@@ -1,0 +1,4 @@
+$ pnpm run verify-cli-help
+$ tsx scripts/gen-cli-help.ts --check
+gen-cli-help: 7 help pages; all outputs are current.
+exit code: 0

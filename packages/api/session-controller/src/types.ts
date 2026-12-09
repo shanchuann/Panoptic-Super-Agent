@@ -31,6 +31,7 @@ declare module '@deepseek-ai/dsh-session-projection/types' {
 export interface SessionWorkbenchRecord {
   readonly id: string
   readonly kind: 'task' | 'approval' | 'artifact' | 'recovery' | 'limit'
+  readonly severity?: 'attention' | 'failed'
   readonly at: number
   readonly action: string
   readonly detail?: string
@@ -56,6 +57,7 @@ export interface SessionWorkbenchWriteGrantRequest {
 
 /** Recorded project events and member checks, available to the project owner. */
 export interface SessionWorkbenchRecords {
+  readonly limits: { readonly maxMembers: number; readonly maxTasks: number }
   readonly lead: SessionId
   readonly defaultPermission: ProjectTeamPermission
   readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>

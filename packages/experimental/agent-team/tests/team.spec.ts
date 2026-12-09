@@ -878,14 +878,18 @@ describe('Team shared task DAG', () => {
     await ctx.agentTeams.updateTask(lead, {
       taskId: broad.id, expectedRevision: broad.revision, action: 'claim',
     })
-    await ctx.agentTeams.updateTask(lead, {
+    await expect(ctx.agentTeams.updateTask(lead, {
       taskId: narrow.id, expectedRevision: narrow.revision, action: 'claim',
+    })).rejects.toMatchObject({
+      code: 'TEAM_TASK_WRITE_CONFLICT',
+      message: `team task "${narrow.id}" write scope overlaps active task "${broad.id}"`,
     })
+    expect(ctx.agentTeams.getTask(lead, narrow.id)).toMatchObject({ status: 'pending', revision: narrow.revision })
     await ctx.agentTeams.updateTask(lead, {
       taskId: disjoint.id, expectedRevision: disjoint.revision, action: 'claim',
     })
-    expect(ctx.agentTeams.getTask(lead, broad.id).writeScopeWarnings)
-      .toEqual([`write scopes overlap with ${narrow.id}`])
+    expect(ctx.agentTeams.getTask(lead, narrow.id).writeScopeWarnings)
+      .toEqual([`write scopes overlap with ${broad.id}`])
 
     ctx.agentTeams.interrupt(lead, 'editor')
     await waitNoAgent(ctx, editor.id)

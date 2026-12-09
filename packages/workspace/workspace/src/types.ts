@@ -65,6 +65,8 @@ export type ProjectTeamCommandResult =
 
 /** Host provider for the optional project's Team membership. */
 export interface ProjectTeamIdentity {
+  /** Configured per-Team capacity caps shown by the project workbench. */
+  readonly limits: { readonly maxMembers: number; readonly maxTasks: number }
   /**
    * Execute a team command after the Host authenticates the project owner.
    * @param leadId - Primary Session of the target project.

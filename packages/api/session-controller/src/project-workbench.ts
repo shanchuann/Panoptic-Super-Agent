@@ -14,6 +14,7 @@ type ProjectRecord = NonNullable<ReturnType<Context['workspaceRegistry']['projec
 export function workbenchRecords(record: ProjectRecord, permissions: {
   defaultPermission: ProjectTeamPermission
   memberPermissions: Readonly<Record<string, ProjectTeamPermission>>
+  limits: { readonly maxMembers: number; readonly maxTasks: number }
 }): SessionWorkbenchRecords {
   const tasks = new Map<string, ProjectTaskId>(record.tasks.map(task => [task.id, task.id]))
   const runs = new Map<string, ProjectTaskId>(record.runs.map(run => [run.id, run.taskId]))
@@ -23,7 +24,7 @@ export function workbenchRecords(record: ProjectRecord, permissions: {
     const artifact = artifacts.get(row.target)
     const operation = operations.get(row.target)
     const taskId = tasks.get(row.target) ?? runs.get(row.target) ?? runs.get(artifact?.runId ?? operation?.runId ?? '')
-    const kind = artifact !== undefined ? 'artifact' : row.reason === 'project-limit' ? 'limit'
+    const kind = artifact !== undefined ? 'artifact' : ['project-limit', 'TEAM_MEMBER_LIMIT', 'TEAM_TASK_LIMIT'].includes(row.reason ?? '') ? 'limit'
       : row.reason === 'interrupted' ? 'recovery'
         : row.action === 'authority.denied' || row.action === 'approval.decided' || row.action.startsWith('team-permission.') || row.action === 'team-write.granted'
           || operation !== undefined ? 'approval' : 'task'
@@ -31,6 +32,7 @@ export function workbenchRecords(record: ProjectRecord, permissions: {
     return {
       id: `audit:${index}`, kind, at: row.at, action: row.action,
       ...(detail === undefined ? {} : { detail }), ...(taskId === undefined ? {} : { taskId }),
+      ...((row.reason === 'TEAM_MEMBER_LIMIT' || row.reason === 'TEAM_TASK_LIMIT') ? { severity: 'failed' as const } : {}),
       ...(row.sessionId === undefined ? {} : { sessionId: row.sessionId }),
     }
   })

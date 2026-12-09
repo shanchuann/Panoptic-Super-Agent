@@ -16,7 +16,7 @@ import type {
   TeamTaskView,
   UpdateTeamTaskRequest,
 } from './types.ts'
-import { projectTaskView, taskReady } from './task-view.ts'
+import { projectTaskView, scopesOverlap, taskReady } from './task-view.ts'
 import { requiredText, writeScope } from './validation.ts'
 
 const TASK_GRAPH_ERROR_CODES: Record<TeamTaskGraphViolation, string> = {
@@ -41,7 +41,7 @@ export class TeamTaskBoard {
   /**
    * Create one unowned pending task in the Team Lead log.
    * @param membership - exact caller membership resolved by the Team roster.
-   * @param request - task text, blockers, and advisory write scopes.
+   * @param request - task text, blockers, and workspace-relative write scopes checked against active tasks.
    * @param acceptance - owner-supplied criterion for the mapped project task.
    * @returns the revision-one task view.
    */
@@ -209,6 +209,15 @@ export class TeamTaskBoard {
         revision: current.revision + 1,
       }
       this.assertTaskGraph(state, task)
+      if (task.status === 'in_progress') {
+        const conflict = state.tasks.find(other => other.id !== task.id && other.status === 'in_progress'
+          && task.writeScopes.some(left => other.writeScopes.some(right => scopesOverlap(left, right))))
+        if (conflict !== undefined) {
+          const reason = `team task "${task.id}" write scope overlaps active task "${conflict.id}"`
+          await this.project?.recordDenial(membership, caller, `team-task.${request.action}:${task.id}`, 'TEAM_TASK_WRITE_CONFLICT')
+          throw new TeamError(reason, 'TEAM_TASK_WRITE_CONFLICT')
+        }
+      }
       await this.project?.transition(caller, membership, current, task, request.action)
       await this.journal.appendAndFlush(root, 'team/task', { version: 2, teamId: TeamId(root.id), task })
       return this.view(membership, state, task)

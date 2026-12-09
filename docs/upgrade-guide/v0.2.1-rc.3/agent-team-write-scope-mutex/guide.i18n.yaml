@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.1-rc.3/agent-team-write-scope-mutex/guide.md
+/:
+  en: 3d40924f2f46528b
+  zh: d0fbb707984591f7
+/team-write-scopes-now-prevent-overlapping-active-tasks:
+  en: 7950aee7f779547f
+  zh: 2a96eb62d377aef1
+/team-write-scopes-now-prevent-overlapping-active-tasks/change:
+  en: 29664c3657c75beb
+  zh: 6e079fe164e0599d
+/team-write-scopes-now-prevent-overlapping-active-tasks/migration:
+  en: cc32598f8cf45604
+  zh: 743480a65284cebe

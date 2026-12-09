@@ -213,6 +213,7 @@ export function ProjectWorkbench({
         ...(entry.detail === undefined ? {} : { summary: entry.detail }),
         ...(entry.sessionId === undefined ? {} : { from: entry.sessionId }),
         ...(reference === undefined ? {} : { reference }),
+        ...(entry.severity === undefined ? {} : { severity: entry.severity }),
       }
     }) ?? []),
   ] })
@@ -243,6 +244,10 @@ export function ProjectWorkbench({
     </>} trailing={read.status !== 'unavailable' && <Button variant="outline" className={toolbar.button} onClick={openHistory}>{t('workbenchHistory')}</Button>} />
     <div className={css.body}>
       <h1 id={heading}>{t('workbench')}</h1>
+      {projectRecords !== undefined && read.status === 'ready' && <p className={css.notice} role="status">
+        {t('workbenchCapacity', { members: projection.members.filter(member => member.id !== projectRecords.lead).length, maxMembers: projectRecords.limits.maxMembers,
+          tasks: projection.tasks.length, maxTasks: projectRecords.limits.maxTasks })}
+      </p>}
       {projectRecords !== undefined && setPermission !== undefined && <div className={css.notice}>
         <span>{t('workbenchTeamPermission')}</span>
         {permissionPicker(projectRecords.defaultPermission)}

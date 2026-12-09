@@ -393,8 +393,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async createTask(caller: Agent, request: CreateTeamTaskRequest): Promise<TeamTaskView>',
         description: 'Create one unowned pending task in the Team Lead log.',
-        parameters: [{ name: 'caller', description: 'exact live Team member creating the task.' }, { name: 'request', description: 'task text, blockers, and advisory write scopes.' }],
+        parameters: [{ name: 'caller', description: 'exact live Team member creating the task.' }, { name: 'request', description: 'task text, blockers, and workspace-relative write scopes checked against active tasks.' }],
         returns: 'the revision-one task view.',
+        throws: ['TeamError with `TEAM_TASK_LIMIT` when the Team task limit has been reached; the owning project records the denial.'],
       },
       {
         signature: 'getTask(caller: Agent, id: TeamTaskId): TeamTaskView',
@@ -2085,6 +2086,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     summary: 'Host provider for the optional project\'s Team membership.',
     description: 'Host provider for the optional project\'s Team membership.',
     methods: [
+      {
+        signature: 'readonly limits: { readonly maxMembers: number; readonly maxTasks: number }',
+        description: 'Configured per-Team capacity caps shown by the project workbench.',
+        parameters: [],
+      },
       {
         signature: 'executeOwnerCommand(leadId: SessionId, command: ProjectTeamCommand, signal: AbortSignal): Promise<ProjectTeamCommandResult>',
         description: 'Execute a team command after the Host authenticates the project owner.',
@@ -8066,11 +8072,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionWorkbenchRecord',
-    declaration: 'export interface SessionWorkbenchRecord {\n    readonly id: string;\n    readonly kind: \'task\' | \'approval\' | \'artifact\' | \'recovery\' | \'limit\';\n    readonly at: number;\n    readonly action: string;\n    readonly detail?: string;\n    readonly taskId?: ProjectTaskId;\n    readonly sessionId?: SessionId;\n    readonly seq?: number;\n}',
+    declaration: 'export interface SessionWorkbenchRecord {\n    readonly id: string;\n    readonly kind: \'task\' | \'approval\' | \'artifact\' | \'recovery\' | \'limit\';\n    readonly severity?: \'attention\' | \'failed\';\n    readonly at: number;\n    readonly action: string;\n    readonly detail?: string;\n    readonly taskId?: ProjectTaskId;\n    readonly sessionId?: SessionId;\n    readonly seq?: number;\n}',
   },
   {
     name: 'SessionWorkbenchRecords',
-    declaration: 'export interface SessionWorkbenchRecords {\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
+    declaration: 'export interface SessionWorkbenchRecords {\n    readonly limits: {\n        readonly maxMembers: number;\n        readonly maxTasks: number;\n    };\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
   },
   {
     name: 'SessionWorkbenchWriteGrantRequest',

@@ -2612,7 +2612,7 @@ Compare-and-set a shared task action using the latest revision from team_task_ge
     },
     "write_scopes": {
       "type": "array",
-      "description": "Replacement advisory write scopes for edit.",
+      "description": "Replacement workspace-relative write scopes for edit; overlapping active tasks cannot be claimed.",
       "items": {
         "type": "string"
       }

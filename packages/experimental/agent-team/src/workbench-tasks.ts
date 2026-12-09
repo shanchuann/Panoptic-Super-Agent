@@ -39,6 +39,20 @@ export class ProjectTeamTasks {
   }
 
   /**
+   * Record a rejected Team task command on its owning project.
+   * @param membership - Caller role and owning Lead.
+   * @param caller - Agent issuing the rejected command.
+   * @param action - Rejected action and task identity.
+   * @param reason - Stable Team denial code.
+   */
+  async recordDenial(membership: TeamMembership, caller: Agent, action: string, reason: string): Promise<void> {
+    const projects = this.ctx.workspaceRegistry.projects
+    const id = projects.ownerOf(membership.root.id)
+    if (id === undefined) return
+    await projects.recordDenial(id, this.command(membership, caller), action, reason)
+  }
+
+  /**
    * Include current project acceptance criteria in the member-facing task view.
    * @param leadId - Project primary Session.
    * @param tasks - Team task views from the Lead journal.

@@ -173,8 +173,9 @@ async sendMessage(caller: Agent, request: SendTeamMessageRequest): Promise<SendT
 /**
  * Create one unowned pending task in the Team Lead log.
  * @param caller - exact live Team member creating the task.
- * @param request - task text, blockers, and advisory write scopes.
+ * @param request - task text, blockers, and workspace-relative write scopes checked against active tasks.
  * @returns the revision-one task view.
+ * @throws TeamError with `TEAM_TASK_LIMIT` when the Team task limit has been reached; the owning project records the denial.
  */
 async createTask(caller: Agent, request: CreateTeamTaskRequest): Promise<TeamTaskView>
 

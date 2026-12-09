@@ -11,7 +11,7 @@ import type { TeamTaskSnapshot, TeamTaskView } from './types.ts'
  * @param right - normalized write scope.
  * @returns whether either scope contains the other.
  */
-function scopesOverlap(left: string, right: string): boolean {
+export function scopesOverlap(left: string, right: string): boolean {
   return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`)
 }
 
@@ -26,7 +26,7 @@ export function taskReady(state: TeamState, task: TeamTaskSnapshot): boolean {
 }
 
 /**
- * Derive one task view with owner name, readiness, and advisory write overlaps.
+ * Derive one task view with owner name, readiness, and write-overlap warnings.
  * A committing caller may pass its pre-append state because `task` supplies the
  * new value explicitly; owner names, blocker readiness, and other task scopes
  * do not change when that snapshot is appended.

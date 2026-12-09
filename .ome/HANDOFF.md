@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-协作工作台保持默认关闭。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M3 的单测、浏览器回放、构建和类型检查结果见 [M3 证据](evidence/C-002c/m3.md)；下一步完成 M4 治理，再按预注册协议执行 M5 价值基线。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。
+协作工作台保持默认关闭。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M4 正在收尾：Host 已阻止重叠写域任务同时进入进行中状态，并为拒绝写入项目审计；当前分支的测试和门禁结果见 [M4 写域治理验证](evidence/C-002c/m4-write-scope.md)。确认 C-002c 全部判据后再执行 M5 价值基线。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。
 
 主分支合并 PR #99 后已有独立 PCS 工作区和既有会话适配。P-001 第二增量提供持久化任务、Run、产物版本和审计，保留既有主会话与会话格式。读取 [P-001 证据](evidence/P-001/README.md) 核对验证状态；书架和搜索只在 `codex/web-shelf-search` 分支。
 

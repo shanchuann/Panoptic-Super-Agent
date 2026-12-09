@@ -1,0 +1,216 @@
+$ tsx scripts/run-gates.ts doc-sync
+run-gates: doc-sync running 43 gate(s) with 2 worker(s) from $DSH_GATE_CONCURRENCY.
+run-gates: start doc-typecheck
+run-gates: start documentation build
+run-gates: PASS doc-typecheck (88.15s)
+run-gates: start doc graphs
+run-gates: PASS documentation build (99.07s)
+run-gates: start CLI help reference
+run-gates: PASS CLI help reference (28.13s)
+run-gates: start markdown links
+
+== FAILED markdown links (15.63s) ==
+command: pnpm run verify-md-links
+outcome: exit 1
+$ tsx scripts/verify-md-links.ts
+verify-md-links: broken relative cross-links found:
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:19  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:19  ../../../../.github/workflows/ci-python.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:19  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:19  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.md:27  ../../../../.github/workflows/sandbox.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:19  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:19  ../../../../.github/workflows/ci-python.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:19  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:19  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-21-serial-cross-platform-ci-reference.zh.md:27  ../../../../.github/workflows/sandbox.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-26-ci-failover-runbook.md:9  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-26-ci-failover-runbook.md:19  ../../../../.github/workflows/release.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-26-ci-failover-runbook.zh.md:9  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-07-26-ci-failover-runbook.zh.md:19  ../../../../.github/workflows/release.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.md:15  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.md:15  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.md:17  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.zh.md:15  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+[ELIFECYCLE] Command failed with exit code 1.
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.zh.md:15  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-08-08-native-windows-pull-request-ci.zh.md:17  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-06-python-runtime-windows-hosted.md:9  ../../../../.github/workflows/build-exe-for-python-sdk.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-06-python-runtime-windows-hosted.md:13  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-06-python-runtime-windows-hosted.zh.md:9  ../../../../.github/workflows/build-exe-for-python-sdk.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-06-python-runtime-windows-hosted.zh.md:13  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-09-blacksmith-failover-leg.md:15  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-09-blacksmith-failover-leg.md:15  ../../../../.github/workflows/ci-python.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-09-blacksmith-failover-leg.zh.md:15  ../../../../.github/workflows/ci-windows.yml  (target does not exist)
+  .agents\notes\implemented\process\2026-09-09-blacksmith-failover-leg.zh.md:15  ../../../../.github/workflows/ci-python.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-06-19-real-api-e2e-ci.md:15  ../../../../.github/workflows/e2e.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-06-19-real-api-e2e-ci.md:57  ../../../../.github/workflows/e2e.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-06-19-real-api-e2e-ci.zh.md:15  ../../../../.github/workflows/e2e.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-06-19-real-api-e2e-ci.zh.md:57  ../../../../.github/workflows/e2e.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-08-23-installed-python-wheel-black-box-ci.md:33  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  .agents\notes\implemented\testing\2026-08-23-installed-python-wheel-black-box-ci.zh.md:33  ../../../../.github/workflows/ci-master.yml  (target does not exist)
+  docs\testing.md:55  ../.github/workflows/ci-master.yml  (target does not exist)
+  docs\testing.zh.md:55  ../.github/workflows/ci-master.yml  (target does not exist)
+  docs\upstream\README.md:15  SAFETY.md  (target does not exist)
+  docs\upstream\README.md:27  docs/user/guide/index.md  (target does not exist)
+  docs\upstream\README.md:51  CONTRIBUTING.md  (target does not exist)
+  docs\upstream\README.md:55  docs/development.md  (target does not exist)
+  docs\upstream\README.md:55  docs/architecture.md  (target does not exist)
+  docs\upstream\README.md:59  AGENTS.md  (target does not exist)
+  docs\upstream\README.md:75  LICENSE  (target does not exist)
+  docs\upstream\README.md:77  THIRD_PARTY_NOTICES.md  (target does not exist)
+  docs\upstream\README.zh.md:15  SAFETY.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:29  docs/user/guide/index.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:70  CONTRIBUTING.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:74  docs/development.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:74  docs/architecture.zh.md  (target does not exist)
+  docs\upstream\README.zh.md:78  AGENTS.md  (target does not exist)
+  docs\upstream\README.zh.md:94  LICENSE  (target does not exist)
+  docs\upstream\README.zh.md:96  THIRD_PARTY_NOTICES.md  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.md:36  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.md:55  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.md:55  ../../../.github/workflows/publish-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.zh.md:36  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.zh.md:55  ../../../.github/workflows/build-exe-for-ssh-helper.yml  (target does not exist)
+  packages\ssh\ssh-helper-runtime\README.zh.md:55  ../../../.github/workflows/publish-ssh-helper.yml  (target does not exist)
+run-gates: start type equivalence
+run-gates: PASS type equivalence (3.56s)
+run-gates: start cordis catalog
+run-gates: PASS cordis catalog (26.15s)
+run-gates: start Cordis inspect catalog
+run-gates: PASS Cordis inspect catalog (16.07s)
+run-gates: start workflow guest source
+run-gates: PASS doc graphs (102.72s)
+run-gates: start verify-mermaid
+run-gates: PASS workflow guest source (2.75s)
+run-gates: start translation pairing
+run-gates: PASS verify-mermaid (17.51s)
+run-gates: start markdown wrap
+
+== FAILED translation pairing (33.10s) ==
+command: pnpm run verify-translation-pairing
+outcome: exit 1
+$ tsx scripts/verify-translation-pairing.ts
+verify-translation-pairing: bilingual pairing rules violated (see docs/i18n/README.md):
+[ELIFECYCLE] Command failed with exit code 1.
+  docs/adr/ADR-0001-harness-architecture.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0002-fork-refactor-and-product-roadmap.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0003-session-project-state.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0004-model-gateway.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0005-memory-weight-forgetting.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0006-collaboration-model.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0007-evolvability-contract.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0008-lifecycle-and-paradigms.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0009-event-driven-runtime.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0010-runtime-loops-and-execution-ledger.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/developer-preview changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/run/run-from-npm changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/contributing changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/development changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+run-gates: start client catalog
+run-gates: PASS markdown wrap (17.38s)
+run-gates: start export jsdoc
+run-gates: PASS client catalog (5.95s)
+run-gates: start tool catalog
+run-gates: PASS tool catalog (5.79s)
+run-gates: start config catalog
+run-gates: PASS export jsdoc (11.79s)
+run-gates: start skill plugin package list
+run-gates: PASS config catalog (3.17s)
+run-gates: start npm dependency catalog
+run-gates: PASS skill plugin package list (2.46s)
+run-gates: start persistence catalog
+run-gates: PASS npm dependency catalog (0.91s)
+run-gates: start persistence type history
+run-gates: PASS persistence type history (16.31s)
+run-gates: start released persistence history
+run-gates: PASS released persistence history (2.90s)
+run-gates: start Session format references
+run-gates: PASS persistence catalog (20.03s)
+run-gates: start Session format catalog
+run-gates: PASS Session format catalog (0.82s)
+run-gates: start public repository links
+run-gates: PASS Session format references (4.88s)
+run-gates: start repository references
+run-gates: PASS public repository links (58.83s)
+run-gates: start concrete terms
+
+== FAILED concrete terms (5.83s) ==
+command: pnpm run verify-concrete-terms
+outcome: exit 1
+$ tsx scripts/verify-concrete-terms.ts
+verify-concrete-terms: provenance is forbidden; name the exact source, field, identity, or evidence:
+  .ome/design/context.md:103
+  .ome/design/context.md:142
+  .ome/design/projects.md:375
+  .ome/design/projects.md:419
+  .ome/design/projects.md:434
+[ELIFECYCLE] Command failed with exit code 1.
+  .ome/evidence/U-004/logs/09-doc-sync.txt:244
+  .ome/research/00-synthesis.md:54
+  .ome/research/04-memory-landscape.md:378
+  .ome/research/04-memory-landscape.md:382
+  .ome/research/04-memory-landscape.md:393
+  .ome/research/04-memory-landscape.md:397
+  .ome/research/04-memory-landscape.md:635
+  .ome/research/04-memory-landscape.md:647
+  .ome/research/05-superagent-landscape.md:316
+  .ome/research/05-superagent-landscape.md:379
+  docs/adr/ADR-0001-harness-architecture.md:37
+run-gates: start doc refs
+
+== FAILED repository references (61.66s) ==
+[ELIFECYCLE] Command failed with exit code 1.
+command: pnpm run verify-repository-references
+outcome: exit 1
+$ tsx scripts/verify-repository-references.ts
+verify-repository-references: use release tags or maintained repository links:
+  .ome/STATUS.md:81 commit-hash
+  .ome/STATUS.md:87 commit-hash
+  .ome/research/09-project-audit.md:4 commit-hash
+run-gates: start subsystem pages
+run-gates: PASS subsystem pages (1.43s)
+run-gates: start package paths
+run-gates: PASS doc refs (2.14s)
+run-gates: start tsconfig paths
+run-gates: PASS tsconfig paths (1.10s)
+run-gates: start config source ownership
+run-gates: PASS config source ownership (0.92s)
+run-gates: start package README Summaries
+run-gates: PASS package paths (2.98s)
+run-gates: start package README model experience
+run-gates: PASS package README Summaries (1.02s)
+run-gates: start agent note classification
+run-gates: PASS agent note classification (0.83s)
+run-gates: start agent note format
+run-gates: PASS agent note format (0.88s)
+run-gates: start archived agent notes
+run-gates: PASS archived agent notes (1.47s)
+run-gates: start skill invocation metadata
+run-gates: PASS package README model experience (3.68s)
+run-gates: start translation prompt
+run-gates: PASS skill invocation metadata (0.83s)
+run-gates: start doc budgets
+run-gates: PASS translation prompt (0.81s)
+run-gates: start upgrade guides
+run-gates: PASS doc budgets (0.78s)
+run-gates: start documentation standard tests
+run-gates: PASS upgrade guides (1.07s)
+run-gates: start documentation site checks
+run-gates: PASS documentation standard tests (5.51s)
+run-gates: start package README limitations
+run-gates: PASS package README limitations (4.35s)
+run-gates: PASS documentation site checks (15.57s)
+
+run-gates: 39 passed, 4 failed, 0 skipped in 351.58s.
+run-gates: unsuccessful gates:
+  - FAILED markdown links (15.63s, exit 1)
+    pnpm run verify-md-links
+  - FAILED translation pairing (33.10s, exit 1)
+    pnpm run verify-translation-pairing
+  - FAILED repository references (61.66s, exit 1)
+    pnpm run verify-repository-references
+  - FAILED concrete terms (5.83s, exit 1)
+    pnpm run verify-concrete-terms
+[ELIFECYCLE] Command failed with exit code 1.
