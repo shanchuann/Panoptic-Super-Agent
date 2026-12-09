@@ -1,0 +1,54 @@
+M5 command baseline on b13bfea213e751a0a4f1b6ced99e36b902b29e26
+These checks are setup validation only; they are not measured trials.
+
+===== pnpm exec vitest run packages/workspace/workspace/tests/workspace.spec.ts =====
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-m2-review-validation
+
+
+ Test Files  1 passed (1)
+      Tests  139 passed (139)
+   Start at  01:33:51
+   Duration  2.60s (transform 688ms, setup 92ms, import 1.50s, tests 817ms, environment 0ms)
+
+exit code: 0
+
+===== pnpm exec vitest run packages/client/ui-workspace/tests/project-inbox.client.spec.ts packages/client/ui-workspace/tests/project-inbox.client.spec.tsx =====
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-m2-review-validation
+
+
+ Test Files  2 passed (2)
+      Tests  22 passed (22)
+   Start at  01:33:56
+   Duration  17.86s (transform 3.91s, setup 160ms, import 15.60s, tests 1.29s, environment 784ms)
+
+exit code: 0
+
+===== pnpm run verify-export-jsdoc =====
+verify-export-jsdoc: every exported name in each package API is documented.
+exit code: 0
+
+===== pnpm run verify-doc-budgets =====
+verify-doc-budgets: 7 budgeted docs within ceiling.
+exit code: 0
+
+===== pnpm run verify-translation-pairing -- packages/workspace/workspace/README.md =====
+verify-translation-pairing: 1 named pair(s) consistent; the corpus-wide check still runs in doc-sync.
+exit code: 0
+
+===== pnpm exec vitest run packages/experimental/client-ui-agent-team/tests =====
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-m2-review-validation
+
+
+ Test Files  3 passed (3)
+      Tests  34 passed (34)
+   Start at  01:40:21
+   Duration  10.01s (transform 7.36s, setup 275ms, import 18.17s, tests 762ms, environment 843ms)
+
+exit code: 0
+
+===== pnpm run verify-translation-pairing -- packages/experimental/client-ui-agent-team/README.md =====
+verify-translation-pairing: 1 named pair(s) consistent; the corpus-wide check still runs in doc-sync.
+exit code: 0
