@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-协作工作台 1a 随 PR #118 合入主分支。1b 在 PR #120 交付真实投影、项目守卫、关闭顺序、成员逐次审批与重启对账。浏览器回放验证所有者在只读历史中批准、拒绝和等待超时。Windows 回放检查取消前后的进程树，并在重启后核对已取消 Run。父任务先通过校验再关闭子任务，改派失败会保留原 Run，Host 中断后的团队任务可以释放或重新分派。工作台默认关闭。维护者批准了 [ADR-0012](../docs/adr/ADR-0012-collaboration-workbench.zh.md) 的成员权限修订。PR #122 提供所有者确认、成员预设、按 Run 的文件授权与审计。见 [权限验收](evidence/C-002c/permissions.md)。M2 新增所有者命令和工作台建成员、派工表单。见 [M2 验证记录](evidence/C-002c/m2-owner-commands.md)。后续为 M3 寻址、M4 治理与 M5 价值基线。见 [C-002b 复现与验证](evidence/C-002b/README.md)。
+协作工作台保持默认关闭。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M3 的单测、浏览器回放、构建和类型检查结果见 [M3 证据](evidence/C-002c/m3.md)；下一步完成 M4 治理，再按预注册协议执行 M5 价值基线。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。
 
 主分支合并 PR #99 后已有独立 PCS 工作区和既有会话适配。P-001 第二增量提供持久化任务、Run、产物版本和审计，保留既有主会话与会话格式。读取 [P-001 证据](evidence/P-001/README.md) 核对验证状态；书架和搜索只在 `codex/web-shelf-search` 分支。
 

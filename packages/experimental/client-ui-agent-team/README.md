@@ -33,6 +33,10 @@ The panel shows the Lead Session's roster and task board from the shared Session
 
 Roster rows show durable names and phases. Provisioning and running members use the shared ongoing loader, inactive members use a person icon, and failed members use error. Live Session status supplies running activity; the shared `modelSelection` projection supplies a model when available. The current conversation carries a Current chat tag and cannot be selected. Selecting the Lead from a teammate conversation opens the Lead Session directly. Selecting an active teammate opens its ordinary continuable child address. The Host validates the parent, child, and mode when history opens; later human prompts use the same addressed-subagent conversation.
 
+### Address project teammates
+
+On an enabled project Lead conversation, the shared composer offers the Lead and active Team members as `@` candidates, with each member's running or idle status. An addressed user message is delivered directly to the selected member through the existing owner command; an unaddressed message keeps its normal Lead destination. Team model messages use the existing Steer or wake path. Project members can message the Lead, while member-to-member messages are denied and recorded for Lead coordination. Addressed messages accept text only; failed delivery leaves the draft available.
+
 ### Inspect the task board
 
 Ready pending tasks use idle, blocked pending tasks use warning, in-progress tasks use ongoing, and completed tasks use done.

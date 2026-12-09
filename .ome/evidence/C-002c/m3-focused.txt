@@ -1,0 +1,5 @@
+pnpm exec vitest run packages/experimental/client-ui-agent-team/tests/addressing.client.spec.ts packages/experimental/client-ui-agent-team/tests/browser-plugin.client.spec.ts packages/client/ui-conversation/tests/submit-machine.client.spec.ts
+
+Test Files  3 passed (3)
+Tests       56 passed (56)
+Duration    17.71s

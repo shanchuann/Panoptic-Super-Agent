@@ -1,0 +1,18 @@
+$ tsx scripts/verify-translation-pairing.ts
+verify-translation-pairing: bilingual pairing rules violated (see docs/i18n/README.md):
+  docs/adr/ADR-0001-harness-architecture.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0002-fork-refactor-and-product-roadmap.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0003-session-project-state.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0004-model-gateway.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0005-memory-weight-forgetting.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0006-collaboration-model.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0007-evolvability-contract.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0008-lifecycle-and-paradigms.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0009-event-driven-runtime.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/adr/ADR-0010-runtime-loops-and-execution-ledger.md: in-scope documentation must merge bilingual (docs/i18n/README.md); add the counterpart and record the pair
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/developer-preview changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/run/run-from-npm changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/contributing changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+  docs/upstream/README.i18n.yaml: out of sync — section /deepseek-harness/development changed since confirmation (en, zh) (bring the other side along, then re-record with --write)
+[ELIFECYCLE] Command failed with exit code 1.

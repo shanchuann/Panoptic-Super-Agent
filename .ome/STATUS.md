@@ -5,6 +5,10 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
+## 2026-12-09 协作工作台 M3 寻址
+
+共享项目 composer 已接入 Lead 与活动成员的 @ 候选；选择成员后通过工作区 Host 命令直接投递，成员回复 Lead 可用，成员之间直发会拒绝并写入项目审计。聚焦单测 56/56、浏览器回放 6/6、构建 10/10、类型检查 5/5 通过；完整 doc-sync 为 35 项通过、8 项既有仓库问题失败，CLI help 重试通过。验证明细见 [M3 证据](evidence/C-002c/m3.md)。
+
 ## 2026-12-06 协作工作台 M2
 
 所有者可从工作台创建原生成员和分派团队任务。Host 命令留审计，角色说明进入成员的系统提示，派工生成成员自己的项目 Run。实验功能保持默认关闭。见 [M2 验证记录](evidence/C-002c/m2-owner-commands.md)。

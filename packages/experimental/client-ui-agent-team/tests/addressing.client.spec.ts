@@ -1,0 +1,67 @@
+import { Context } from '@deepseek-ai/cordis'
+import { describe, expect, it, vi } from 'vitest'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
+import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import { registerTeamAddressing } from '../src/client/addressing.ts'
+
+const LEAD = 'lead-session' as SessionId
+const MEMBER = 'member-session' as SessionId
+const WORKSPACE = 'project-workspace' as WorkspaceId
+
+async function fixture(enabled = true) {
+  const ctx = new Context()
+  let source: InputTriggerSource | undefined
+  const teamCommand = vi.fn(async () => ({ ok: true as const, value: { kind: 'message-accepted' as const } }))
+  ctx.provide('sessions', {
+    list: { getSnapshot: () => ({
+      ids: [LEAD, MEMBER],
+      byId: { [LEAD]: { running: false }, [MEMBER]: { running: true } },
+      projectionsBySession: { [LEAD]: { values: {
+        teamWorkbench: { enabled, workspaceId: WORKSPACE, events: [] },
+        agentTeam: { members: [{ id: MEMBER, name: 'Researcher', role: 'teammate', phase: 'active' }] },
+      } } },
+    }) },
+  } as never)
+  ctx.provide('locale', new LocaleRuntime(ctx))
+  ctx.provide('inputTriggers', { registerSource: (value: InputTriggerSource) => { source = value; return () => {} } })
+  ctx.provide('remote.workspace', { teamCommand } as never)
+  const fiber = ctx.plugin({ inject: [], apply: child => registerTeamAddressing(child, { teamCommand } as never) })
+  await fiber.await()
+  return { source: () => source!, teamCommand }
+}
+
+describe('team member addressing source', () => {
+  it('lists the Lead and active project members with live turn status', async () => {
+    const f = await fixture()
+    const candidates = await f.source().candidates({ sessionId: LEAD }, {
+      position: 'leading', query: '', drilled: false, signal: AbortSignal.timeout(1000),
+    })
+    expect(candidates).toEqual([
+      { name: 'Lead', value: LEAD, label: 'Lead', section: 'Lead', description: 'Idle' },
+      { name: 'Researcher', value: MEMBER, label: 'Researcher', section: 'Member', description: 'Running' },
+    ])
+  })
+
+  it('routes a selected member through the owner command and preserves attachment-free text', async () => {
+    const f = await fixture()
+    const outcome = f.source().onPick({
+      candidate: { name: 'Researcher', value: MEMBER }, session: { sessionId: LEAD },
+      position: 'leading', via: 'menu', action: 'pick', span: { start: 0, end: 2, draftRev: 0 },
+    })
+    if (outcome === undefined || typeof outcome === 'string' || !('claim' in outcome)) throw new Error('member pick did not claim the draft')
+    await expect(outcome.claim.submit('please review this', new Context(), [])).resolves.toEqual({ kind: 'success' })
+    expect(f.teamCommand).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE,
+      command: { kind: 'send-message', memberId: MEMBER, text: 'please review this' },
+    }, expect.any(AbortSignal))
+  })
+
+  it('does not offer members when the project workbench is disabled', async () => {
+    const f = await fixture(false)
+    await expect(f.source().candidates({ sessionId: LEAD }, {
+      position: 'leading', query: '', drilled: false, signal: AbortSignal.timeout(1000),
+    })).resolves.toEqual([])
+  })
+})

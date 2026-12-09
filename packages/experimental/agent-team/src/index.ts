@@ -427,6 +427,15 @@ export class TeamService extends Service {
     const { root } = membership
     const target = resolveActiveMember(root, this.journal.state(root), request.target)
     if (target.id === caller.id) throw new TeamError('a Team member cannot message itself', 'TEAM_SELF_MESSAGE')
+    const projects = this.config.enabled ? this.ctx.workspaceRegistry.projects : undefined
+    const workspaceId = projects?.ownerOf(root.id)
+    if (projects !== undefined && workspaceId !== undefined && caller.id !== root.id && target.id !== root.id) {
+      await projects.recordDenial(workspaceId, {
+        commandId: randomUUID(), correlationId: root.id, actor: 'team-member', sessionId: caller.id,
+        teamActor: { sessionId: caller.id, teamId: root.id, role: 'member' },
+      }, 'team-message', 'member-to-member-messaging-disabled')
+      throw new TeamError('Please coordinate through the Lead to message another member.', 'TEAM_PROJECT_PEER_MESSAGE_DENIED')
+    }
     const content = [
       { type: 'text' as const, text: `Team message from ${sender ?? membership.name}:` },
       ...structuredClone(request.content),
