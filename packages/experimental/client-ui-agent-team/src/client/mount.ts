@@ -7,9 +7,11 @@ import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
+import type {} from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 import { TeamAction, type TeamActionInjected } from './TeamAction.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type TeamKey } from './locales.ts'
 import { registerProjectWorkbench } from './workbench.ts'
+import { registerTeamAddressing } from './addressing.ts'
 
 declare module '@deepseek-ai/dsh-client-ui-slots' {
   interface LocaleNamespaceMap {
@@ -19,7 +21,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
 }
 
 /** Required browser services for navigation, slots, and localized copy. */
-export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale']
+export const inject = ['sessions', 'uiWorkspace', 'slots', 'locale', 'inputTriggers', 'remote', 'remote.workspace']
 
 /**
  * Register the Team locale dictionaries and the conversation-header action.
@@ -31,6 +33,7 @@ export function registerAgentTeamUi(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'client-ui-agent-team: dictionaries')
   const sessions = ctx.sessions
   ctx.inject(['workspaces'], registerProjectWorkbench)
+  registerTeamAddressing(ctx, ctx.remote.workspace)
   const leadSessionId = (sessionId: SessionId): SessionId => {
     const address = sessions.binding(sessionId)?.session.getSnapshot().subagent?.address
     return address?.parentSessionId ?? sessionId

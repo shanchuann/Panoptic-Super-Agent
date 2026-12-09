@@ -33,6 +33,10 @@ kind: "package-reference"
 
 Roster 行展示持久名称与阶段。provisioning 和 running 成员使用共享 ongoing loading，inactive 成员使用人物图标，failed 成员使用 error 红点。实时 Session 状态提供运行活动；共享 `modelSelection` 投影在可用时提供模型。当前会话带有“当前会话”标签且不可选择。在 teammate 会话中选择 Lead 会直接打开 Lead Session。选择 active teammate 会打开其普通 continuable 子会话地址。Host 在打开历史时校验 parent、child 与 mode；后续人类提示词使用同一 addressed-subagent 会话。
 
+### 在项目对话中寻址团队成员
+
+启用工作台的项目 Lead 对话会在共享 composer 的 `@` 候选中列出 Lead 和 active Team 成员，并显示成员正在运行或空闲。用户寻址成员后，消息通过现有 owner command 直接投递到选中的成员；未寻址消息仍按原路径发给 Lead。团队模型消息沿用现有 Steer 或唤醒路径。项目成员可以给 Lead 发消息；成员之间的直发会被拒绝并记入审计，提示通过 Lead 协调。寻址消息只接受文本；投递失败时草稿保留。
+
 ### 查看任务板
 
 可开始的 pending 任务使用 idle 灰点，被依赖阻塞的 pending 任务使用 warning 橙点，in-progress 任务使用 ongoing loading，completed 任务使用 done 绿点。

@@ -232,8 +232,9 @@ it('lets a project owner create native members and assign a mapped task from the
   if (lead === undefined) throw new Error('The project Lead is unavailable')
   const roster = host.ctx.agentTeams.listMembers(lead)
   const reviewerSession = roster.find(item => item.name === 'reviewer')?.id
+  const researcherSession = roster.find(item => item.name === 'researcher')?.id
   expect(reviewer).toBe(reviewerSession)
-  if (reviewerSession === undefined) throw new Error('The reviewer is not rostered')
+  if (reviewerSession === undefined || researcherSession === undefined) throw new Error('The project members are not rostered')
   {
     using saved = await host.ctx.sessionQuery.observeSession(reviewerSession)
     expect(saved.header.parentSession).toBe(sessionId)
@@ -287,10 +288,38 @@ it('lets a project owner create native members and assign a mapped task from the
   await host.ctx.agentTeams.updateTask(lead, { taskId: assigned.id, action: 'release', expectedRevision: assigned.revision })
   await details.getByRole('button', { name: 'Close', exact: true }).click()
 
-  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
-    kind: 'send-message', memberId: reviewerSession, text: 'Verify the appendices too.',
-  } }, signal)).resolves.toEqual({ kind: 'message-accepted' })
-  await workbench.getByRole('region', { name: 'Collaboration feed' }).getByText('Verify the appendices too.').waitFor()
+  expect(await page.locator('[data-conversation-content]').getAttribute('data-conversation-session')).toBe(sessionId)
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await composer.click()
+  await composer.pressSequentially('@')
+  const addressMenu = page.locator('[data-trigger-menu]')
+  await addressMenu.getByRole('option', { name: /reviewer/ }).click()
+  await composer.pressSequentially('Verify the appendices too.')
+  await composer.press('Enter')
+  await vi.waitFor(() => {
+    expect(lead.session.snapshotEvents()).toContainEqual(expect.objectContaining({
+      type: 'team/message/queued', data: expect.objectContaining({
+        message: expect.objectContaining({ targetId: reviewerSession }),
+      }),
+    }))
+  })
+  const feed = workbench.getByRole('region', { name: 'Collaboration feed' })
+  await feed.getByText('Verify the appendices too.').waitFor()
+  await expect(host.ctx.agentTeams.sendMessage(lead, {
+    target: 'reviewer', content: [{ type: 'text', text: 'Lead follow-up message.' }], signal,
+  })).resolves.toHaveProperty('messageId')
+  const reviewerAgent = host.ctx.agents.get(reviewerSession)
+  if (reviewerAgent === undefined) throw new Error('The reviewer Agent is unavailable')
+  await expect(host.ctx.agentTeams.sendMessage(reviewerAgent, {
+    target: 'lead', content: [{ type: 'text', text: 'Member report.' }], signal,
+  })).resolves.toHaveProperty('messageId')
+  await expect(host.ctx.agentTeams.sendMessage(reviewerAgent, {
+    target: 'researcher', content: [{ type: 'text', text: 'Please coordinate through the Lead.' }], signal,
+  })).rejects.toMatchObject({ code: 'TEAM_PROJECT_PEER_MESSAGE_DENIED' })
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: 'team-message', reason: 'member-to-member-messaging-disabled',
+    teamActor: { sessionId: reviewerSession, teamId: sessionId, role: 'member' },
+  }))
   await expect.poll(async () => {
     using history = await host.ctx.sessionQuery.observeSession(reviewerSession)
     const result = history.events.find(event => event.type === 'tool/result'
