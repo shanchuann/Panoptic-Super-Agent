@@ -75,7 +75,7 @@ Any member can add a task with a title, details, optional dependencies on other 
 
 Project-mapped tasks expose the project's acceptance criteria as a separate read-only `acceptanceCriteria` field; editing task details does not copy or replace that field. Tasks have an owner: a member claims a task to start work, completes it when done, releases it back, or reopens it; the Lead can assign a task to any member. Every change is compare-and-set: an update based on an outdated copy is rejected, so two members cannot silently overwrite each other's work.
 
-File hints produce warnings when two in-progress tasks plan to touch overlapping paths — they never block anything. Deleted tasks remain in history but disappear from the active list.
+File hints produce warnings when two in-progress tasks plan to touch overlapping paths. The Host rejects a claim or reassignment that would make an overlapping task in progress, records the denial on the owning project, and leaves the rejected task pending. The Team task cap counts non-deleted tasks. When a project-owned Team task creation reaches that cap, the Host rejects it and records the denial in project audit. Deleted tasks remain in history but disappear from the active list.
 
 ### Waiting and interruption
 
@@ -133,7 +133,7 @@ Lead delivery calls `Agent.steer()` directly. Teammate delivery uses the continu
 
 ### Shared task board
 
-Tasks are complete versioned snapshots; every mutation carries `expectedRevision`, and a stale caller receives `TEAM_TASK_STALE_REVISION` instead of overwriting a newer value. Numeric `task-<n>` ids require a safe-integer suffix, and id-space exhaustion reports `TEAM_TASK_LIMIT` instead of reusing the final id. Deleted tasks remain tombstones for replay and id stability but do not consume `maxTasks` or appear in `listTasks()`. `writeScopes` are normalized workspace-relative prefixes; views warn on overlap with in-progress tasks but never block claim or authorize writes.
+Tasks are complete versioned snapshots; every mutation carries `expectedRevision`, and a stale caller receives `TEAM_TASK_STALE_REVISION` instead of overwriting a newer value. Numeric `task-<n>` ids require a safe-integer suffix, and id-space exhaustion reports `TEAM_TASK_LIMIT` instead of reusing the final id. Deleted tasks remain tombstones for replay and id stability but do not consume `maxTasks` or appear in `listTasks()`. `writeScopes` are normalized workspace-relative prefixes. Views warn on overlap with in-progress tasks, and the Host enforces a hard mutex when a claim or reassignment would create that overlap. The task remains pending after a rejected command, and the owning project records the denial.
 
 ### Waiting and interruption
 
@@ -203,7 +203,7 @@ These limits describe what a team cannot do yet or what needs special operationa
 - **Whole-view broadcasts** — each roster or task change sends the complete roster and non-deleted task board, including descriptions, to every connected browser, even when it is viewing another Session.
 - **Experimental prototype with no stability promise** — the package is public, but its contracts can change freely while it incubates.
 - **One process and one shared checkout** — members share cwd and observe edits immediately; this package provides no worktree, remote member, merge, or filesystem lock.
-- **Advisory write scopes** — Bash, formatters, code generators, and direct external writers can bypass filesystem version checks; Leads must coordinate ownership and review the final diff.
+- **Filesystem writes remain shared** — Bash, formatters, code generators, and direct external writers can bypass task metadata checks; Leads must coordinate ownership and review the final diff. Task claims and reassignments still enforce the Host write-scope mutex.
 - **Flat immutable roster** — only the Lead creates direct teammates; there is no nested Team, rename, deletion, or name reuse.
 - **No automatic ownership release** — inactivity, interruption, process exit, and failed work do not release a task owner.
 - **No send retry guarantee** — Team does not retain or deduplicate new attempts; concurrent processes over one Team are unsupported. Historical queued messages that never reached their target are not delivered.

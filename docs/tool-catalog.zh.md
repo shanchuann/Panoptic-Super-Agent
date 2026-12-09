@@ -2618,7 +2618,7 @@ subagent_oar 工具在为外部提供方配置的别名之间选择。本目录�
     },
     "write_scopes": {
       "type": "array",
-      "description": "Replacement advisory write scopes for edit.",
+      "description": "Replacement workspace-relative write scopes for edit; overlapping active tasks cannot be claimed.",
       "items": {
         "type": "string"
       }

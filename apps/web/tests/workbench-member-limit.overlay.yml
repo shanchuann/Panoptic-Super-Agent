@@ -1,0 +1,9 @@
+- id: agent-team
+  disabled: false
+  inject: [workspaceRegistry]
+  config:
+    enabled: true
+    maxMembers: 2
+    maxTasks: 8
+    maxMessageBytes: 65536
+    disposalTimeoutMs: 5000

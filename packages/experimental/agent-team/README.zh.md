@@ -75,7 +75,7 @@ Steer 让 running target 在最近的步骤边界接收消息，并启动或冷�
 
 映射到项目的任务会通过只读的 `acceptanceCriteria` 字段单独提供项目验收条件；编辑任务详情不会复制或替换此字段。任务有 owner：成员 claim 任务开始工作，完成后标记完成、释放回板或重新打开；Lead 可以把任务分配给任意成员。每次变更都是 compare-and-set：基于过期副本的更新会被拒绝，因此两个成员不会悄悄覆盖彼此的成果。
 
-当两个 in-progress 任务计划触及重叠路径时，文件提示会产生警告——它们绝不阻止任何操作。已删除任务保留在历史中，但从活动列表中消失。
+当两个 in-progress 任务计划触及重叠路径时，文件提示会产生警告。Host 会拒绝会造成该重叠的领取或重新分配，在所属项目上记录拒绝，并让被拒绝的任务保持 pending。Team 任务上限统计未删除的任务。项目所属 Team 的创建请求达到上限时，Host 会拒绝请求并将拒绝写入项目审计。已删除任务保留在历史中，但从活动列表中消失。
 
 ### 等待与中断
 
@@ -133,7 +133,7 @@ Lead 可以停止 teammate 的当前轮次，而不会删除其排队的消息�
 
 ### 共享任务板
 
-任务是完整版本化快照；每次变更都携带 `expectedRevision`，陈旧调用方会收到 `TEAM_TASK_STALE_REVISION`，而不会覆盖更新的值。数字 `task-<n>` id 的后缀必须是安全整数，id 空间耗尽时报告 `TEAM_TASK_LIMIT`，而不是复用最后一个 id。已删除任务作为 tombstone 保留以供回放与维持 id 稳定，但不占用 `maxTasks`，也不出现在 `listTasks()` 中。`writeScopes` 是规范化后的 workspace 相对前缀；视图会对与 in-progress 任务的重叠发出警告，但绝不阻止 claim 或授予写权限。
+任务是完整版本化快照；每次变更都携带 `expectedRevision`，陈旧调用方会收到 `TEAM_TASK_STALE_REVISION`，而不会覆盖更新的值。数字 `task-<n>` id 的后缀必须是安全整数，id 空间耗尽时报告 `TEAM_TASK_LIMIT`，而不是复用最后一个 id。已删除任务作为 tombstone 保留以供回放与维持 id 稳定，但不占用 `maxTasks`，也不出现在 `listTasks()` 中。`writeScopes` 是规范化后的 workspace 相对前缀。视图会对与 in-progress 任务的重叠发出警告，Host 则在领取或重新分配会造成重叠时执行硬互斥。被拒绝的任务保持 pending，所属项目会记录拒绝。
 
 ### 等待与中断
 
@@ -203,7 +203,7 @@ Peer 消息追加在 target 可复用历史前缀之后。冷恢复会先复用�
 - **完整视图广播** — 每次 roster 或任务变化都会把完整 roster 和未删除任务板（含描述）发给所有已连接浏览器，即使它正在查看其他 Session。
 - **实验原型，无稳定性承诺**——本包公开发布，但孵化期间约定仍可自由变更。
 - **单进程、共享 checkout**——成员共享 cwd，修改立即可见；本包不提供 worktree、远端成员、merge 或文件锁。
-- **write scope 仅作提示**——Bash、formatter、代码生成器与直接外部写入可以绕过文件版本检查；Lead 必须协调 owner 并检查最终 diff。
+- **文件写入仍共享工作区**——Bash、formatter、代码生成器与直接外部写入可以绕过任务元数据检查；Lead 必须协调 owner 并检查最终 diff。任务领取和重新分配仍由 Host 执行写域硬互斥。
 - **扁平且不可变的 roster**——只有 Lead 可以创建直接 teammate；不支持嵌套 Team、重命名、删除或名字复用。
 - **不会自动释放 owner**——成员不活动、interrupt、进程退出与工作失败都不会释放任务 owner。
 - **无发送重试保证**——Team 不保留新尝试，也不对其去重；不支持多个进程同时操作一个 Team。从未到达目标的历史排队消息不会被投递。

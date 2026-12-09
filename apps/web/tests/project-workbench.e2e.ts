@@ -151,7 +151,8 @@ const workbenchOptions = {
 }
 
 it('lets a project owner create native members and assign a mapped task from the browser', async () => {
-  const host = await launchWebScaffold(workbenchOptions)
+  const host = await launchWebScaffold({ ...workbenchOptions, extraOverlayPath: [...workbenchOptions.extraOverlayPath,
+    fileURLToPath(new URL('./workbench-member-limit.overlay.yml', import.meta.url))] })
   onTestFinished(() => host.close())
   const provider = 'workbench-owner-commands-fixture'
   const scenario: { pending?: { taskId: string; sessionId: NonNullable<typeof reviewerSession> } } = {}
@@ -216,6 +217,7 @@ it('lets a project owner create native members and assign a mapped task from the
   await page.goto(host.authenticatedUrl)
   await page.getByRole('button', { name: 'Workbench', exact: true }).click()
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+  await workbench.getByText('Members 0/2 · tasks 0/8', { exact: true }).waitFor()
   const members = workbench.getByRole('region', { name: 'Members', exact: true })
   for (const [name, role] of [['researcher', 'Find primary evidence.'], ['reviewer', 'Check each finding for {{customer_name}}.']] as const) {
     await workbench.getByRole('button', { name: 'Create member', exact: true }).click()
@@ -226,6 +228,21 @@ it('lets a project owner create native members and assign a mapped task from the
     await members.getByRole('button', { name, exact: true }).waitFor()
     await form.waitFor({ state: 'hidden' })
   }
+  await workbench.getByText('Members 2/2 · tasks 0/8', { exact: true }).waitFor()
+  await workbench.getByRole('button', { name: 'Create member', exact: true }).click()
+  const limitEvent = workbench.getByRole('region', { name: 'Collaboration feed', exact: true })
+  const limitedForm = page.getByRole('dialog', { name: 'Create member' })
+  await limitedForm.getByLabel('Member name').fill('third-worker')
+  await limitedForm.getByLabel('Role description').fill('Check the team limit.')
+  await limitedForm.getByRole('button', { name: 'Create member', exact: true }).click()
+  await limitedForm.getByRole('alert').getByText('This team reached a limit. Check its existing members and tasks.').waitFor()
+  await expect.poll(() => workbench.getByText('Members 2/2 · tasks 0/8', { exact: true }).count()).toBe(1)
+  await expect.poll(async () => await limitEvent.getByText('TEAM_MEMBER_LIMIT', { exact: true }).count()).toBe(1)
+  await expect.poll(async () => await limitEvent.getByText('Failed', { exact: true }).count()).toBe(1)
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: 'create-member', reason: 'TEAM_MEMBER_LIMIT',
+  }))
+  await limitedForm.getByRole('button', { name: 'Close', exact: true }).click()
   const project = projects.readProject(workspace.id)
   const reviewer = project?.audit.findLast(item => item.action === 'team-command.create-member')?.target
   const lead = host.ctx.agents.get(sessionId)
@@ -273,6 +290,28 @@ it('lets a project owner create native members and assign a mapped task from the
   }, { timeout: 5_000 })
   expect(record?.runs.find(run => run.id === child?.runId)?.executor).toBe(reviewerSession)
   if (child?.teamTask === undefined) throw new Error('The assignment fixture has no project task')
+  const broad = await host.ctx.agentTeams.createTask(lead, {
+    subject: 'Broad write scope', description: 'Own the source tree.', parentTaskId: child.teamTask.parentTaskId,
+    writeScopes: ['src'],
+  })
+  const narrow = await host.ctx.agentTeams.createTask(lead, {
+    subject: 'Nested write scope', description: 'Own a nested source path.', parentTaskId: child.teamTask.parentTaskId,
+    writeScopes: ['src/nested'],
+  })
+
+  const broadClaim = await host.ctx.agentTeams.updateTask(lead, {
+    taskId: broad.id, expectedRevision: broad.revision, action: 'reassign', owner: 'researcher',
+  })
+  await expect(host.ctx.agentTeams.updateTask(lead, {
+    taskId: narrow.id, expectedRevision: narrow.revision, action: 'claim',
+  })).rejects.toMatchObject({ code: 'TEAM_TASK_WRITE_CONFLICT' })
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: `team-task.claim:${narrow.id}`, reason: 'TEAM_TASK_WRITE_CONFLICT',
+    teamActor: { sessionId, teamId: sessionId, role: 'lead' },
+  }))
+  await host.ctx.agentTeams.updateTask(lead, {
+    taskId: broad.id, expectedRevision: broadClaim.revision, action: 'release',
+  })
   await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
     kind: 'assign-task', parentId: child.teamTask.parentTaskId, memberId: reviewerSession,
     title: 'Review the follow-up', description: 'Check the additional source.', acceptance: 'Verify the original date.',
@@ -341,6 +380,38 @@ it('lets a project owner create native members and assign a mapped task from the
   } }, signal)).resolves.toEqual({ kind: 'rejected', reason: 'TEAM_INVALID_TARGET' })
   expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
     action: 'authority.denied', target: 'send-message', reason: 'TEAM_INVALID_TARGET', actor: 'local-owner',
+  }))
+  await workbench.getByRole('button', { name: 'Assign team task', exact: true }).click()
+  const taskLimitForm = page.getByRole('dialog', { name: 'Assign team task' })
+  for (const index of [1, 2, 3, 4]) {
+    await taskLimitForm.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
+    await taskLimitForm.getByLabel('Assigned member').selectOption({ label: index % 2 === 0 ? 'reviewer' : 'researcher' })
+    await taskLimitForm.getByLabel('Task title').fill('Limited task ' + String(index))
+    await taskLimitForm.getByLabel('Task details', { exact: true }).fill('A capacity-bound task.')
+    await taskLimitForm.getByRole('button', { name: 'Assign team task', exact: true }).click()
+    await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Limited task ' + String(index), exact: true }).waitFor()
+    await workbench.getByRole('button', { name: 'Assign team task', exact: true }).click()
+  }
+  await workbench.getByText('Members 2/2 · tasks 8/8', { exact: true }).waitFor()
+  await taskLimitForm.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
+  await taskLimitForm.getByLabel('Assigned member').selectOption({ label: 'reviewer' })
+  await taskLimitForm.getByLabel('Task title').fill('Ninth task')
+  await taskLimitForm.getByLabel('Task details', { exact: true }).fill('This task must be rejected.')
+  await taskLimitForm.getByRole('button', { name: 'Assign team task', exact: true }).click()
+  await taskLimitForm.getByRole('alert').getByText('This team reached a limit. Check its existing members and tasks.').waitFor()
+  await expect.poll(() => workbench.getByText('Members 2/2 · tasks 8/8', { exact: true }).count()).toBe(1)
+  await expect.poll(async () => await limitEvent.getByText('TEAM_TASK_LIMIT', { exact: true }).count()).toBe(1)
+  await expect.poll(async () => await limitEvent.getByText('Failed', { exact: true }).count()).toBe(2)
+  expect(host.ctx.agentTeams.listTasks(lead)).toHaveLength(8)
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: 'assign-task', reason: 'TEAM_TASK_LIMIT',
+  }))
+  await expect(host.ctx.agentTeams.createTask(lead, { subject: 'Tool ninth task', description: 'The Team tool must also be audited.' }))
+    .rejects.toMatchObject({ code: 'TEAM_TASK_LIMIT' })
+  expect(host.ctx.agentTeams.listTasks(lead)).toHaveLength(8)
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: 'team-task.create', reason: 'TEAM_TASK_LIMIT',
+    sessionId, teamActor: { sessionId, teamId: sessionId, role: 'lead' },
   }))
 })
 
@@ -855,6 +926,7 @@ it('stops a member Run and its promoted Node process tree', async () => {
     const stopped = first.whenTurnSettled()
     expect(first.ctx.subagents.interruptByParent(member.id, lead.id, 'continuable')).toEqual({ accepted: true })
     expect(await stopped).toBe(member.id)
+    expect(first.ctx.agentTeams.listMembers(lead).find(item => item.id === member.id)?.status).toBe('inactive')
     await expect.poll(() => projects.readProject(workspace.id)?.runs.find(item => item.id === run.id)?.status,
       { timeout: 20_000 }).toBe('cancelled')
     expect(projects.listTasks(workspace.id).find(item => item.id === run.taskId)?.status).toBe('cancelled')

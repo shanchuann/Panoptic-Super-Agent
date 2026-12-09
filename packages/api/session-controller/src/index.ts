@@ -272,7 +272,8 @@ export class SessionController extends TypertRemoteService {
   workbenchRecords(workspaceId: WorkspaceId, signal: AbortSignal): SessionWorkbenchRecords | null {
     signal.throwIfAborted()
     const principal = principalOf(this.ctx.invocation)
-    if ((principal !== undefined && principal.kind !== 'owner') || this.ctx.get('projectTeamIdentity') === undefined
+    const identity = this.ctx.get('projectTeamIdentity')
+    if ((principal !== undefined && principal.kind !== 'owner') || identity === undefined
       || this.ctx.workspaceRegistry.get(workspaceId) === undefined) return null
     const projects = this.ctx.workspaceRegistry.projects
     const record = projects.readProject(workspaceId)
@@ -284,9 +285,9 @@ export class SessionController extends TypertRemoteService {
       memberPermissions: Object.fromEntries([...members].map(member => [
         member, projects.teamPermission(workspaceId, brandString<SessionId>(member)),
       ])),
+      limits: identity.limits,
     })
   }
-
   /**
    * Change a Team preset after authenticating the project owner.
    * @param request - Project, selected preset, optional member and risk acknowledgement.
