@@ -1,0 +1,13 @@
+export interface TeamTaskView {
+    readonly id: TeamTaskId;
+    readonly revision: number;
+    readonly subject: string;
+    readonly description: string;
+    readonly acceptanceCriteria?: string[];
+    readonly status: TeamTaskStatus;
+    readonly blockedBy: TeamTaskId[];
+    readonly writeScopes: string[];
+    readonly ownerName?: string;
+    readonly ready: boolean;
+    readonly writeScopeWarnings: string[];
+}
