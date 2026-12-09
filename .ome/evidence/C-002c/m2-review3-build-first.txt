@@ -1,0 +1,63 @@
+$ tsx scripts/build.ts
+run-gates: build running 10 gate(s) with 10 worker(s) from 12 local default worker(s) of 16 CPU(s).
+run-gates: start native addon
+run-gates: start Host Typert
+run-gates: PASS native addon (1.00s)
+run-gates: PASS Host Typert (35.71s)
+run-gates: start host compiler
+
+== FAILED host compiler (7.22s) ==
+command: tsc -b <tsconfig.host.json references>
+outcome: exit 2
+packages/experimental/agent-team/src/index.ts(251,34): error TS2339: Property 'acceptanceCriteria' does not exist on type 'TeamTaskView'.
+packages/experimental/agent-team/src/index.ts(251,78): error TS2339: Property 'acceptanceCriteria' does not exist on type 'TeamTaskView'.
+packages/experimental/agent-team/src/index.ts(253,48): error TS2339: Property 'acceptanceCriteria' does not exist on type 'TeamTaskView'.
+packages/experimental/agent-team/src/index.ts(253,71): error TS7006: Parameter 'item' implicitly has an 'any' type.
+
+== SKIPPED Host bundle (0.00s) ==
+command: pnpm exec tsdown --config-loader native --env.DSH_BUILD_FACE host
+outcome: dependency failed or skipped: host-src
+
+== SKIPPED Desktop bundle (0.00s) ==
+command: pnpm --filter @deepseek-ai/dsh-desktop run bundle
+outcome: dependency failed or skipped: host-bundle
+
+== SKIPPED client compiler (0.00s) ==
+command: tsc -b <tsconfig.client.json references>
+outcome: dependency failed or skipped: desktop-bundle
+
+== SKIPPED Client bundle (0.00s) ==
+command: pnpm exec tsdown --config-loader native --env.DSH_BUILD_FACE client
+outcome: dependency failed or skipped: client-src
+
+== SKIPPED Web build (0.00s) ==
+command: pnpm run build:web
+outcome: dependency failed or skipped: client-bundle
+
+== SKIPPED host aggregate check (0.00s) ==
+command: tsc -p tsconfig.host.json
+outcome: dependency failed or skipped: host-src
+
+== SKIPPED client aggregate check (0.00s) ==
+command: tsc -p tsconfig.client.json
+outcome: dependency failed or skipped: client-src
+
+run-gates: 2 passed, 1 failed, 7 skipped in 42.95s.
+run-gates: unsuccessful gates:
+  - FAILED host compiler (7.22s, exit 2)
+    tsc -b <tsconfig.host.json references>
+  - SKIPPED Host bundle (0.00s, dependency failed or skipped: host-src)
+    pnpm exec tsdown --config-loader native --env.DSH_BUILD_FACE host
+  - SKIPPED Desktop bundle (0.00s, dependency failed or skipped: host-bundle)
+    pnpm --filter @deepseek-ai/dsh-desktop run bundle
+  - SKIPPED client compiler (0.00s, dependency failed or skipped: desktop-bundle)
+    tsc -b <tsconfig.client.json references>
+  - SKIPPED Client bundle (0.00s, dependency failed or skipped: client-src)
+    pnpm exec tsdown --config-loader native --env.DSH_BUILD_FACE client
+  - SKIPPED Web build (0.00s, dependency failed or skipped: client-bundle)
+    pnpm run build:web
+  - SKIPPED host aggregate check (0.00s, dependency failed or skipped: host-src)
+    tsc -p tsconfig.host.json
+  - SKIPPED client aggregate check (0.00s, dependency failed or skipped: client-src)
+    tsc -p tsconfig.client.json
+[ELIFECYCLE] Command failed with exit code 1.

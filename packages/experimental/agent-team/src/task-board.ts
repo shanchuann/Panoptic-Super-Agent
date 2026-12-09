@@ -42,9 +42,10 @@ export class TeamTaskBoard {
    * Create one unowned pending task in the Team Lead log.
    * @param membership - exact caller membership resolved by the Team roster.
    * @param request - task text, blockers, and advisory write scopes.
+   * @param acceptance - owner-supplied criterion for the mapped project task.
    * @returns the revision-one task view.
    */
-  async create(membership: TeamMembership, request: CreateTeamTaskRequest): Promise<TeamTaskView> {
+  async create(membership: TeamMembership, request: CreateTeamTaskRequest, acceptance?: string): Promise<TeamTaskView> {
     const { root } = membership
     return this.journal.transact(root.id, async () => {
       const state = this.journal.state(root)
@@ -66,9 +67,9 @@ export class TeamTaskBoard {
         writeScopes: this.writeScopes(request.writeScopes ?? []),
       }
       this.assertTaskGraph(state, task)
-      await this.project?.bind(membership, task, request.parentTaskId)
+      await this.project?.bind(membership, task, request.parentTaskId, acceptance)
       await this.journal.appendAndFlush(root, 'team/task', { version: 2, teamId: TeamId(root.id), task })
-      return projectTaskView(state, task)
+      return this.view(membership, state, task)
     })
   }
 
@@ -83,7 +84,7 @@ export class TeamTaskBoard {
     const state = this.journal.state(root)
     const task = state.tasks.find(candidate => candidate.id === id)
     if (task === undefined) throw new TeamError(`team task "${id}" not found`, 'TEAM_TASK_NOT_FOUND')
-    return projectTaskView(state, task)
+    return this.view(membership, state, task)
   }
 
   /**
@@ -94,9 +95,8 @@ export class TeamTaskBoard {
   list(membership: TeamMembership): TeamTaskView[] {
     const { root } = membership
     const state = this.journal.state(root)
-    return state.tasks
-      .filter(task => task.status !== 'deleted')
-      .map(task => projectTaskView(state, task))
+    const tasks = state.tasks.filter(task => task.status !== 'deleted').map(task => projectTaskView(state, task))
+    return this.project?.withAcceptance(root.id, tasks) ?? tasks
   }
 
   /**
@@ -211,7 +211,7 @@ export class TeamTaskBoard {
       this.assertTaskGraph(state, task)
       await this.project?.transition(caller, membership, current, task, request.action)
       await this.journal.appendAndFlush(root, 'team/task', { version: 2, teamId: TeamId(root.id), task })
-      return projectTaskView(state, task)
+      return this.view(membership, state, task)
     })
   }
 
@@ -250,6 +250,11 @@ export class TeamTaskBoard {
       if (!(error instanceof TeamTaskGraphError)) throw error
       throw new TeamError(error.message, TASK_GRAPH_ERROR_CODES[error.violation], { cause: error })
     }
+  }
+
+  private view(membership: TeamMembership, state: TeamState, task: TeamTaskSnapshot): TeamTaskView {
+    const view = projectTaskView(state, task)
+    return this.project?.withAcceptance(membership.root.id, [view])[0] ?? view
   }
 
   /** Remove an optional owner field under exactOptionalPropertyTypes. */

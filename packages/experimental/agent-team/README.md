@@ -73,7 +73,7 @@ Steer gives a running target the message at its nearest step boundary and starts
 
 Any member can add a task with a title, details, optional dependencies on other tasks, and optional hints about which files it will touch. A task is claimable only when everything it depends on is complete.
 
-Tasks have an owner: a member claims a task to start work, completes it when done, releases it back, or reopens it; the Lead can assign a task to any member. Every change is compare-and-set: an update based on an outdated copy is rejected, so two members cannot silently overwrite each other's work.
+Project-mapped tasks expose the project's acceptance criteria as a separate read-only `acceptanceCriteria` field; editing task details does not copy or replace that field. Tasks have an owner: a member claims a task to start work, completes it when done, releases it back, or reopens it; the Lead can assign a task to any member. Every change is compare-and-set: an update based on an outdated copy is rejected, so two members cannot silently overwrite each other's work.
 
 File hints produce warnings when two in-progress tasks plan to touch overlapping paths — they never block anything. Deleted tasks remain in history but disappear from the active list.
 
@@ -175,7 +175,7 @@ The `agentTeam` Session projection publishes the Lead Session's durable roster i
 
 The [Web UI](../client-ui-agent-team/README.md) reads the shared Session projections and overlays activity from Session status. Task creation and updates belong to Team agents through the service and model tools. The `./client` export supplies browser-safe roster, task, and projection types.
 
-In the project workbench, new members inherit the local owner’s recorded team preset. An individual switch applies to an idle member. Workspace write keeps the project’s delegated approval route. Full access uses the composed permission preset and retains the project’s Run and recovery guards.
+In the project workbench, members created through the Team tool inherit the owner’s team preset. The owner can select a preset when creating a native member or changing an idle member. Full access retains the project’s Run and recovery guards. The owner’s member command uses `workbenchMemberProvider`, a native continuable child provider whose default name is `spawn`. The command rejects an unavailable or non-continuable provider before reserving a member. The member’s recorded role is included verbatim in its system prompt. Team task commands include the mapped project task’s acceptance criteria in the returned description.
 
 ## Model Experience
 

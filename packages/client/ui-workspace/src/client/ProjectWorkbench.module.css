@@ -58,3 +58,15 @@
 .notice { margin-block: 8px 16px; font-size: 13px; color: var(--dsw-alias-label-secondary); }
 .filters label { display: flex; min-width: 0; align-items: center; gap: 6px; font-size: 13px; }
 .filters select { min-width: 0; max-width: 12em; font: inherit; color: inherit; background: var(--dsw-alias-bg-base); }
+
+.commandForm, .commandForm label { display: grid; gap: 8px; min-width: 0; }
+.commandForm input, .commandForm textarea, .commandForm select {
+  min-width: 0;
+  padding: 8px;
+  font: inherit;
+  color: inherit;
+  background: var(--dsw-alias-bg-base);
+  border: 1px solid var(--dsw-alias-border-l3);
+}
+.commandForm textarea { resize: vertical; }
+.commandForm > button { justify-self: start; }

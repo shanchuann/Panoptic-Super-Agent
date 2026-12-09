@@ -3,10 +3,11 @@ import { randomUUID } from 'node:crypto'
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-session-persistence'
-import type {} from '@deepseek-ai/dsh-workspace'
-import type { ProjectTeamIdentity, ProjectTeamPermission } from '@deepseek-ai/dsh-workspace/types'
+import { ProjectCommandError } from '@deepseek-ai/dsh-workspace'
+import type { ProjectTeamCommand, ProjectTeamCommandResult, ProjectTeamIdentity, ProjectTeamPermission } from '@deepseek-ai/dsh-workspace/types'
 import type {} from '@deepseek-ai/dsh-permission-presets'
 import { appendDelegatedPolicyOverrides, captureDelegatedPolicyOverrides } from '@deepseek-ai/dsh-subagent'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
@@ -23,6 +24,7 @@ import { TeamId, TeamMessageId, TeamTaskId } from './types.ts'
 import { teamTimelineContent } from './workbench-message.ts'
 import { teamWorkbenchDefinition } from './workbench-projection.ts'
 import { ProjectTeamTasks } from './workbench-tasks.ts'
+import { requiredText } from './validation.ts'
 import type {
   Config,
   CreateTeamTaskRequest,
@@ -67,6 +69,7 @@ export class TeamService extends Service {
 
   static Config: z<Config> = z.object({
     enabled: z.boolean().default(false),
+    workbenchMemberProvider: z.string().default('spawn'),
     maxMembers: z.number().step(1).min(1).default(DEFAULT_MAX_MEMBERS),
     maxTasks: z.number().step(1).min(1).default(DEFAULT_MAX_TASKS),
     maxMessageBytes: z.number().step(1).min(1).default(DEFAULT_MAX_MESSAGE_BYTES),
@@ -86,6 +89,7 @@ export class TeamService extends Service {
     super(ctx, 'agentTeams')
     this.config = {
       enabled: config.enabled ?? false,
+      workbenchMemberProvider: requiredText(config.workbenchMemberProvider ?? 'spawn', 'workbenchMemberProvider', 200),
       maxMembers: positiveLimit('maxMembers', config.maxMembers ?? DEFAULT_MAX_MEMBERS),
       maxTasks: positiveLimit('maxTasks', config.maxTasks ?? DEFAULT_MAX_TASKS),
       maxMessageBytes: positiveLimit('maxMessageBytes', config.maxMessageBytes ?? DEFAULT_MAX_MESSAGE_BYTES),
@@ -111,14 +115,17 @@ export class TeamService extends Service {
     }
     this.journal = new TeamJournal(ctx, teamProjectionHandle, (root) => { this.activity.notify(TeamId(root.id)) })
     this.roster = new TeamRoster(ctx, this.journal, this.lifecycle, this.config.maxMembers,
-      this.config.enabled ? async (root, member) => {
+      this.config.enabled ? async (root, member, permission) => {
         const projects = ctx.workspaceRegistry.projects
         const id = projects.ownerOf(root.id)
-        if (id !== undefined) await projects.inheritTeamPermission(id, root.id, member)
+        if (id === undefined) return
+        if (permission === undefined) await projects.inheritTeamPermission(id, root.id, member)
+        else await projects.setTeamPermission(id, root.id, member, permission.preset, permission.acknowledged)
       } : undefined)
     const projectTasks = this.config.enabled ? new ProjectTeamTasks(ctx, this.roster, this.lifecycle.signal) : undefined
     this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks, projectTasks)
     if (projectTasks !== undefined) ctx.provide('projectTeamIdentity', {
+      executeOwnerCommand: (lead, command, signal) => this.executeOwnerCommand(lead, command, signal),
       actorOf: (sessionId, leadId) => {
         if (sessionId === leadId) return { sessionId, teamId: leadId, role: 'lead' }
         const lead = ctx.agents.get(leadId)
@@ -175,7 +182,17 @@ export class TeamService extends Service {
       if (parent !== undefined && identity?.actorOf(agent.id, parent)?.role === 'member') {
         const projects = ctx.workspaceRegistry.projects
         const id = projects.ownerOf(parent)
-        if (id !== undefined) this.applyProjectPermission(agent, projects.teamPermission(id, agent.id))
+        if (id !== undefined) {
+          this.applyProjectPermission(agent, projects.teamPermission(id, agent.id))
+          const root = ctx.agents.get(parent)
+          const role = root === undefined ? undefined : this.journal.state(root).members.find(item => item.id === agent.id)?.description
+          if (role !== undefined) agent.ctx.effect(() => agent.ctx.systemPrompt.section({
+            name: 'team:project-role',
+            order: agent.ctx.systemPrompt.getSectionOrder('TEAM_POLICY'),
+            text: `Your assigned project role: ${role}`,
+            interpolate: false,
+          }), 'agentTeams.projectRole()')
+        }
       }
       this.scheduleRecovery(agent)
     })
@@ -184,6 +201,82 @@ export class TeamService extends Service {
       if (membership !== undefined) this.activity.notify(membership.id)
     })
     for (const agent of ctx.agents.list()) this.scheduleRecovery(agent)
+  }
+
+  private async executeOwnerCommand(leadId: SessionId, request: ProjectTeamCommand,
+    signal: AbortSignal): Promise<ProjectTeamCommandResult> {
+    const projects = this.ctx.workspaceRegistry.projects
+    const workspaceId = projects.ownerOf(leadId)
+    const lead = this.ctx.agents.get(leadId)
+    if (workspaceId === undefined || lead === undefined) return { kind: 'rejected', reason: 'project-unavailable' }
+    const audit = { commandId: randomUUID(), correlationId: leadId, actor: 'local-owner', sessionId: leadId }
+    const lifetime = AbortSignal.any([signal, this.lifecycle.signal])
+    lifetime.throwIfAborted()
+    try {
+      if (request.kind === 'create-member') {
+        if (this.ctx.subagents.getProvider(this.config.workbenchMemberProvider)?.prepareContinuable === undefined) {
+          throw new TeamError('The workbench member provider must support native continuation', 'TEAM_INVALID_CONFIG')
+        }
+        if (request.preset === 'danger-full-access') {
+          if (!request.acknowledged) throw new TeamError('Full access requires confirmation', 'TEAM_PERMISSION_CONFIRMATION_REQUIRED')
+          this.requireFullAccessPreset()
+        }
+        const { member } = await this.spawnTeammate(lead, {
+          name: request.name, description: request.role, context: 'fresh', provider: this.config.workbenchMemberProvider,
+          prompt: [{ type: 'text', text: 'Join this project team. Acknowledge your role and wait for a task assignment.' }],
+          projectPermission: { preset: request.preset, acknowledged: request.acknowledged }, signal: lifetime,
+        })
+        await projects.recordTeamCommand(workspaceId, audit, request.kind, member.id)
+        return { kind: 'member-created', memberId: member.id }
+      }
+      const member = this.journal.state(lead).members.find(item => item.id === request.memberId && item.phase === 'active')
+      if (member === undefined) throw new TeamError('Select an active member of this project', 'TEAM_INVALID_TARGET')
+      if (request.kind === 'send-message') {
+        const text = requiredText(request.text, 'message', this.config.maxMessageBytes)
+        const { messageId } = await this.sendOwnerMessage(lead, member.name, text, lifetime)
+        await projects.recordTeamCommand(workspaceId, audit, request.kind, messageId)
+        return { kind: 'message-accepted' }
+      }
+      const created = await this.tasks.create(this.roster.membership(lead), {
+        parentTaskId: request.parentId, subject: request.title, description: request.description,
+      }, request.acceptance)
+      try {
+        await this.updateTask(lead, { taskId: created.id, expectedRevision: created.revision, action: 'reassign', owner: member.name })
+      } catch (error: unknown) {
+        const reason = this.ownerCommandDenial(error)
+        await projects.recordDenial(workspaceId, audit, request.kind, reason)
+        return { kind: 'task-pending', reason }
+      }
+      await projects.recordTeamCommand(workspaceId, audit, request.kind, created.id)
+      const acceptance = created.acceptanceCriteria === undefined || created.acceptanceCriteria.length === 0
+        ? ''
+        : `\n\nAcceptance criteria:\n${created.acceptanceCriteria.map(item => `- ${item}`).join('\n')}`
+      const assignment = `You are assigned Team task ${created.id}: ${created.subject}\n\n${created.description}${acceptance}`
+      try {
+        await this.sendOwnerMessage(lead, member.name, assignment, this.lifecycle.signal)
+      } catch (error: unknown) {
+        const reason = this.ownerCommandDenial(error)
+        await projects.recordDenial(workspaceId, audit, 'assignment-notification', reason)
+        return { kind: 'task-assigned-message-pending', reason }
+      }
+      return { kind: 'task-assigned' }
+    } catch (error: unknown) {
+      const reason = this.ownerCommandDenial(error)
+      await projects.recordDenial(workspaceId, audit, request.kind, reason)
+      return { kind: 'rejected', reason }
+    }
+  }
+
+  private ownerCommandDenial(error: unknown): string {
+    if (error instanceof TeamError) return error.code
+    if (error instanceof ProjectCommandError) return error.reason
+    throw error
+  }
+
+  private sendOwnerMessage(lead: Agent, target: string, text: string, signal: AbortSignal): Promise<SendTeamMessageResult> {
+    return this.lifecycle.track(this.sendAdmitted(lead, {
+      target, content: [{ type: 'text', text }], signal,
+    }, 'project-owner'))
   }
 
   private requireFullAccessPreset() {
@@ -327,21 +420,22 @@ export class TeamService extends Service {
   }
 
   /** Deliver an admitted send using the Lead's authority and the actual sender's identity. */
-  private async sendAdmitted(caller: Agent, request: SendTeamMessageRequest): Promise<SendTeamMessageResult> {
+  private async sendAdmitted(caller: Agent, request: SendTeamMessageRequest,
+    sender?: 'project-owner'): Promise<SendTeamMessageResult> {
     const membership = this.roster.membership(caller)
     request.signal.throwIfAborted()
     const { root } = membership
     const target = resolveActiveMember(root, this.journal.state(root), request.target)
     if (target.id === caller.id) throw new TeamError('a Team member cannot message itself', 'TEAM_SELF_MESSAGE')
     const content = [
-      { type: 'text' as const, text: `Team message from ${membership.name}:` },
+      { type: 'text' as const, text: `Team message from ${sender ?? membership.name}:` },
       ...structuredClone(request.content),
     ]
     if (Buffer.byteLength(JSON.stringify(content), 'utf8') > this.config.maxMessageBytes) {
       throw new TeamError(`team message exceeds ${this.config.maxMessageBytes} bytes`, 'TEAM_MESSAGE_TOO_LARGE')
     }
     const audit: TeamMessageSource | undefined = this.config.enabled ? {
-      kind: 'team-message', teamId: membership.id, messageId: TeamMessageId(randomUUID()), senderId: caller.id, senderName: membership.name,
+      kind: 'team-message', teamId: membership.id, messageId: TeamMessageId(randomUUID()), senderId: caller.id, senderName: sender ?? membership.name,
     } : undefined
     if (audit !== undefined) {
       await this.journal.transact(root.id, () => this.journal.appendAndFlush(root, 'team/message/queued', {

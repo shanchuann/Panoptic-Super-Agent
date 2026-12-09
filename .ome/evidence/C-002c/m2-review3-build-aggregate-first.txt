@@ -1,0 +1,39 @@
+$ tsx scripts/build.ts
+run-gates: build running 10 gate(s) with 10 worker(s) from 12 local default worker(s) of 16 CPU(s).
+run-gates: start native addon
+run-gates: start Host Typert
+run-gates: PASS native addon (0.97s)
+run-gates: PASS Host Typert (33.83s)
+run-gates: start host compiler
+run-gates: PASS host compiler (4.11s)
+run-gates: start Host bundle
+run-gates: start host aggregate check
+run-gates: PASS Host bundle (36.02s)
+run-gates: start Desktop bundle
+run-gates: PASS Desktop bundle (10.27s)
+run-gates: start client compiler
+run-gates: PASS client compiler (6.07s)
+run-gates: start Client bundle
+run-gates: start client aggregate check
+run-gates: PASS Client bundle (29.88s)
+run-gates: start Web build
+run-gates: PASS Web build (16.41s)
+run-gates: PASS client aggregate check (71.68s)
+apps/web/tests/project-workbench.e2e.ts(165,20): error TS2345: Argument of type 'string' is not assignable to parameter of type 'ToolCallId'.
+  Type 'string' is not assignable to type '{ readonly [BRAND]: "ToolCallId"; }'.
+apps/web/tests/project-workbench.e2e.ts(168,20): error TS2345: Argument of type 'string' is not assignable to parameter of type 'ToolCallId'.
+  Type 'string' is not assignable to type '{ readonly [BRAND]: "ToolCallId"; }'.
+apps/web/tests/project-workbench.e2e.ts(173,20): error TS2345: Argument of type 'string' is not assignable to parameter of type 'ToolCallId'.
+  Type 'string' is not assignable to type '{ readonly [BRAND]: "ToolCallId"; }'.
+apps/web/tests/project-workbench.e2e.ts(179,20): error TS2345: Argument of type 'string' is not assignable to parameter of type 'ToolCallId'.
+  Type 'string' is not assignable to type '{ readonly [BRAND]: "ToolCallId"; }'.
+
+== FAILED host aggregate check (159.73s) ==
+command: tsc -p tsconfig.host.json
+outcome: exit 2
+
+run-gates: 9 passed, 1 failed, 0 skipped in 197.70s.
+run-gates: unsuccessful gates:
+  - FAILED host aggregate check (159.73s, exit 2)
+    tsc -p tsconfig.host.json
+[ELIFECYCLE] Command failed with exit code 1.

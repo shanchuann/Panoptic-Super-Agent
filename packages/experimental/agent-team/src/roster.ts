@@ -67,7 +67,9 @@ export class TeamRoster {
     private readonly journal: TeamJournal,
     private readonly lifecycle: TeamRuntimeLifecycle,
     private readonly maxMembers: number,
-    private readonly initializeProjectMember?: (root: Agent, member: SessionId) => Promise<void>,
+    private readonly initializeProjectMember?: (
+      root: Agent, member: SessionId, permission: SpawnTeammateRequest['projectPermission'],
+    ) => Promise<void>,
   ) {}
 
   /**
@@ -259,7 +261,7 @@ export class TeamRoster {
       if (state.members.length >= this.maxMembers) {
         throw new TeamError(`Team member limit ${this.maxMembers} reached`, 'TEAM_MEMBER_LIMIT')
       }
-      await this.initializeProjectMember?.(root, childId)
+      await this.initializeProjectMember?.(root, childId, request.projectPermission)
       await this.journal.appendAndFlush(root, 'team/member', { version: 2, teamId: TeamId(root.id), member })
     })
 

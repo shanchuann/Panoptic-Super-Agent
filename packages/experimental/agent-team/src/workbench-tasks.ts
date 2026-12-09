@@ -5,7 +5,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { projectChildClosure, type ProjectTaskId, type ProjectTeamActor } from '@deepseek-ai/dsh-workspace/types'
 import type { TeamMembership, TeamRoster } from './roster.ts'
-import type { TeamTaskAction, TeamTaskSnapshot } from './types.ts'
+import type { TeamTaskAction, TeamTaskSnapshot, TeamTaskView } from './types.ts'
 import { TeamError } from './error.ts'
 import { readPersistedSession } from './persisted.ts'
 
@@ -25,15 +25,36 @@ export class ProjectTeamTasks {
    * @param membership - Caller and owning Lead.
    * @param task - Validated Team snapshot.
    * @param parentId - Project task to which the new task contributes.
+   * @param acceptance - Owner-supplied criterion. Omit to inherit from the parent.
    */
-  async bind(membership: TeamMembership, task: TeamTaskSnapshot, parentId: string | undefined): Promise<void> {
+  async bind(membership: TeamMembership, task: TeamTaskSnapshot, parentId: string | undefined, acceptance?: string): Promise<void> {
     const projects = this.ctx.workspaceRegistry.projects
     const id = projects.ownerOf(membership.root.id)
     if (id === undefined) return
     if (parentId === undefined) throw new TeamError('Choose a project task before creating a team task', 'TEAM_INVALID_ARGUMENT')
     await projects.bindTeamTask(id, {
       teamTaskId: task.id, parentTaskId: brandString<ProjectTaskId>(parentId), title: task.subject,
+      ...(acceptance === undefined ? {} : { acceptance }),
     }, this.command(membership, membership.root))
+  }
+
+  /**
+   * Include current project acceptance criteria in the member-facing task view.
+   * @param leadId - Project primary Session.
+   * @param tasks - Team task views from the Lead journal.
+   * @returns Views with project criteria in a separate field on mapped tasks.
+   */
+  withAcceptance(leadId: Agent['id'], tasks: readonly TeamTaskView[]): TeamTaskView[] {
+    const projects = this.ctx.workspaceRegistry.projects
+    const id = projects.ownerOf(leadId)
+    if (id === undefined) return [...tasks]
+    const criteriaByTask = new Map(projects.listTasks(id).flatMap(task => task.teamTask === undefined
+      ? [] : [[task.teamTask.id, task.acceptance] as const]))
+    return tasks.map((task) => {
+      const criteria = criteriaByTask.get(task.id)
+      if (criteria === undefined || criteria.length === 0) return task
+      return { ...task, acceptanceCriteria: [...criteria] }
+    })
   }
 
   /**

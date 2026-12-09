@@ -4,7 +4,7 @@ import type { MessageId } from '@deepseek-ai/dsh-llm/brand'
 import type { Branded } from '@deepseek-ai/dsh-brand'
 import type { ContentBlock } from '@deepseek-ai/dsh-llm/types'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
-import type { ProjectTaskId, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { ProjectTaskId, ProjectTeamPermission, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 /** Identifies the implicit team rooted at one top-level Session. */
 export type TeamId = Branded<'TeamId'>
@@ -90,6 +90,7 @@ export interface TeamTaskView {
   readonly revision: number
   readonly subject: string
   readonly description: string
+  readonly acceptanceCriteria?: string[]
   readonly status: TeamTaskStatus
   readonly blockedBy: TeamTaskId[]
   readonly writeScopes: string[]
@@ -188,6 +189,8 @@ declare module '@deepseek-ai/dsh-llm' {
 export interface Config {
   /** Enable the experimental project workbench projection and message timeline. Default false. */
   readonly enabled?: boolean
+  /** Registered native continuable-child provider for owner-created project members. */
+  readonly workbenchMemberProvider?: string
   /** Maximum immutable teammate names retained by one Team. */
   readonly maxMembers?: number
   /** Maximum non-deleted tasks retained by one Team. */
@@ -205,6 +208,8 @@ export interface SpawnTeammateRequest {
   readonly prompt: ContentBlock[]
   readonly context: 'fresh' | 'fork'
   readonly provider: string
+  /** Authenticated project-owner selection applied before starting the child. */
+  readonly projectPermission?: { readonly preset: ProjectTeamPermission; readonly acknowledged: boolean }
   readonly signal: AbortSignal
 }
 

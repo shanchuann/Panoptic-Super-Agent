@@ -1,5 +1,6 @@
 /** Host Workspace Remote owner: explicit commands and reconnect-safe state. */
 
+import { randomUUID } from 'node:crypto'
 import { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService, principalOf } from '@deepseek-ai/dsh-typert-protocol'
@@ -18,6 +19,8 @@ import type {
   WorkspaceDeleteRequest,
   WorkspaceDeleteValue,
   WorkspaceFollowFrame,
+  ProjectTeamCommandResult,
+  WorkspaceTeamCommandRequest,
   WorkspaceId,
   WorkspaceInsertBeforeRequest,
   WorkspaceInsertSessionBeforeRequest,
@@ -162,6 +165,39 @@ export class WorkspaceController extends TypertRemoteService {
         }] : []),
       ...(recovery === undefined ? {} : { recovery }),
     }
+  }
+
+  /**
+   * Execute a collaboration command in the project's owner scope.
+   * @param request - Project identity and requested team action.
+   * @param signal - Caller lifetime before command admission.
+   * @returns The committed result or an expected rejection.
+   */
+  @Remote('teamCommand')
+  async teamCommand(request: WorkspaceTeamCommandRequest, signal: AbortSignal): Promise<ProjectTeamCommandResult> {
+    signal.throwIfAborted()
+    const { workspaceId, command } = request
+    const projects = this.ctx.workspaceRegistry.projects
+    const project = projects.readProject(workspaceId)
+    const principal = principalOf(this.ctx.invocation)
+    if (project === undefined) {
+      return { kind: 'rejected', reason: principal === undefined ? 'project-unavailable' : 'owner-required' }
+    }
+    const leadId = project.sessionId
+    const identity = this.ctx.get('projectTeamIdentity')
+    const lookup = identity === undefined ? undefined : this.ctx.typert.lookups.get('agent')
+    const deny = async (reason: string): Promise<ProjectTeamCommandResult> => {
+      await projects.recordDenial(workspaceId, {
+        commandId: randomUUID(), correlationId: leadId, actor: principal?.kind ?? 'local-owner',
+      }, command.kind, reason)
+      return { kind: 'rejected', reason }
+    }
+    if (principal !== undefined) return await deny('owner-required')
+    if (identity === undefined || lookup === undefined) return await deny('workbench-unavailable')
+    await lookup.resolve(leadId)
+    signal.throwIfAborted()
+    if (this.ctx.get('projectTeamIdentity') !== identity) return await deny('workbench-unavailable')
+    return await identity.executeOwnerCommand(leadId, command, signal)
   }
 
   /**

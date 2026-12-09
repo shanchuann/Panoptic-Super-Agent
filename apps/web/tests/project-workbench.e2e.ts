@@ -1,13 +1,13 @@
 /** Keyless coverage of the workbench opt-in and shared composer. */
-import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import { errorChain } from '@deepseek-ai/dsh-llm'
-import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
+import { errorChain, type GenerateOptions } from '@deepseek-ai/dsh-llm'
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { promisify } from 'node:util'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
 import { chromium } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
@@ -149,6 +149,171 @@ const workbenchOptions = {
   ],
   extraInstallAnchors: [fileURLToPath(new URL(teamProfile + 'package.json', import.meta.url))],
 }
+
+it('lets a project owner create native members and assign a mapped task from the browser', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const provider = 'workbench-owner-commands-fixture'
+  const scenario: { pending?: { taskId: string; sessionId: NonNullable<typeof reviewerSession> } } = {}
+  const respond = (request: GenerateOptions) => {
+    const pending = scenario.pending
+    if (pending === undefined || request.sessionId !== pending.sessionId
+      || !request.messages.some(message => message.role === 'user' && JSON.stringify(message).includes('Verify the appendices too.'))) {
+      return textResponse('Acknowledged.')
+    }
+    const calls = new Set(request.messages.flatMap(message => message.role === 'tool' ? [String(message.toolCallId)] : []))
+    if (!calls.has('review-pending-task')) {
+      return toolCallResponse('review-pending-task', 'team_task_get', { task_id: pending.taskId })
+    }
+    if (!calls.has('review-claim-pending-task')) {
+      return toolCallResponse('review-claim-pending-task', 'team_task_update', {
+        task_id: pending.taskId, expected_revision: 1, action: 'claim',
+      })
+    }
+    if (!calls.has('review-edit-pending-task')) {
+      return toolCallResponse('review-edit-pending-task', 'team_task_update', {
+        task_id: pending.taskId, expected_revision: 2, action: 'edit',
+        description: 'Check the additional source. Retain audit notes.',
+      })
+    }
+    if (!calls.has('review-read-pending-task')) {
+      return toolCallResponse('review-read-pending-task', 'team_task_get', { task_id: pending.taskId })
+    }
+    return textResponse('Acknowledged.')
+  }
+  const adapter = new MockAdapter(Array.from({ length: 20 }, () => respond))
+  host.ctx.effect(() => host.ctx.llm.registerAdapter([provider], adapter))
+  await host.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Workbench owner commands')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const signal = new AbortController().signal
+  const { projects } = host.ctx.workspaceRegistry
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'create-member', name: 'unconfirmed', role: 'Review the input', preset: 'danger-full-access', acknowledged: false,
+  } }, signal)).resolves.toEqual({ kind: 'rejected', reason: 'TEAM_PERMISSION_CONFIRMATION_REQUIRED' })
+  await projects.plan(workspace.id, {
+    goal: 'Review the input', constraints: [], steps: [
+      { title: 'Prepare a review', acceptance: 'Record the findings' },
+      { title: 'Publish a review', acceptance: 'Link the findings' },
+    ],
+  }, 1, { commandId: 'm2-plan', actor: sessionId, correlationId: sessionId })
+
+  const lookup = vi.spyOn(host.ctx.subagents, 'getProvider').mockReturnValueOnce(undefined)
+  try {
+    await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+      kind: 'create-member', name: 'researcher', role: 'Find primary evidence.', preset: 'workspace-write', acknowledged: false,
+    } }, signal)).resolves.toEqual({ kind: 'rejected', reason: 'TEAM_INVALID_CONFIG' })
+  } finally {
+    lookup.mockRestore()
+  }
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: 'create-member', reason: 'TEAM_INVALID_CONFIG',
+  }))
+
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1260)
+  await page.goto(host.authenticatedUrl)
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+  const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+  const members = workbench.getByRole('region', { name: 'Members', exact: true })
+  for (const [name, role] of [['researcher', 'Find primary evidence.'], ['reviewer', 'Check each finding for {{customer_name}}.']] as const) {
+    await workbench.getByRole('button', { name: 'Create member', exact: true }).click()
+    const form = page.getByRole('dialog', { name: 'Create member' })
+    await form.getByLabel('Member name').fill(name)
+    await form.getByLabel('Role description').fill(role)
+    await form.getByRole('button', { name: 'Create member', exact: true }).click()
+    await members.getByRole('button', { name, exact: true }).waitFor()
+    await form.waitFor({ state: 'hidden' })
+  }
+  const project = projects.readProject(workspace.id)
+  const reviewer = project?.audit.findLast(item => item.action === 'team-command.create-member')?.target
+  const lead = host.ctx.agents.get(sessionId)
+  if (lead === undefined) throw new Error('The project Lead is unavailable')
+  const roster = host.ctx.agentTeams.listMembers(lead)
+  const reviewerSession = roster.find(item => item.name === 'reviewer')?.id
+  expect(reviewer).toBe(reviewerSession)
+  if (reviewerSession === undefined) throw new Error('The reviewer is not rostered')
+  {
+    using saved = await host.ctx.sessionQuery.observeSession(reviewerSession)
+    expect(saved.header.parentSession).toBe(sessionId)
+    expect(saved.header.origin).toBe('subagent')
+  }
+  await vi.waitFor(() => {
+    const request = adapter.requests.find(item => item.messages.some(message => message.role === 'system'
+      && JSON.stringify(message.content).includes('Check each finding for {{customer_name}}.')))
+    expect(request?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['read', 'team_task_update']))
+  })
+
+  await workbench.getByRole('button', { name: 'Assign team task', exact: true }).click()
+  const form = page.getByRole('dialog', { name: 'Assign team task' })
+  await form.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
+  await form.getByLabel('Assigned member').selectOption({ label: 'reviewer' })
+  await form.getByLabel('Task title').fill('Check the report')
+  await form.getByLabel('Task details', { exact: true }).fill('Review the source list.')
+  await form.getByLabel('Child task acceptance criterion (optional)').fill('Verify each citation.')
+  await form.getByRole('button', { name: 'Assign team task', exact: true }).click()
+  await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Check the report' }).click()
+  const details = page.getByRole('dialog', { name: 'Check the report' })
+  await details.getByText(/Executor reviewer/).waitFor()
+  await details.getByText('Verify each citation.', { exact: true }).waitFor()
+  const evidence = process.env.PCS_WORKBENCH_EVIDENCE_PATH
+  if (evidence !== undefined) {
+    await mkdir(evidence, { recursive: true })
+    await page.screenshot({ animations: 'disabled', path: join(evidence, 'm2-assignment.png') })
+  }
+  const record = projects.readProject(workspace.id)
+  const child = record?.tasks.find(item => item.title === 'Check the report')
+  expect(child?.teamTask?.parentTaskId).toBe(record?.tasks.find(item => item.title === 'Prepare a review')?.id)
+  expect(child?.acceptance).toEqual(['Verify each citation.'])
+  await vi.waitFor(() => {
+    expect(adapter.requests.some(request => request.messages.some(message => message.role === 'user'
+      && message.content.filter(block => block.type === 'text').map(block => block.text).join('\n').includes('Acceptance criteria:\n- Verify each citation.')))).toBe(true)
+  }, { timeout: 5_000 })
+  expect(record?.runs.find(run => run.id === child?.runId)?.executor).toBe(reviewerSession)
+  if (child?.teamTask === undefined) throw new Error('The assignment fixture has no project task')
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'assign-task', parentId: child.teamTask.parentTaskId, memberId: reviewerSession,
+    title: 'Review the follow-up', description: 'Check the additional source.', acceptance: 'Verify the original date.',
+  } }, signal)).resolves.toEqual({ kind: 'task-pending', reason: 'team-executor-unavailable' })
+  const pending = projects.readProject(workspace.id)?.tasks.find(task => task.title === 'Review the follow-up')
+  expect(pending).toMatchObject({
+    status: 'ready', acceptance: ['Verify the original date.'],
+  })
+  if (pending?.teamTask === undefined) throw new Error('The pending assignment has no team task')
+  scenario.pending = { taskId: pending.teamTask.id, sessionId: reviewerSession }
+  const assigned = host.ctx.agentTeams.listTasks(lead).find(task => task.id === child.teamTask?.id)
+  if (assigned === undefined) throw new Error('The active team task is unavailable')
+  await host.ctx.agentTeams.updateTask(lead, { taskId: assigned.id, action: 'release', expectedRevision: assigned.revision })
+  await details.getByRole('button', { name: 'Close', exact: true }).click()
+
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'send-message', memberId: reviewerSession, text: 'Verify the appendices too.',
+  } }, signal)).resolves.toEqual({ kind: 'message-accepted' })
+  await workbench.getByRole('region', { name: 'Collaboration feed' }).getByText('Verify the appendices too.').waitFor()
+  await expect.poll(async () => {
+    using history = await host.ctx.sessionQuery.observeSession(reviewerSession)
+    const result = history.events.find(event => event.type === 'tool/result'
+      && event.data.message.toolCallId === 'review-read-pending-task')
+    const block = result?.type === 'tool/result' ? result.data.message.content.find(item => item.type === 'text') : undefined
+    if (block?.type !== 'text') return undefined
+    return JSON.parse(block.text) as { description: string; acceptanceCriteria?: string[] }
+  }).toMatchObject({
+    revision: 3,
+    description: 'Check the additional source. Retain audit notes.',
+    acceptanceCriteria: ['Verify the original date.'],
+  })
+  expect(projects.readProject(workspace.id)?.audit).toEqual(expect.arrayContaining([
+    expect.objectContaining({ action: 'team-command.assign-task', actor: 'local-owner', sessionId }),
+    expect.objectContaining({ action: 'team-command.send-message', actor: 'local-owner', sessionId }),
+  ]))
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'send-message', memberId: sessionId, text: 'The Lead is not a registered teammate.',
+  } }, signal)).resolves.toEqual({ kind: 'rejected', reason: 'TEAM_INVALID_TARGET' })
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'authority.denied', target: 'send-message', reason: 'TEAM_INVALID_TARGET', actor: 'local-owner',
+  }))
+})
 
 it('shows a project task from the enabled Host team projection', async () => {
   const host = await launchWebScaffold(workbenchOptions)
@@ -547,37 +712,59 @@ it('records a member write under the assigned Run and reconciles the Run after r
   }
 }, 90_000)
 
-it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted PowerShell process tree', async () => {
+it('stops a member Run and its promoted Node process tree', async () => {
   const root = await mkdtemp(join(tmpdir(), 'pcs-team-cancel-'))
   const world = { workspaceCwd: join(root, 'workspace'), persistenceRoot: join(root, 'sessions') }
   const controller = new AbortController()
   const provider = 'workbench-cancel-fixture'
-  const descendant = Buffer.from('Start-Sleep -Seconds 75; Set-Content -LiteralPath late.txt -Value late', 'utf16le').toString('base64')
+  const tool = process.platform === 'win32' ? 'pwsh' : 'bash'
+  const command = '# workbench-cancel-node-fixture'
+  const heartbeatMs = 100
+  const heartbeatFile = join(world.workspaceCwd, 'heartbeat.txt')
+  const pidFile = join(world.workspaceCwd, 'process-ids.txt')
+  const worker = [
+    'const { appendFileSync, writeFileSync } = require("node:fs")',
+    'appendFileSync(process.argv[2], ".")',
+    'writeFileSync(process.argv[1], [process.ppid, process.pid, Date.now()].join(" "))',
+    'const timer = setInterval(() => appendFileSync(process.argv[2], "."), Number(process.argv[3]))',
+    'setTimeout(() => clearInterval(timer), 75_000)',
+  ].join('; ')
+  const launcher = [
+    'const { spawn } = require("node:child_process")',
+    'const child = spawn(process.execPath, ["-e", process.argv[1], ...process.argv.slice(2)], {stdio: "inherit"})',
+    'child.once("exit", code => { process.exitCode = code ?? 1 })',
+  ].join('; ')
   const adapter = new MockAdapter([
     textResponse('Ready for an assignment.'),
-    toolCallResponse('member-background', 'pwsh', {
-      description: 'Run the cancellation fixture', timeoutMs: 3_000,
-      command: [
-        `$child = Start-Process -FilePath (Get-Process -Id $PID).Path -ArgumentList '-NoProfile', '-EncodedCommand', '${descendant}' -NoNewWindow -PassThru`,
-        'Set-Content -LiteralPath process-ids.txt -Value "$PID $($child.Id)"',
-        '$child.WaitForExit()',
-      ].join('; '),
-    }),
+    toolCallResponse('member-background', tool, { description: 'Run the cancellation fixture', timeoutMs: 3_000, command }),
     'hang',
     textResponse('Ready for the next assignment.'),
   ])
-  const inspectProcesses = async (ids: readonly number[]) => {
-    const { stdout } = await promisify(execFile)('powershell.exe', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-      `Get-CimInstance Win32_Process -Filter '${ids.map(id => 'ProcessId = ' + String(id)).join(' OR ')}' | Select-Object ProcessId, ParentProcessId, Name | ConvertTo-Csv -NoTypeInformation`,
-    ])
-    return stdout.trim()
+  const processState = (pid: number): 'alive' | 'ESRCH' => {
+    try {
+      process.kill(pid, 0)
+      return 'alive'
+    } catch (error: unknown) {
+      if (error instanceof Error && 'code' in error && error.code === 'ESRCH') return 'ESRCH'
+      throw error
+    }
   }
   let host: Awaited<ReturnType<typeof launchWebScaffold>> | undefined
+  let fixtureProcess: SubprocessHandle | undefined
   try {
     await mkdir(world.workspaceCwd)
     await mkdir(world.persistenceRoot)
     host = await launchWebScaffold({ ...workbenchOptions, world })
     const first = host
+    const subprocess = first.ctx.subprocess
+    const spawn = subprocess.spawn.bind(subprocess)
+    const spawnSpy = vi.spyOn(subprocess, 'spawn').mockImplementation((spec) => {
+      if (spec.cwd !== world.workspaceCwd || !spec.argv.at(-1)?.endsWith(command)) return spawn(spec)
+      const argv = [process.execPath, '-e', launcher, worker, pidFile, heartbeatFile, String(heartbeatMs)]
+      fixtureProcess = spawn({ ...spec, argv })
+      return fixtureProcess
+    })
+    onTestFinished(() => { spawnSpy.mockRestore() })
     first.ctx.effect(() => first.ctx.llm.registerAdapter([provider], adapter))
     await first.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
     const workspace = await first.ctx.workspaceRegistry.create(world.workspaceCwd, 'Cancel the team job')
@@ -598,7 +785,7 @@ it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted Pow
     const parent = projects.listTasks(workspace.id)[0]
     if (parent === undefined) throw new Error('The plan has no parent task.')
     const task = await first.ctx.agentTeams.createTask(lead, {
-      subject: 'Run the background fixture', description: 'Start a PowerShell process tree.', parentTaskId: parent.id,
+      subject: 'Run the background fixture', description: 'Start a Node process tree.', parentTaskId: parent.id,
     })
     const initial = first.whenTurnSettled()
     const { member } = await first.ctx.agentTeams.spawnTeammate(lead, {
@@ -612,27 +799,30 @@ it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted Pow
     const run = projects.readProject(workspace.id)?.runs.find(item => item.executor === member.id)
     if (run === undefined) throw new Error('The member has no assigned Run.')
     first.ctx.effect(() => first.ctx.on('approval/request', (request, next) => request.agent.id === member.id
-      && request.projectMemberOperation === true && request.toolName === 'pwsh'
+      && request.projectMemberOperation === true && request.toolName === tool
       ? Promise.resolve('allowed-once' as const) : next(), { prepend: true }))
     await first.ctx.agentTeams.sendMessage(lead, {
       target: member.name, content: [{ type: 'text', text: 'Start the background fixture.' }], signal: controller.signal,
     })
-    const pidFile = join(workspace.path, 'process-ids.txt')
     await expect.poll(async () => {
       try { return (await readFile(pidFile, 'utf8')).trim() } catch (error) {
         if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return ''
         throw error
       }
-    }, { timeout: 18_000 }).toMatch(/^\d+ \d+$/)
-    const ids = (await readFile(pidFile, 'utf8')).trim().split(' ').map(Number)
-    const before = await inspectProcesses(ids)
-    console.info('Get-CimInstance Win32_Process before cancellation:\n' + before)
-    expect(before).toContain(`"${ids[1]}","${ids[0]}",`)
+    }, { timeout: 18_000 }).toMatch(/^\d+ \d+ \d+$/)
+    const [parentPid, childPid, startedAt] = (await readFile(pidFile, 'utf8')).trim().split(' ').map(Number)
+    if (parentPid === undefined || childPid === undefined || startedAt === undefined) throw new Error('Missing process facts')
+    const ids = [parentPid, childPid]
+    expect(startedAt).toBeLessThanOrEqual(Date.now())
+    const before = ids.map(processState)
+    expect(before).toEqual(['alive', 'alive'])
+    const initialHeartbeat = (await stat(heartbeatFile)).size
+    await expect.poll(async () => (await stat(heartbeatFile)).size).toBeGreaterThan(initialHeartbeat)
     await expect.poll(() => projects.readProject(workspace.id)?.operations.find(operation => operation.callId === 'member-background'),
       { timeout: 15_000 }).toMatchObject({ runId: run.id, resultValue: { kind: 'promoted' } })
     await expect.poll(() => adapter.requests.filter(request => request.sessionId === member.id).length).toBe(3)
-    const job = first.ctx.jobs.list(member.id).find(item => item.kind === 'pwsh' && item.status === 'running')
-    if (job === undefined) throw new Error('The member has no live promoted PowerShell job.')
+    const job = first.ctx.jobs.list(member.id).find(item => item.kind === tool && item.status === 'running')
+    if (job === undefined) throw new Error('The member has no live promoted Node fixture job.')
     const stopped = first.whenTurnSettled()
     expect(first.ctx.subagents.interruptByParent(member.id, lead.id, 'continuable')).toEqual({ accepted: true })
     expect(await stopped).toBe(member.id)
@@ -644,10 +834,12 @@ it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted Pow
     }))
     expect(first.ctx.jobs.list(member.id).filter(item => item.id === job.id
       && (item.status === 'running' || item.status === 'stopping'))).toEqual([])
-    const after = await inspectProcesses(ids)
-    console.info('Get-CimInstance Win32_Process after cancellation:\n' + JSON.stringify(after))
-    expect(after).toBe('')
-    await expect(readFile(join(workspace.path, 'late.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    await expect.poll(() => ids.map(processState)).toEqual(['ESRCH', 'ESRCH'])
+    const after = ids.map(processState)
+    const stoppedHeartbeat = (await stat(heartbeatFile)).size
+    await delay(2 * heartbeatMs)
+    const finalHeartbeat = (await stat(heartbeatFile)).size
+    expect(finalHeartbeat).toBe(stoppedHeartbeat)
     await expect.poll(() => first.ctx.agentTeams.listMembers(lead).find(item => item.id === member.id)?.status).toBe('inactive')
     const next = first.whenTurnSettled()
     await first.ctx.agentTeams.sendMessage(lead, {
@@ -674,14 +866,19 @@ it.skipIf(process.platform !== 'win32')('stops a member Run and its promoted Pow
     if (evidence !== undefined) {
       await mkdir(evidence, { recursive: true })
       await writeFile(join(evidence, 'cancel-orphans.txt'), [
-        `Get-CimInstance Win32_Process for ProcessId ${ids.join(', ')}`,
-        'Before cancellation:', before, 'After cancellation:', JSON.stringify(after),
-        `Run ${run.id}: cancelled. No running or stopping job. Marker file absent.`,
+        `Node parent and child PID: ${ids.join(', ')}. Worker start (epoch ms): ${startedAt}.`,
+        `Signal zero before cancellation: ${before.join(', ')}. After cancellation: ${after.join(', ')}.`,
+        `Heartbeat bytes before and after two periods: ${stoppedHeartbeat}, ${finalHeartbeat}.`,
+        `Run ${run.id}: cancelled. Task cancelled. Audit recorded. No running or stopping job.`,
         'The member answered the next message. After reopening the project, the Run remained cancelled.',
       ].join('\n') + '\n')
     }
   } finally {
     controller.abort()
-    try { await host?.close() } finally { await rm(root, { recursive: true, force: true }) }
+    try {
+      try { await host?.close() } finally { await fixtureProcess?.terminate() }
+    } finally {
+      await rm(root, { recursive: true, force: true })
+    }
   }
 }, 120_000)

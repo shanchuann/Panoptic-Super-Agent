@@ -1,0 +1,76 @@
+The plugin "vite-tsconfig-paths" is detected. Vite now supports tsconfig paths resolution natively via the resolve.tsconfigPaths option. You can remove the plugin and set resolve.tsconfigPaths: true in your Vite config instead.
+
+ RUN  v4.1.11 C:/Users/15375/AppData/Local/Temp/superagent-m2-review-validation
+
+ ✓ apps/web/tests/project-conversation.e2e.ts > stops a project at its step limit, retains evidence, and refuses an exhausted retry 12051ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > preserves accepted queue and steering input when a model step reaches the limit 3585ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > stops an approved tool before dispatch when approval outlasts the run deadline 8500ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > renders a recorded project conversation in the read-only node 6590ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > renders node chat with beUI, preserves the transcript, and keeps the alert close action visible 7100ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > reuses the project conversation across Host boots and reconciles a missing write receipt 12428ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > recovers an operation interrupted 'before dispatch' without repeating its effect 7409ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > recovers an operation interrupted 'after dispatch' without repeating its effect 7158ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > recovers an operation interrupted 'after commit' without repeating its effect 7737ms
+stdout | apps/web/tests/project-conversation.e2e.ts > pauses and resumes the same Run, versions real files, and exposes artifact evidence
+Project checkpoint fixture writes and file size: { writes: 15, bytes: 12772 } { writes: 16, bytes: 20043 }
+
+ ✓ apps/web/tests/project-conversation.e2e.ts > pauses and resumes the same Run, versions real files, and exposes artifact evidence 5146ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > cancels the Run and its PowerShell child (foreground) 4914ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > cancels the Run and its PowerShell child (promoted) 6651ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > cancels the Run and its PowerShell child (slow shutdown) 6748ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > replays a saved completed ending before interrupting Runs on reopen 7349ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > replays a saved user ending before interrupting Runs on reopen 6954ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > fails the Run after a returned nonzero PowerShell command and a job listing 4339ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > reveals the workspace navigation and saves colors from the appearance dialog 26656ms
+ ✓ apps/web/tests/project-conversation.e2e.ts > previews a project node, opens its read-only history, and sends a reference from the main composer 58416ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > keeps the standard project journey and follows the optional workbench projection 8875ms
+ × apps/web/tests/project-workbench.e2e.ts > lets a project owner create native members and assign a mapped task from the browser 7671ms
+   → expected { kind: 'task-assigned' } to deeply equal { kind: 'task-pending', …(1) }
+ ✓ apps/web/tests/project-workbench.e2e.ts > shows a project task from the enabled Host team projection 8324ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > applies confirmed member permissions while preserving Run attribution 13193ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > records a member write under the assigned Run and reconciles the Run after restart 20654ms
+ ✓ apps/web/tests/project-workbench.e2e.ts > stops a member Run and its promoted Node process tree 10084ms
+stdout | apps/web/tests/project-inbox.e2e.ts > opens five kinds of attention items from the sidebar and shares the graph projection
+Project inbox fixture: { before: 5, after: 4, updateMs: 641.0192000000006 }
+
+ ✓ apps/web/tests/project-inbox.e2e.ts > opens five kinds of attention items from the sidebar and shares the graph projection 13716ms
+ ✓ apps/web/tests/project-inbox.e2e.ts > drops superseded recovery when a replacement plan receives its own item 7137ms
+ ✓ apps/web/tests/project-inbox.e2e.ts > returns to the graph and drops the previous project count when selecting another project 9712ms
+stdout | apps/web/tests/project-board.e2e.ts > opens the read-only board and graph with the same 200 task records
+Project board fixture: {
+  tasks: 200,
+  hostReadMs: 1.8263999999999214,
+  renderMs: 53.59999999962747
+}
+
+ ✓ apps/web/tests/project-board.e2e.ts > opens the read-only board and graph with the same 200 task records 11580ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  apps/web/tests/project-workbench.e2e.ts > lets a project owner create native members and assign a mapped task from the browser
+AssertionError: expected { kind: 'task-assigned' } to deeply equal { kind: 'task-pending', …(1) }
+
+- Expected
++ Received
+
+  {
+-   "kind": "task-pending",
+-   "reason": "team-executor-unavailable",
++   "kind": "task-assigned",
+  }
+
+ ❯ apps/web/tests/project-workbench.e2e.ts:253:16
+    251|     kind: 'assign-task', parentId: child.teamTask.parentTaskId, member…
+    252|     title: 'Review the follow-up', description: 'Check the additional …
+    253|   } }, signal)).resolves.toEqual({ kind: 'task-pending', reason: 'team…
+       |                ^
+    254|   await details.getByRole('button', { name: 'Close', exact: true }).cl…
+    255|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed | 3 passed (4)
+      Tests  1 failed | 27 passed (28)
+   Start at  20:21:46
+   Duration  317.19s (transform 1.43s, setup 0ms, import 5.76s, tests 310.69s, environment 0ms)

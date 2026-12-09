@@ -1,0 +1,51 @@
+$ tsx scripts/run-gates.ts doc-sync
+run-gates: doc-sync running 43 gate(s) with 8 worker(s) from 12 local default worker(s) of 16 CPU(s), doc-sync cap 8.
+run-gates: start doc-typecheck
+run-gates: start documentation build
+run-gates: start doc graphs
+run-gates: start CLI help reference
+run-gates: start markdown links
+run-gates: start type equivalence
+run-gates: start cordis catalog
+run-gates: start Cordis inspect catalog
+run-gates: PASS type equivalence (7.95s)
+run-gates: start workflow guest source
+run-gates: PASS workflow guest source (5.11s)
+run-gates: start verify-mermaid
+
+== FAILED CLI help reference (31.83s) ==
+[ELIFECYCLE] Command failed with exit code 1.
+command: pnpm run verify-cli-help
+outcome: exit 1
+$ tsx scripts/gen-cli-help.ts --check
+node:internal/errors:985
+  const err = new Error(message);
+              ^
+
+Error: Command failed: C:\Users\15375\AppData\Local\Temp\superagent-m2-review-validation\node_modules\.bin\node.EXE --import tsx/esm apps/cli/src/bin.ts acp --help
+
+    at genericNodeError (node:internal/errors:985:15)
+    at wrappedFn (node:internal/errors:539:14)
+    at ChildProcess.exithandler (node:child_process:417:12)
+    at ChildProcess.emit (node:events:509:28)
+    at maybeClose (node:internal/child_process:1124:16)
+    at ChildProcess._handle.onexit (node:internal/child_process:306:5) {
+  code: null,
+  killed: true,
+  signal: 'SIGKILL',
+  cmd: 'C:\\Users\\15375\\AppData\\Local\\Temp\\superagent-m2-review-validation\\node_modules\\.bin\\node.EXE --import tsx/esm apps/cli/src/bin.ts acp --help',
+  stdout: 'Usage: dsh --profile acp [options]\n' +
+    '\n' +
+    'Serve automation clients over Agent Client Protocol stdio.\n' +
+    '\n' +
+    'Options:\n' +
+    '  -h, --help  show this help\n' +
+    '\n' +
+    'Example:\n' +
+    '  dsh --profile acp     serve ACP until the client disconnects\n' +
+    '\n',
+  stderr: ''
+}
+
+Node.js v24.15.0
+run-gates: start translation pairing
