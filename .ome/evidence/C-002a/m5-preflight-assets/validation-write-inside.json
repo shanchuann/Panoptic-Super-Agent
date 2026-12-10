@@ -1,0 +1,13 @@
+{
+  "validation": "write-inside",
+  "wrote": true,
+  "archiveVerified": true,
+  "localRequests": 2,
+  "realRequests": 0,
+  "titleUsageAvailable": true,
+  "approvalsAsked": 0,
+  "portReleased": true,
+  "turnEndReasons": [
+    "completed"
+  ]
+}

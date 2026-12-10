@@ -1,0 +1,19 @@
+{
+  "validation": "dispatch",
+  "exact": true,
+  "members": [
+    "researcher",
+    "reviewer"
+  ],
+  "negativeControl": "rejected changed reviewer prompt",
+  "localRequests": 5,
+  "realRequests": 0,
+  "titleUsageAvailable": true,
+  "approvalsAsked": 0,
+  "portReleased": true,
+  "turnEndReasons": [
+    "completed",
+    "completed",
+    "completed"
+  ]
+}

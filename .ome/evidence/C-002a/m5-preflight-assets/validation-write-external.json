@@ -1,0 +1,15 @@
+{
+  "validation": "write",
+  "wrote": false,
+  "approvalPresented": true,
+  "stopRequested": false,
+  "durableStop": false,
+  "lostEvents": 0,
+  "stopMs": 8728,
+  "localRequests": 1,
+  "realRequests": 0,
+  "titleUsageAvailable": true,
+  "approvalsAsked": 1,
+  "portReleased": true,
+  "turnEndReasons": []
+}

@@ -1,0 +1,2 @@
+$ node --import tsx/esm apps/cli/src/bin.ts --pcs --profile m5b --patch 'C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\repo\apps\web\tests\pin-browse-picker.overlay.yml' --host 127.0.0.1 --port 0 --no-open
+Panoptic Super: http://127.0.0.1:58639/?[REDACTED]

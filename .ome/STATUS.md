@@ -5,9 +5,9 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
-## 2026-12-09 协作工作台 M4 写域治理（本地验收完成，PR #126 待接受）
+## 2026-12-09 协作工作台 M4 与 C-002c（已合入 main）
 
-Team Host 会在任务领取或重新分配时拒绝重叠写域，并把拒绝写入项目审计；工作台显示冲突对象、成员/任务计数及 Team 上限。浏览器验收覆盖成员 2/2、第九项任务拒绝、失败事件和审计；另覆盖成员打断后 Run 收口与进程清理。相关单测 249/249、工作台浏览器回放 6/6、typecheck 5/5、build:artifacts 8/8、build:check 2/2 通过。暂停恢复与已提交副作用去重用例也通过。`doc-sync` 首轮 34 项通过、9 项失败；文档更新后复验为 36 项通过、7 项失败，分类见 [复验摘要](evidence/C-002c/m4-doc-sync-final-acceptance.md)。CLI help 重试通过，7 份帮助页均最新。M4 行为证据见 [M4 验证](evidence/C-002c/m4-write-scope.md)，C-002c 八项完成判据逐项交叉复核见 [最终验收表](evidence/C-002c/final-acceptance.md)。PR #126 当前 draft，远端 verify 通过、合并状态 CLEAN；待 PR 接受并合并后冻结 M5 预注册。M5 尚未启动，阶段 2 未放行。
+Team Host 会在任务领取或重新分配时拒绝重叠写域，并把拒绝写入项目审计；工作台显示冲突对象、成员/任务计数及 Team 上限。浏览器验收覆盖成员 2/2、第九项任务拒绝、失败事件和审计；另覆盖成员打断后 Run 收口与进程清理。相关单测 249/249、工作台浏览器回放 6/6、typecheck 5/5、build:artifacts 8/8、build:check 2/2 通过。暂停恢复与已提交副作用去重用例也通过。`doc-sync` 首轮 34 项通过、9 项失败；文档更新后复验为 36 项通过、7 项失败，分类见 [复验摘要](evidence/C-002c/m4-doc-sync-final-acceptance.md)。CLI help 重试通过，7 份帮助页均最新。M4 行为证据见 [M4 验证](evidence/C-002c/m4-write-scope.md)，C-002c 八项完成判据逐项交叉复核见 [最终验收表](evidence/C-002c/final-acceptance.md)。PR #126 已以 merge commit `b13bfea213e751a0a4f1b6ced99e36b902b29e26` 合入 main，远端 verify 通过。用户已批准 [M5 预注册方案](evidence/C-002a/M5-preregistration.md)及全部 18 次运行。见 [命令基线输出](evidence/C-002a/M5-command-baseline.txt)。隔离 Host 预检和零请求 dry run 均通过。已确定每轮独立重建，构建不纳入任务时限；成员派发、工作树内写入与归档、停止和标题禁用的本地验证已完成。正式入口仍锁定，未提交试验提示、未产生实测；记录见 [M5 启动前检查](evidence/C-002a/m5-preflight-2026-12-10.md)。阶段 2 未放行。
 ## 2026-12-09 协作工作台 M3 寻址
 
 共享项目 composer 已接入 Lead 与活动成员的 @ 候选；选择成员后通过工作区 Host 命令直接投递，成员回复 Lead 可用，成员之间直发会拒绝并写入项目审计。聚焦单测 56/56、浏览器回放 6/6、构建 10/10、类型检查 5/5 通过；完整 doc-sync 为 35 项通过、8 项既有仓库问题失败，CLI help 重试通过。验证明细见 [M3 证据](evidence/C-002c/m3.md)。

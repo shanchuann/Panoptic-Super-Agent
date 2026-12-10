@@ -1,0 +1,16 @@
+{
+  "validation": "stop",
+  "deadlineMs": 1000,
+  "stopRequested": true,
+  "durableStop": true,
+  "lostEvents": 0,
+  "stopMs": 1479,
+  "localRequests": 1,
+  "realRequests": 0,
+  "titleUsageAvailable": true,
+  "approvalsAsked": 0,
+  "portReleased": true,
+  "turnEndReasons": [
+    "aborted"
+  ]
+}
