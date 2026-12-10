@@ -8,7 +8,7 @@
 
 ## 固定基线与环境
 
-- 起始提交：`b13bfea213e751a0a4f1b6ced99e36b902b29e26`（2026-12-09 合并 M4 后的 `main`）。每次试验从该提交建立全新、干净的 detached worktree；每次使用独立 `DSH_HOME`、`DSH_AGENTS_HOME`、Session 和项目数据。
+- 起始提交：`b13bfea213e751a0a4f1b6ced99e36b902b29e26`（2026-12-09 合并 M4 后的 `main`）。每次试验从该提交建立全新、干净的 detached worktree；每次使用独立 `PCS_HOME`、`DSH_HOME`、`DSH_AGENTS_HOME`、浏览器上下文、Session 和项目数据。
 - 模型：界面显示的 `DeepSeek-V4.1-Flash`，reasoning effort `high`；提供方与模型 ID、请求头中的模型参数在每次试验开始时留档。A/B 不更改其他模型或 Harness 配置。若两组实际路由或请求参数不同，停止且不开始该配对。
 - 权限：两组都使用 `Workspace write`；不授予 Full access 或跳过审批。所有者审批、人工改动、任务提示澄清或救援都计入人工介入。成员与 Lead 可用相同原生工具；B 组额外使用工作台命令与协作消息。
 - A（对照）：单个原生 Lead Agent，工作台关闭。
@@ -17,9 +17,21 @@
 - 每次从相同基线复制代码和依赖锁定状态，串行运行，配对 A/B 之间恢复干净基线。完整记录提交、模型请求头、提示词、开始/结束时间、会话 token、审批与接管、命令输出、最终 patch 和交付件。
 - 试验期间不改代码或提示词；除任务许可范围外的文件变更属于未授权写入，试验直接判失败。首条任务提示提交后发生的超时、崩溃或取消均记失败且不重跑。首条任务提示提交前的基础设施启动失败需留档、修复后才可重新开始该 trial ID。
 
+## 启动与计时
+
+在试验工作树使用仓库 PCS 入口：`pnpm pcs --profile <name> --patch apps/web/tests/pin-browse-picker.overlay.yml --host 127.0.0.1 --port 0 --no-open`。`web` 是 profile 名。启动器参数 `--patch` 必须先于 Web 应用的 `--host`、`--port` 和 `--no-open`。B 组额外应用工作台配置。
+
+启动前必须准备 `build:artifacts` 的产物，否则源码入口无法加载 `lib/client.js`。维护者确认每轮在独立工作树运行 `pnpm install --frozen-lockfile` 和 `pnpm run build:artifacts`；各轮不复用产物。依赖、构建、Host 启动和工作区注册独立计时，在任务提示提交前完成，均不纳入单轮 30 分钟。
+
+每个新 profile 预写 `ui-settings-general.welcomeNoticeVersion: 2026-09-28.1`，以 in-page picker 注册该轮独立工作树，再检查 composer 可编辑及 A/B 入口差异。模型凭据仅供 Host 使用；记录白名单内的请求参数，认证头和本地访问链接的 token 不进入证据。预检的两次 `ready` 及 token 用量见[隔离 Host 预检](m5-preflight-2026-12-10.md#隔离-host-预检)，均不计入实测。
+
+两组均禁用 `session-title-llm`，避免自动标题额外调用模型而没有可归集的 provider 用量。主任务会话、模型和推理档位保持不变。
+
 ## 任务集与冻结提示词
 
-每项任务在 A 与 B 各运行 3 次，共 18 次。每个运行从 `C:\Users\15375\AppData\Local\Temp\superagent-m5-trials\<trial-id>` 的新 detached worktree 开始；`{{RESULT_DIR}}` 精确替换为 `C:\Users\15375\AppData\Local\Temp\superagent-m5-results\<trial-id>`。trial ID 由任务、重复和条件组成，例如 `T1-R1-A`。其他提示文字保持逐字一致。结果目录位于仓库外，避免上一轮输出进入下一轮上下文。
+B 组由 Lead 使用原生 `spawn_teammate` 建立两个 fresh 成员。Harness 将本节已冻结的两条成员提示附在 B 组 Lead 输入后，要求按角色逐字传给工具；A 组 Lead 输入保持原文。Harness 核对 Lead 的工具参数、名册中的成员 Session 和该 Session 的首条持久化用户输入，任一缺失、重复或不一致即判失败。这一机制在任何正式试验之前登记。
+
+每项任务在 A 与 B 各运行 3 次，共 18 次。每个运行从 `%LOCALAPPDATA%\Temp\superagent-m5-trials\<trial-id>` 的新 detached worktree 开始；`{{RESULT_DIR}}` 精确替换为该工作树内 `.cache/m5-results/` 的绝对路径。该目录已被 Git 忽略，两组使用相同 Workspace Write 权限。Host 停止后，Harness 将交付文件归档到 `%LOCALAPPDATA%\Temp\superagent-m5-results\<trial-id>`，供评分读取。每轮使用全新目录，避免上一轮输出进入下一轮上下文。trial ID 由任务、重复和条件组成，例如 `T1-R1-A`。冻结任务提示除路径替换外保持逐字一致。
 
 ### T1：`projects.ts` 变更评审
 

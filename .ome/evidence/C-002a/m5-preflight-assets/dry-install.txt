@@ -1,0 +1,158 @@
+native/system/packages/darwin-arm64      | [WARN] Unsupported platform: wanted: {"cpu":["arm64"],"os":["darwin"],"libc":["any"]} (current: {"os":"win32","cpu":"x64","libc":"unknown"})
+native/system/packages/darwin-x64        | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["darwin"],"libc":["any"]} (current: {"os":"win32","cpu":"x64","libc":"unknown"})
+native/system/packages/linux-arm64       | [WARN] Unsupported platform: wanted: {"cpu":["arm64"],"os":["linux"],"libc":["any"]} (current: {"os":"win32","cpu":"x64","libc":"unknown"})
+native/system/packages/linux-x64         | [WARN] Unsupported platform: wanted: {"cpu":["x64"],"os":["linux"],"libc":["any"]} (current: {"os":"win32","cpu":"x64","libc":"unknown"})
+packages/experimental/cua-macos          | [WARN] Unsupported platform: wanted: {"cpu":["any"],"os":["darwin"],"libc":["any"]} (current: {"os":"win32","cpu":"x64","libc":"unknown"})
+Scope: all 387 workspace projects
+[WARN] There are cyclic workspace dependencies: C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\apps\cli, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\sdk\client; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\apps\web, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\test-support\client-runtime, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\bundle\web-app; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\api\gateway, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\api\remote-access; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\api\remotes, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\client\ui-plugin-manager, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\client\ui-sidebar, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\client\ui-workspace, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\client\ui-conversation, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\session\message-quotes, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\client\ui-chat, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\client\ui-approval; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\compaction\compaction, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\interaction\commands, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\core\agent, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\session\session-projection, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\test-support\loader-smoke, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\core\tools, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\test-support\agent-loop-testkit, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\core\agent-loop, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\session\session-persistence-jsonl, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\session\session-format-catalog, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\compaction\compaction-image-offload, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\compaction\compaction-basic, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\compaction\compaction-tool-result-pruner; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\core\agent-default-model, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\settings\settings; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\experimental\client-ui-creation-recommendations, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\experimental\creation-recommendations; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\experimental\client-ui-plugin-recommendations, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\experimental\plugin-recommendations; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\llm\llm-deepseek, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\llm\llm-deepseek-api-key; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\preset\agent-preset, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\preset\agent-preset-registry; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\sandbox\sandbox-local, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\sandbox\sandbox-windows-acl; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\session\tool-working-directory, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\session\working-directory; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\ssh\fs-ssh, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\ssh\ssh; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\subagent\subagent-spawn-in-process, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\packages\subagent\tool-subagent; C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\vendor\cordis, C:\Users\15375\AppData\Local\Temp\superagent-m5-preflight\dry-7571c492\repo\vendor\include
+✓ Lockfile passes supply-chain policies (verified 1d ago)
+Lockfile is up to date, resolution step is skipped
+Progress: resolved 1, reused 0, downloaded 0, added 0
+Packages: +1436
+++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+Progress: resolved 1436, reused 126, downloaded 0, added 0
+Progress: resolved 1436, reused 404, downloaded 0, added 0
+Progress: resolved 1436, reused 651, downloaded 0, added 0
+Packages are hard linked from the content-addressable store to the virtual store.
+  Content-addressable store is at: C:\Users\15375\AppData\Local\pnpm\store\v11
+  Virtual store is at:             node_modules/.pnpm
+Progress: resolved 1436, reused 1433, downloaded 0, added 18
+Progress: resolved 1436, reused 1434, downloaded 0, added 29
+Progress: resolved 1436, reused 1434, downloaded 0, added 41
+Progress: resolved 1436, reused 1434, downloaded 0, added 47
+Progress: resolved 1436, reused 1434, downloaded 0, added 65
+Progress: resolved 1436, reused 1434, downloaded 0, added 98
+Progress: resolved 1436, reused 1434, downloaded 0, added 109
+Progress: resolved 1436, reused 1434, downloaded 0, added 110
+Progress: resolved 1436, reused 1434, downloaded 0, added 118
+Progress: resolved 1436, reused 1434, downloaded 0, added 122
+Progress: resolved 1436, reused 1434, downloaded 0, added 130
+Progress: resolved 1436, reused 1434, downloaded 0, added 135
+Progress: resolved 1436, reused 1434, downloaded 0, added 140
+Progress: resolved 1436, reused 1434, downloaded 0, added 152
+Progress: resolved 1436, reused 1434, downloaded 0, added 175
+Progress: resolved 1436, reused 1434, downloaded 0, added 210
+Progress: resolved 1436, reused 1434, downloaded 0, added 281
+Progress: resolved 1436, reused 1434, downloaded 0, added 333
+Progress: resolved 1436, reused 1434, downloaded 0, added 435
+Progress: resolved 1436, reused 1434, downloaded 0, added 502
+Progress: resolved 1436, reused 1434, downloaded 0, added 543
+Progress: resolved 1436, reused 1434, downloaded 0, added 582
+Progress: resolved 1436, reused 1434, downloaded 0, added 629
+Progress: resolved 1436, reused 1434, downloaded 0, added 696
+Progress: resolved 1436, reused 1434, downloaded 0, added 801
+Progress: resolved 1436, reused 1434, downloaded 0, added 878
+Progress: resolved 1436, reused 1434, downloaded 0, added 912
+Progress: resolved 1436, reused 1434, downloaded 0, added 913
+Progress: resolved 1436, reused 1434, downloaded 0, added 957
+Progress: resolved 1436, reused 1434, downloaded 0, added 1019
+Progress: resolved 1436, reused 1434, downloaded 0, added 1120
+Progress: resolved 1436, reused 1434, downloaded 0, added 1240
+Progress: resolved 1436, reused 1434, downloaded 0, added 1348
+Progress: resolved 1436, reused 1434, downloaded 0, added 1431
+Progress: resolved 1436, reused 1434, downloaded 0, added 1432
+Progress: resolved 1436, reused 1434, downloaded 0, added 1433
+Progress: resolved 1436, reused 1434, downloaded 0, added 1435, done
+.../esbuild@0.28.2/node_modules/esbuild postinstall$ node install.js
+.../esbuild@0.28.1/node_modules/esbuild postinstall$ node install.js
+.../.pnpm/koffi@3.1.1/node_modules/koffi install$ node ./cnoke.cjs -P . -D src/koffi --prebuild --release
+.../lefthook@2.2.2/node_modules/lefthook postinstall$ node postinstall.js
+.../esbuild@0.28.2/node_modules/esbuild postinstall: Done
+.../esbuild@0.28.1/node_modules/esbuild postinstall: Done
+.../.pnpm/koffi@3.1.1/node_modules/koffi install: Done
+.../lefthook@2.2.2/node_modules/lefthook postinstall: sync hooks: ✔️(pre-commit, pre-merge-commit, pre-push)
+.../lefthook@2.2.2/node_modules/lefthook postinstall: Done
+.../esbuild@0.21.5/node_modules/esbuild postinstall$ node install.js
+.../esbuild@0.21.5/node_modules/esbuild postinstall: Done
+
+devDependencies:
++ @deepseek-ai/dsh-action-cards 0.2.1-rc.3 <- packages\experimental\action-cards
++ @deepseek-ai/dsh-agent 0.2.1-rc.3 <- packages\core\agent
++ @deepseek-ai/dsh-browser-use 0.2.1-rc.3 <- packages\browser-use\browser-use
++ @deepseek-ai/dsh-computer-use 0.2.1-rc.3 <- packages\computer-use\computer-use
++ @deepseek-ai/dsh-cua 0.2.1-rc.3 <- packages\experimental\cua
++ @deepseek-ai/dsh-cua-bundle 0.2.1-rc.3 <- packages\experimental\cua-bundle
++ @deepseek-ai/dsh-experimental-browser-use-chrome-devtools-mcp 0.2.1-rc.3 <- packages\experimental\browser-use-chrome-devtools-mcp
++ @deepseek-ai/dsh-experimental-browser-use-playwright-mcp 0.2.1-rc.3 <- packages\experimental\browser-use-playwright-mcp
++ @deepseek-ai/dsh-experimental-browser-use-runtime 0.2.1-rc.3 <- packages\experimental\browser-use-runtime
++ @deepseek-ai/dsh-experimental-browser-use-stagehand-native 0.2.1-rc.3 <- packages\experimental\browser-use-stagehand-native
++ @deepseek-ai/dsh-experimental-claude-code-mods 0.2.1-rc.3 <- packages\experimental\claude-code-mods
++ @deepseek-ai/dsh-experimental-computer-use-cua-driver-mcp 0.2.1-rc.3 <- packages\experimental\computer-use-cua-driver-mcp
++ @deepseek-ai/dsh-experimental-computer-use-cua-driver-native 0.2.1-rc.3 <- packages\experimental\computer-use-cua-driver-native
++ @deepseek-ai/dsh-experimental-cua-macos 0.2.1-rc.3 <- packages\experimental\cua-macos
++ @deepseek-ai/dsh-experimental-subagent-oar 0.2.1-rc.3 <- packages\experimental\subagent-oar
++ @deepseek-ai/dsh-experimental-tool-subagent-oar 0.2.1-rc.3 <- packages\experimental\tool-subagent-oar
++ @deepseek-ai/dsh-experimental-tool-worktree 0.2.1-rc.3 <- packages\experimental\tool-worktree
++ @deepseek-ai/dsh-experimental-worktree 0.2.1-rc.3 <- packages\experimental\worktree
++ @deepseek-ai/dsh-hooks-claude-code 0.2.1-rc.3 <- packages\experimental\hooks-claude-code
++ @deepseek-ai/dsh-hooks-codex 0.2.1-rc.3 <- packages\experimental\hooks-codex
++ @deepseek-ai/dsh-llm 0.2.1-rc.3 <- packages\llm\llm
++ @deepseek-ai/dsh-llm-replay 0.2.1-rc.3 <- packages\test-support\llm-replay
++ @deepseek-ai/dsh-mcp-client 0.2.1-rc.3 <- packages\mcp\mcp-client
++ @deepseek-ai/dsh-skill-office 0.2.1-rc.3 <- packages\skill\skill-office
++ @deepseek-ai/dsh-subagent-dsh-sdk 0.2.1-rc.3 <- packages\subagent\subagent-dsh-sdk
++ @deepseek-ai/dsh-tool-executor-native 0.2.1-rc.3 <- packages\core\tool-executor-native
++ @deepseek-ai/dsh-tool-executor-ptc 0.2.1-rc.3 <- packages\core\tool-executor-ptc
++ @deepseek-ai/dsh-tool-ralph 0.2.1-rc.3 <- packages\experimental\tool-ralph
++ @deepseek-ai/dsh-tool-session-query 0.2.1-rc.3 <- packages\experimental\tool-session-query
++ @deepseek-ai/dsh-tool-terminal 0.2.1-rc.3 <- packages\experimental\tool-terminal
++ @deepseek-ai/dsh-tool-working-directory 0.2.1-rc.3 <- packages\session\tool-working-directory
++ @deepseek-ai/dsh-tool-workspace-dependencies 0.2.1-rc.3 <- packages\skill\tool-workspace-dependencies
++ @deepseek-ai/dsh-web-fetch-http 0.2.1-rc.3 <- packages\web\web-fetch-http
++ @deepseek-ai/dsh-working-directory 0.2.1-rc.3 <- packages\session\working-directory
++ @stylistic/eslint-plugin 5.10.0
++ @testing-library/dom 10.4.2
++ @testing-library/react 16.3.3
++ @types/js-yaml 4.0.9
++ @types/jsdom 30.0.0
++ @types/mdast 4.0.4
++ @types/node 22.20.1
++ @types/papaparse 5.5.2
++ @types/react 19.3.0
++ @types/react-dom 19.3.0
++ @types/semver 7.8.0
++ @types/spdx-expression-parse 4.0.0
++ @vitest/coverage-v8 4.1.11
++ @yao-pkg/pkg 6.21.0
++ @yarnpkg/cli-dist 4.18.1
++ eslint-plugin-sonarjs 4.2.2
++ execa 10.1.0
++ extract-zip 2.0.1
++ fast-check 4.10.2
++ fflate 0.8.3
++ istanbul-lib-report 3.0.1
++ js-yaml 4.3.2
++ jscpd 5.4.0
++ jsdom 30.1.2
++ lefthook 2.2.2
++ lightningcss 1.33.0
++ mdast-util-from-markdown 2.1.0
++ mdast-util-gfm 3.1.0
++ mermaid 12.1.0
++ micromark-extension-gfm 3.0.0
++ node 24.15.0
++ oxlint 1.87.0
++ oxlint-tsgolint 7.0.2003
++ papaparse 5.7.0
++ pnpm 11.28.5
++ publint 0.3.25
++ semver 7.8.5
++ smol-toml 1.9.0
++ spdx-expression-parse 5.0.0
++ tar 7.5.22
++ tsdown 0.22.2
++ tsx 4.23.15
++ typescript 6.0.3
++ vite 8.3.4
++ vite-tsconfig-paths 6.1.1
++ vitest 4.1.11
++ zod 4.6.5
+
+packages/subprocess/subprocess-local postinstall$ node scripts/ensure-spawn-helper.mjs
+packages/subprocess/subprocess-local postinstall: Done
+. postinstall$ node scripts/install-lefthook.mjs
+. postinstall: sync hooks: ✔️(pre-push, pre-commit, pre-merge-commit)
+. postinstall: (node:32748) [DEP0190] DeprecationWarning: Passing args to a child process with shell option true can lead to security vulnerabilities, as the arguments are not escaped, only concatenated.
+. postinstall: (Use `node --trace-deprecation ...` to show where the warning was created)
+. postinstall: Done
+Done in 1m 38.2s using pnpm v11.28.5

@@ -1,0 +1,25 @@
+{
+  "mode": "dry",
+  "arms": [
+    {
+      "arm": "A",
+      "startupMs": 4505,
+      "httpStatus": 200,
+      "workspaceRegistered": true,
+      "modelRequests": 0,
+      "submittedPrompts": 0,
+      "titleUsageAvailable": true,
+      "portReleased": true
+    },
+    {
+      "arm": "B",
+      "startupMs": 4881,
+      "httpStatus": 200,
+      "workspaceRegistered": true,
+      "modelRequests": 0,
+      "submittedPrompts": 0,
+      "titleUsageAvailable": true,
+      "portReleased": true
+    }
+  ]
+}
