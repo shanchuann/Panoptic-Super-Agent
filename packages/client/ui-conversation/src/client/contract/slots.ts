@@ -233,7 +233,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     'conversation.session': {
       kind: 'single'
       scope: 'session'
-      owner: { view?: string; embeddedTranscript?: true }
+      owner: ConversationSessionOwnerProps
     }
     /** Resident navigation container, including when no Session is selected. */
     'conversation.header': { kind: 'single'; scope: 'session-maybe' }
@@ -414,6 +414,12 @@ export interface ConversationHeaderLineageOwnerProps {
 export interface InputZone {
   readonly session: SessionSnapshot
   readonly input: InputState
+}
+
+/** Select a Session View and its placement inside a project canvas. */
+export interface ConversationSessionOwnerProps {
+  view?: string
+  embeddedTranscript?: true
 }
 
 /** Conversation View entries obtain their data from registered standard hooks. */
