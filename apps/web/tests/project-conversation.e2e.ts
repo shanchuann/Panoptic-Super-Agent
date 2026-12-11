@@ -164,6 +164,58 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   return await settled
 }
 
+it('answers a project clarification and reviews the brief before executing the plan', async () => {
+  const brief = '# Delivery review\n\nGoal: save the handoff.\n\nConstraints: use plain text.\n\nExclusions: no deployment.\n\nAcceptance: the handoff file contains the agreed text.'
+  const adapter = new ProjectAdapter([
+    { name: 'ask_user_question', args: { questions: [{
+      id: 'delivery', question: 'Which delivery format?', options: [{ label: 'Plain text' }, { label: 'JSON' }],
+    }] } },
+    { name: 'write', args: { file_path: 'premature.txt', content: 'This must not run.' } },
+    { name: 'exit_plan_mode', args: { plan: brief } },
+    recoveryPlan,
+    startTask,
+    { name: 'write', args: { file_path: 'handoff.txt', content: NOTE } },
+    'The handoff is saved.',
+  ])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Project intake')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  await page.goto(host.authenticatedUrl)
+  const settled = host.whenTurnSettled(60_000)
+  void settled.catch(() => { /* Awaited below on the success path. */ })
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await writeComposerDraft(page, composer, '/plan Prepare the handoff and confirm its format.')
+  await composer.press('Enter')
+  await expect.poll(() => adapter.requests.length, { timeout: 15_000 }).toBe(1)
+  const question = page.locator('[data-question-key]')
+  const format = question.getByText('Plain text', { exact: true })
+  await format.waitFor({ timeout: 15_000 })
+  expect(await page.locator('[data-approval-key]').count()).toBe(0)
+  await format.click()
+  await question.getByRole('button', { name: 'Submit', exact: true }).click()
+  const review = page.locator('[data-plan-review-key]')
+  const approve = review.getByRole('button', { name: 'Approve', exact: true })
+  await approve.waitFor({ timeout: 15_000 })
+  expect(await page.locator('[data-approval-key]').count()).toBe(0)
+  expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('Plain text')
+  expect(JSON.stringify(adapter.requests[2]?.messages)).toContain('Review the plan and leave plan mode before making project changes.')
+  expect(host.ctx.workspaceRegistry.projects.context(workspace.id).plan).toBeUndefined()
+  await expect(stat(join(workspace.path, 'premature.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  const output = join(workspace.path, 'handoff.txt')
+  await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' })
+  await approve.click()
+  expect(await settled).toBe(sessionId)
+  expect(await readFile(output, 'utf8')).toBe(NOTE)
+  expect(host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.operations).toMatchObject([
+    { tool: 'write', state: 'committed' },
+  ])
+  await expect.poll(() => page.getByText('The handoff is saved.', { exact: true }).count()).toBe(1)
+}, 90_000)
+
 it('stops a project at its step limit, retains evidence, and refuses an exhausted retry', async () => {
   const retry = { name: 'project_task', args: { action: 'retry', revision: 1, step: 0 } }
   const read = { name: 'read', args: { file_path: 'deliverable.txt' } }

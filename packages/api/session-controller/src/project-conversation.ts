@@ -7,6 +7,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-jobs'
+import type {} from '@deepseek-ai/dsh-plan-mode/types'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
@@ -19,6 +20,8 @@ import { projectChildClosure, type ProjectTaskId } from '@deepseek-ai/dsh-worksp
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
+const OWNER_INTERACTION_TOOLS = new Set(['ask_user_question', 'exit_plan_mode'])
+const PLAN_MODE_TOOLS = new Set(['read', 'glob', 'grep', 'ls', ...OWNER_INTERACTION_TOOLS])
 const JOB_QUERIES = new Set(['job_list', 'job_output'])
 const FILE_TOOLS = new Set(['edit', 'write'])
 const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
@@ -86,6 +89,7 @@ const PROJECT_APPROVAL_DISPLAY = { en: 'Review this operation before the project
 const WORK_POLICY = `Work in this project's primary conversation. Use the lightest route that fulfils the request.
 For an explanation, status question, or analysis, answer directly. Inspect files if useful. Do not create a plan or modify files.
 For a clearly authorized, localized change with a straightforward check, make the targeted change and verify it. Skip formal planning and delegation.
+When the user enters plan mode, prepare a brief with the goal, constraints, explicit exclusions, and at least one acceptance criterion. Ask at most three questions at a time about missing decisions that would change the plan. Include the brief in the plan submitted through exit_plan_mode. Wait for the user's decision before recording project tasks or making changes.
 For a multi-step request with dependencies, use project_plan to record an ordered plan with a check per task before making changes. Keep the user's constraints. Revise only when the scope or evidence changes. Start each ready task with project_task before working on it. If blocked, name the missing inputs or decisions. Register file deliverables with project_artifact and use project_verify to complete the task with a successful inspection. A recorded check does not imply user acceptance of the project.
 Run effectful operations in sequence. Read a file before editing it, use targeted edits, and check the actual result before reporting completion.
 Project attempts have step, duration, and retry limits. A limit stop retains the last checkpoint and artifacts. Explain what finished and inspect it before continuing. If attempts are exhausted, review the evidence with the user before deciding whether to revise the plan.
@@ -114,7 +118,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
   const workspace = registry.get(projectId)
   if (workspace === undefined) return
 
-  await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'fs', 'workingDirectory'], async (scope) => {
+  await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'sessionProjections', 'fs', 'workingDirectory'], async (scope) => {
     let settlements = Promise.resolve()
     let position: { sessionId: Agent['id']; turn: number; step: number } | undefined
     const receipts = new Map<string, ToolExecutionSuccess['value']>()
@@ -373,6 +377,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       },
     }))
 
+    const planModeDenial = (exec: Pick<ToolRunContext, 'agent' | 'name'>): string | undefined =>
+      !isMember && exec.agent?.id === agent.id && !PLAN_MODE_TOOLS.has(exec.name)
+        && scope.sessionProjections.snapshot(agent.session, ['plan']).values.plan?.active === true
+        ? 'Review the plan and leave plan mode before making project changes.' : undefined
+    scope.effect(() => scope.tools.guard(planModeDenial))
+
     scope.on('tools/pre-execute', async (exec, next) => {
       if (exec.agent?.id === agent.id && isMember && (teamActor()?.role !== 'member' || MEMBER_ADMIN_TOOLS.has(exec.name)
         || SANDBOX_OVERRIDE.safeParse(exec.arguments).success)) {
@@ -383,9 +393,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         } }
       }
       if (await checkToolLimit(exec)) return { kind: 'deny', reason: PROJECT_LIMIT_MESSAGE }
+      const blocked = planModeDenial(exec)
+      if (blocked !== undefined) return { kind: 'deny', reason: blocked }
       const decision = await next()
       if (decision.kind !== 'allow' || exec.agent?.id !== agent.id) return decision
       if (registry.get(projectId) === undefined) return { kind: 'deny', reason: 'project registration was removed' }
+      if (!isMember && OWNER_INTERACTION_TOOLS.has(exec.name)) return decision
       const forceChildren = ['project_plan', 'project_task', 'project_verify'].includes(exec.name)
         && FORCE_CHILDREN.safeParse(exec.arguments).success
       if (exec.name !== 'project_review_operation' && !forceChildren
@@ -447,6 +460,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
       if (exec.parent !== undefined || exec.agent?.id !== agent.id
         || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name) || PROJECT_TOOLS.has(exec.name)
+        || (!isMember && OWNER_INTERACTION_TOOLS.has(exec.name))
         || (teamActor() !== undefined && TEAM_TOOLS.has(exec.name))) return next()
       await settlements
       const source = await commandFor(exec.rootCallId)
