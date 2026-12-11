@@ -13,6 +13,8 @@ This package provides the Web GUI's three-column AppFrame, edge-column widths, a
 
 The PCS frame centers the global toolbar at the bottom of the center pane, below the composer when it is present. Current-view actions stay in the shared header.
 
+Project history navigation records the selected Session and event. A selection made within the collaboration workbench displays its transcript in that view.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

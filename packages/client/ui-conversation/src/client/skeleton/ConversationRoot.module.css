@@ -527,7 +527,7 @@
   flex-direction: column;
 }
 
-.body[data-project-node-view] .projectCanvas { flex: none; }
+.body[data-project-node-view] .projectCanvas:not(:has([data-project-workbench])) { flex: none; }
 
 .body[data-project-node-view] .composerSeat { display: none; }
 
@@ -544,6 +544,7 @@
   container-type: size;
   scrollbar-width: none;
 }
+
 
 .projectHistory :global([data-actions-reveal]),
 .projectHistory :global([data-text-interaction-surface]) { display: none; }

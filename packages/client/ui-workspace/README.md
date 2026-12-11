@@ -13,7 +13,7 @@ Desktop product events use the optional [product analytics service](../product-a
 
 This package lets users browse grouped or flat Session lists, choose a Workspace for a new Session, and manage Workspaces and Sessions through add, rename, reorder, search, fork, archive, and Workspace deletion; the Session row menu and its hover buttons are slot lists that client plugins extend. Pending interactions appear as warning dots, and subagent-origin Sessions remain hidden. An idle, unarchived Session row with active scheduled tasks shows a clock mark, and its hover card lists those tasks. Canonically distinct folder paths remain separate Workspaces. Adding a Workspace requires a composed directory picker; without one, adding is unavailable.
 
-The optional PCS Workbench opens on the Lead conversation with the project owner and team roster visible. Create members beside the roster and use **Message** to select a recipient in the shared composer. Open a member by name for their transcript and project approvals. **Tasks and activity** holds the task board, event feed, and permissions.
+The optional PCS Workbench opens on **Team chat**, which shows delivered team messages with sender, recipient, and time. **Lead** opens the primary conversation. Select a member from the roster to open their transcript and project approvals in the workbench. **Message** selects a recipient in the shared composer. **Tasks and activity** holds the task board, event feed, and permissions.
 
 ## Table of Contents
 

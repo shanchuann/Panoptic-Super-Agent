@@ -71,6 +71,7 @@ export function registerProjectWorkbench(ctx: Context): void {
           return {
             id: String(event.seq), seq: event.seq, kind: event.kind, title: event.title, at: event.at, recordedAt: event.at,
             ...(event.summary === undefined ? {} : { summary: event.summary }),
+            ...(event.messageId === undefined ? {} : { messageId: event.messageId }),
             ...(event.senderId === undefined ? {} : { from: event.senderId }),
             ...(event.targetId === undefined ? {} : { to: event.targetId }),
             ...(reference === undefined ? {} : { reference }),

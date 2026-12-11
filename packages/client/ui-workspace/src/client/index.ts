@@ -197,7 +197,10 @@ export function apply(ctx: Context): void {
       const publish = (snapshot: WorkbenchSnapshot): void => {
         workbenchSnapshot.set(snapshot)
         const view = projectView.getSnapshot()
-        if (!snapshot.enabled && (view?.kind === 'workbench' || view?.returnTo === 'workbench')) projectView.set(undefined)
+        if (!snapshot.enabled && (view?.kind === 'workbench' || view?.returnTo === 'workbench')) {
+          projectView.set(undefined)
+          if (ctx.layout.panelInfo.getSnapshot().projectHistory?.inWorkbench === true) ctx.layout.locateProjectHistory()
+        }
       }
       workbenchCtx.effect(() => {
         const refresh = (): void => { publish(source.getSnapshot()) }
@@ -242,7 +245,11 @@ export function apply(ctx: Context): void {
         },
         workbench: {
           openHistory: (workspaceId: WorkspaceId) => { projectView.set({ workspaceId, kind: 'timeline', returnTo: 'workbench' }) },
-          openSession: (session: SessionTarget, seq?: number) => { uiWorkspace.openSession(session, seq ?? null) },
+          openSession: (session: SessionTarget, seq?: number) => { uiWorkspace.openSession(session, seq ?? null, true) },
+          returnToLead: (lead: SessionId) => {
+            uiWorkspace.openSession(lead)
+            graphCtx.layout.locateProjectHistory()
+          },
           retry: (workspaceId: WorkspaceId) => { graphCtx.get('projectWorkbench')?.retry(workspaceId) },
           readRecords: readWorkbenchRecords,
           grantWrite: async (request: SessionWorkbenchWriteGrantRequest, signal: AbortSignal) => {
