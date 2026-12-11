@@ -13,8 +13,6 @@ Desktop product events use the optional [product analytics service](../product-a
 
 This package lets users browse grouped or flat Session lists, choose a Workspace for a new Session, and manage Workspaces and Sessions through add, rename, reorder, search, fork, archive, and Workspace deletion; the Session row menu and its hover buttons are slot lists that client plugins extend. Pending interactions appear as warning dots, and subagent-origin Sessions remain hidden. An idle, unarchived Session row with active scheduled tasks shows a clock mark, and its hover card lists those tasks. Canonically distinct folder paths remain separate Workspaces. Adding a Workspace requires a composed directory picker; without one, adding is unavailable.
 
-The optional PCS Workbench opens on **Team chat**, which shows delivered team messages with sender, recipient, and time. **Lead** opens the primary conversation. Select a member from the roster to open their transcript and project approvals in the workbench. **Message** selects a recipient in the shared composer. **Tasks and activity** holds the task board, event feed, and permissions.
-
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -54,6 +52,8 @@ Hierarchy uses registered canonical paths only. It does not scan for projects or
 On devices without hover, Workspace rows keep their menu and New Session controls visible, and archived search results keep the Unarchive control visible.
 
 ### Project collaboration
+
+The optional PCS Workbench opens on **Team chat**, which shows delivered team messages with sender, recipient, and time. **Lead** opens the primary conversation. Select a member from the roster to open their transcript and project approvals in the workbench. **Message** selects a recipient in the shared composer. **Tasks and activity** holds the task board, event feed, and permissions.
 
 The Workbench appears between Inbox and Board when the Host publishes an enabled projection. The shipped profile disables it by default. It shares the primary conversation composer and displays members, tasks, events, and project Run and audit records. The owner can create a member, assign a child task, change an idle member’s preset, or grant an active Run writes to a file inside the workspace. Full access requires risk acknowledgement. The Workbench task details display the criteria stored on the mapped project task.
 
