@@ -103,6 +103,7 @@ function props(
     inputActions: {
       insertQuote: () => false,
       captureInsertion: unused,
+      selectCommand: async () => false,
       insertText: unused,
       setDraft: unused,
       persistDraft: unused,

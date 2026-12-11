@@ -17,6 +17,13 @@ export function formatRunReason(reason: string, t: PropsLocale<'projectGraph'>['
 /** Simplified Chinese project graph dictionary. */
 export const graphZh = {
   workbench: '协作工作台', workbenchMembers: '团队成员', workbenchFeed: '协作事件流', workbenchTasks: '团队任务',
+  workbenchViews: '工作台视图', workbenchChat: '对话', workbenchActivity: '任务与记录',
+  workbenchYou: '我', workbenchOwner: '项目所有者', workbenchLead: 'Lead', workbenchLeadRole: '项目主智能体',
+  workbenchLeadConversation: '与 Lead 的对话', workbenchDefaultRecipient: '直接发送给 Lead。输入 @ 可选择团队成员。',
+  workbenchRecipient: '这条消息将发给 {name}。点成员名字可查看回复和审批。',
+  workbenchMessage: '发消息', workbenchMessageMember: '给 {name} 发消息',
+  workbenchMemberConversation: '与 {name} 的对话记录', workbenchNeedsApproval: '等你审批', workbenchReviewRequest: '处理审批',
+  workbenchAddressFailed: '未能选择收件人。请检查输入框或输入 @ 重新选择。',
   workbenchType: '事件类型', workbenchAll: '全部', workbenchHistory: '工作区历史', workbenchReturn: '返回协作工作台', workbenchScopes: '写入范围',
   workbenchEmpty: '还没有团队活动，可在下方和工作区主智能体继续对话。', workbenchLoading: '正在读取协作记录',
   workbenchFailed: '无法读取协作记录', workbenchNoEvents: '没有符合条件的事件', workbenchOriginalUnavailable: '原文不可用',
@@ -163,6 +170,13 @@ export const graphZh = {
 /** English project graph dictionary. */
 export const graphEn: Record<keyof typeof graphZh, string> = {
   workbench: 'Workbench', workbenchMembers: 'Members', workbenchFeed: 'Collaboration feed', workbenchTasks: 'Team tasks',
+  workbenchViews: 'Workbench views', workbenchChat: 'Conversation', workbenchActivity: 'Tasks and activity',
+  workbenchYou: 'You', workbenchOwner: 'Project owner', workbenchLead: 'Lead', workbenchLeadRole: 'Primary agent',
+  workbenchLeadConversation: 'Conversation with Lead', workbenchDefaultRecipient: 'Send directly to Lead. Type @ to select a team member.',
+  workbenchRecipient: 'Sending to {name}. Open the member by name to see replies and approvals.',
+  workbenchMessage: 'Message', workbenchMessageMember: 'Message {name}',
+  workbenchMemberConversation: 'Conversation history with {name}', workbenchNeedsApproval: 'Waiting for your approval', workbenchReviewRequest: 'Review request',
+  workbenchAddressFailed: 'Could not select the recipient. Check the composer or type @ to choose again.',
   workbenchType: 'Event type', workbenchAll: 'All', workbenchHistory: 'Workspace history', workbenchReturn: 'Back to the workbench', workbenchScopes: 'Write scopes',
   workbenchEmpty: 'No team activity yet. You can continue with the workspace Lead below.', workbenchLoading: 'Loading collaboration',
   workbenchFailed: 'Could not load collaboration', workbenchNoEvents: 'No matching events', workbenchOriginalUnavailable: 'Original unavailable',

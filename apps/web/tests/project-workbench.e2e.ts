@@ -49,7 +49,9 @@ it('keeps the standard project journey and follows the optional workbench projec
     .toEqual([expect.stringMatching(/^Inbox,/), 'Workbench', 'Board'])
   await launcher.press('Enter')
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
-  await workbench.getByText(/No team activity yet/).waitFor()
+  await workbench.getByRole('heading', { name: 'Conversation with Lead', exact: true }).waitFor()
+  await workbench.getByText('You', { exact: true }).waitFor()
+  await capture('workbench-conversation')
   expect(await launcher.getAttribute('aria-current')).toBe('page')
   expect(await composer.count()).toBe(1)
   const header = page.locator('[data-pcs-workspace-header]')
@@ -78,6 +80,7 @@ it('keeps the standard project journey and follows the optional workbench projec
     document.dispatchEvent(new CustomEvent('fixture-workbench-read', { detail: { status: 'ready', projection } }))
     return projection
   }, reviewer)
+  await workbench.getByRole('button', { name: 'Tasks and activity', exact: true }).click()
   const feed = workbench.getByRole('region', { name: 'Collaboration feed', exact: true })
   await feed.getByText('Collaboration event 200', { exact: true }).waitFor({ timeout: 1000 })
   expect(await feed.locator('ol > li').count()).toBe(200)
@@ -117,6 +120,7 @@ it('keeps the standard project journey and follows the optional workbench projec
   await transcript.getByText('DONE', { exact: true }).waitFor()
   await header.getByRole('button', { name: 'Back to the workbench', exact: true }).click()
   await workbench.waitFor()
+  await workbench.getByRole('button', { name: 'Tasks and activity', exact: true }).click()
   await page.evaluate((projection) => {
     const tasks = projection.tasks.map(row => ({ ...row, status: 'completed' }))
     document.dispatchEvent(new CustomEvent('fixture-workbench-read', { detail: { status: 'ready', projection: { ...projection, tasks } } }))
@@ -217,6 +221,7 @@ it('lets a project owner create native members and assign a mapped task from the
   await page.goto(host.authenticatedUrl)
   await page.getByRole('button', { name: 'Workbench', exact: true }).click()
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+  await workbench.getByRole('button', { name: 'Tasks and activity', exact: true }).click()
   await workbench.getByText('Members 0/2 · tasks 0/8', { exact: true }).waitFor()
   const members = workbench.getByRole('region', { name: 'Members', exact: true })
   for (const [name, role] of [['researcher', 'Find primary evidence.'], ['reviewer', 'Check each finding for {{customer_name}}.']] as const) {
@@ -329,10 +334,11 @@ it('lets a project owner create native members and assign a mapped task from the
 
   expect(await page.locator('[data-conversation-content]').getAttribute('data-conversation-session')).toBe(sessionId)
   const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
-  await composer.click()
-  await composer.pressSequentially('@')
-  const addressMenu = page.locator('[data-trigger-menu]')
-  await addressMenu.getByRole('option', { name: /reviewer/ }).click()
+  await workbench.getByRole('button', { name: 'Message reviewer', exact: true }).click()
+  await workbench.getByText(/^Sending to reviewer\./).waitFor()
+  if (evidence !== undefined) {
+    await page.screenshot({ animations: 'disabled', path: join(evidence, 'workbench-recipient.png') })
+  }
   await composer.pressSequentially('Verify the appendices too.')
   await composer.press('Enter')
   await vi.waitFor(() => {
@@ -342,6 +348,7 @@ it('lets a project owner create native members and assign a mapped task from the
       }),
     }))
   })
+  await workbench.getByRole('button', { name: 'Tasks and activity', exact: true }).click()
   const feed = workbench.getByRole('region', { name: 'Collaboration feed' })
   await feed.getByText('Verify the appendices too.').waitFor()
   await expect(host.ctx.agentTeams.sendMessage(lead, {
@@ -449,7 +456,7 @@ it('shows a project task from the enabled Host team projection', async () => {
   await page.goto(host.authenticatedUrl)
   await page.getByRole('button', { name: 'Workbench', exact: true }).click()
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
-  await workbench.waitFor()
+  await workbench.getByRole('button', { name: 'Tasks and activity', exact: true }).click()
   const created = await host.ctx.agentTeams.createTask(lead, {
     subject: 'Check the audit entries', description: 'Record the command attribution.', parentTaskId: parent.id,
   })
@@ -581,6 +588,7 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
     await page.goto(current.authenticatedUrl)
     await page.getByRole('button', { name: 'Workbench', exact: true }).click()
     const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+    await workbench.getByRole('button', { name: 'Tasks and activity', exact: true }).click()
     await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Save the review', exact: true }).click()
     const detail = page.getByRole('dialog', { name: 'Save the review' })
     await expect(current.ctx.sessionController.grantWorkbenchWrite({
@@ -720,11 +728,13 @@ it('records a member write under the assigned Run and reconciles the Run after r
       const page = await newEnglishPage(ownerBrowser, 1260)
       await page.goto(first.authenticatedUrl)
       await page.getByRole('button', { name: 'Workbench', exact: true }).click()
-      await page.getByRole('region', { name: 'Members', exact: true }).getByRole('button', { name: 'reviewer', exact: true }).click()
-      await page.locator('[data-project-history]:visible').getByText('Ready for an assignment.', { exact: true }).waitFor()
+      const members = page.getByRole('region', { name: 'Members', exact: true })
+      await members.getByRole('button', { name: 'reviewer', exact: true }).waitFor()
       await first.ctx.agentTeams.sendMessage(lead, {
         target: member.name, content: [{ type: 'text', text: 'Write the approved review.' }], signal: controller.signal,
       })
+      await members.getByRole('button', { name: 'Review request', exact: true }).click({ timeout: 10_000 })
+      await page.getByText('Conversation history with reviewer', { exact: true }).waitFor()
       const reject = page.getByRole('button', { name: 'Reject', exact: true })
       await reject.waitFor({ timeout: 10_000 })
       await reject.click()
@@ -796,6 +806,7 @@ it('records a member write under the assigned Run and reconciles the Run after r
       await page.goto(restarted.authenticatedUrl)
       await page.getByRole('button', { name: 'Workbench', exact: true }).click()
       const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+      await workbench.getByRole('button', { name: 'Tasks and activity', exact: true }).click()
       await workbench.getByText('interrupted', { exact: true }).waitFor()
       await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Save the ledger review' }).click()
       await page.getByRole('dialog').getByText('review.txt', { exact: true }).waitFor()

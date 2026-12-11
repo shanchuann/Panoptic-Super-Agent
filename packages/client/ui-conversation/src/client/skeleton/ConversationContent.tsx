@@ -206,7 +206,9 @@ export function ConversationContent(props: ConversationContentProps) {
         {projectGraph === true ? (
           <>
             <div className={css.projectCanvas} data-project-canvas>
-              {renderSlot('conversation.projectGraph', {})}
+              {renderSlot('conversation.projectGraph', {
+                transcript: sessionId === undefined || historyOpen ? null : renderSlot('conversation.session', { view: 'chat' }),
+              })}
             </div>
             {sessionId === undefined ? null : (
               <div className={css.projectHistory} data-project-history data-conversation-scroll="" hidden={!historyOpen}>

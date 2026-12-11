@@ -221,7 +221,14 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     /** Conversation shell beneath its root-scoped main-panel entry. */
     'main.conversation': { kind: 'single'; scope: 'session-maybe' }
     /** Standalone project graph occupying the conversation viewport. */
-    'conversation.projectGraph': { kind: 'single'; scope: 'session-maybe' }
+    'conversation.projectGraph': {
+      kind: 'single'
+      scope: 'session-maybe'
+      owner: {
+        /** Current primary Session transcript, available to the active project view. */
+        transcript: ReactNode
+      }
+    }
     /** Strict per-Session Conversation body. */
     'conversation.session': {
       kind: 'single'

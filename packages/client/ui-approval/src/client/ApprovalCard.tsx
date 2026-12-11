@@ -17,7 +17,7 @@ export function ApprovalCard(props: FactoryComponentPropsOf<'conversation.approv
 function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card'>) {
   const { requestKey, title, description, subject, allowLabel, canAnswer, onAllow, onReject, onAlways, t } = props
   const detail = props.callId === undefined ? null : props.renderSlot('conversation.approval.detail', { callId: props.callId })
-  const [answered, setAnswered] = useState(false)
+  const [status, setStatus] = useState<'waiting' | 'submitting' | 'submitted' | 'retry' | 'unavailable'>('waiting')
   const waiting = useRef(false)
   const active = useRef(true)
   const composing = useRef(false)
@@ -26,16 +26,27 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
     active.current = true
     return () => { active.current = false }
   }, [])
-  const answer = (send: () => Promise<void>): void => {
-    if (waiting.current || !canAnswer()) return
+  const answer = async (send: () => Promise<void>): Promise<void> => {
+    if (waiting.current) return
+    if (!canAnswer()) {
+      setStatus('unavailable')
+      return
+    }
     waiting.current = true
-    setAnswered(true)
-    void send().catch(() => {
-      if (!active.current || !canAnswer()) return
-      waiting.current = false
-      setAnswered(false)
-    })
+    setStatus('submitting')
+    try {
+      await send()
+      if (active.current) setStatus('submitted')
+    } catch (error: unknown) {
+      if (active.current) {
+        const retryable = canAnswer()
+        waiting.current = !retryable
+        setStatus(retryable ? 'retry' : 'unavailable')
+        console.warn('Approval answer could not be confirmed', error)
+      }
+    }
   }
+  const disabled = status !== 'waiting' && status !== 'retry'
   const keydown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const element = event.target as Element
     if (event.defaultPrevented || !event.currentTarget.contains(document.activeElement)
@@ -45,18 +56,20 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
     if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
     event.preventDefault()
     event.stopPropagation()
-    // oxlint-disable-next-line typescript/no-deprecated -- IME 229 covers engines without isComposing.
     if (event.repeat || composing.current || compositionEnded.current || event.nativeEvent.isComposing || event.keyCode === 229) return
-    answer(event.key === 'Enter' ? onAllow : onReject)
+    void answer(event.key === 'Enter' ? onAllow : onReject)
   }
   return (
-    <div className={css.root} data-approval-key={requestKey} aria-busy={answered}
+    <div className={css.root} data-approval-key={requestKey}
       onKeyDown={keydown}
       onKeyUpCapture={() => { compositionEnded.current = false }}
       onCompositionStartCapture={() => { composing.current = true }}
       onCompositionEndCapture={() => { composing.current = false; compositionEnded.current = true }}>
       <div className={subject === undefined ? css.card : `${css.card} ${css.withSubject}`}>
-        <div className={css.strip}><StateDot state={answered ? 'ongoing' : 'warning'} />{t('waiting')}</div>
+        <div className={css.strip} role="status">
+          <StateDot state={status === 'submitting' || status === 'submitted' ? 'ongoing' : 'warning'} />
+          {t(status)}
+        </div>
         <div
           className={css.body}
           data-approval-scroll=""
@@ -72,14 +85,14 @@ function ApprovalFlow(props: FactoryComponentPropsOf<'conversation.approval.card
           {description !== undefined && <p className={css.description}>{description}</p>}
           {detail !== null && <div className={css.command}>{detail}</div>}
         </div>
-        <div className={css.actionRow}>
-          <Button variant="outline" className={css.reject} disabled={answered} onClick={() => { answer(onReject) }}>
+        <div className={css.actionRow} aria-busy={status === 'submitting'}>
+          <Button variant="outline" className={css.reject} disabled={disabled} onClick={() => { void answer(onReject) }}>
             {t('reject')}
           </Button>
-          <Button variant={onAlways === undefined ? 'primary' : 'outline'} disabled={answered} onClick={() => { answer(onAllow) }}>
+          <Button variant={onAlways === undefined ? 'primary' : 'outline'} disabled={disabled} onClick={() => { void answer(onAllow) }}>
             {allowLabel ?? t('allowOnce')}
           </Button>
-          {onAlways !== undefined && <Button variant="primary" disabled={answered} onClick={() => { answer(onAlways) }}>
+          {onAlways !== undefined && <Button variant="primary" disabled={disabled} onClick={() => { void answer(onAlways) }}>
             {t('allowAlways')}
           </Button>}
         </div>

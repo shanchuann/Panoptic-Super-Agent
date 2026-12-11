@@ -579,7 +579,8 @@
   );
 }
 
-.root[data-project-home] .body[data-project-graph-mode]:not([data-project-node-view]) > .scrollBody > .composerSeat {
+.root[data-project-home] .body[data-project-graph-mode]:not([data-project-node-view])
+  > .scrollBody:not(:has([data-project-workbench])) > .composerSeat {
   position: absolute;
   inset: auto 0 0;
   z-index: 7;

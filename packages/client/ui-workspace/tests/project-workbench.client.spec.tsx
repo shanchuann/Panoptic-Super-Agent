@@ -10,6 +10,7 @@ import { graphEn } from '../src/client/project-graph-locales.ts'
 
 const t = makeTranslate(graphEn)
 const projectCards = new Map()
+const useSessionStatus: Parameters<typeof ProjectWorkbench>[0]['useSessionStatus'] = selector => selector(new Map())
 const session = 'member-session' as SessionId
 const event = (id: string, recordedAt: number): WorkbenchEvent => ({ id, at: 1000 - recordedAt, recordedAt, kind: 'message', title: id })
 const projection: WorkbenchProjection = {
@@ -42,8 +43,12 @@ it('keeps the newest 200 merged events', () => {
 it('filters, locates records and restores keyboard focus after inspecting a task', async () => {
   const openSession = vi.fn()
   const openHistory = vi.fn()
-  render(<ProjectWorkbench {...{ t, openSession, openHistory, projectCards }} projectTitle="Example"
-    read={{ status: 'ready', projection }} onBack={vi.fn()} openRecord={vi.fn()} retry={vi.fn()} />)
+  render(<ProjectWorkbench {...{ t, openSession, openHistory, projectCards, useSessionStatus }} projectTitle="Example"
+    read={{ status: 'ready', projection }} transcript={<p>Lead reply</p>} onBack={vi.fn()} openRecord={vi.fn()} retry={vi.fn()} />)
+  expect(screen.getByText('You')).toBeDefined()
+  expect(screen.getByText('Lead reply')).toBeDefined()
+  expect(screen.queryByRole('region', { name: 'Collaboration feed' })).toBeNull()
+  fireEvent.click(screen.getByRole('button', { name: 'Tasks and activity' }))
   fireEvent.click(screen.getByRole('button', { name: 'Reviewer' }))
   expect(openSession).toHaveBeenCalledWith(session)
   fireEvent.click(screen.getByRole('button', { name: 'Sent to reviewer' }))
@@ -68,11 +73,14 @@ it('filters, locates records and restores keyboard focus after inspecting a task
 })
 
 it('reports loading, empty, unavailable, offline and error while retaining the last projection', () => {
-  const actions = { onBack: vi.fn(), openHistory: vi.fn(), openSession: vi.fn(), openRecord: vi.fn(), retry: vi.fn() }
+  const actions = {
+    onBack: vi.fn(), openHistory: vi.fn(), openSession: vi.fn(), openRecord: vi.fn(), retry: vi.fn(), transcript: null, useSessionStatus,
+  }
   const { rerender } = render(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'loading' }} />)
   expect(screen.getByRole('status').textContent).toContain('Loading collaboration')
   rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'ready', projection: emptyWorkbench }} />)
-  expect(screen.getByRole('status').textContent).toContain('No team activity yet')
+  expect(screen.getByText(/No team activity yet/)).toBeDefined()
+  fireEvent.click(screen.getByRole('button', { name: 'Tasks and activity' }))
   rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'offline', projection }} />)
   expect(screen.getByRole('status').textContent).toContain('Connection lost')
   expect(screen.getByRole('button', { name: 'Review result' })).toBeDefined()

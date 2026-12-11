@@ -17,10 +17,11 @@ type Parent = Pick<WorkspaceProjectGraphTask, 'title'> & { id: NonNullable<Works
  * @param props - Live roster, available parent tasks, and the authenticated Host command.
  * @returns Workbench actions and the focused form for the selected action.
  */
-export function ProjectTeamCommands({ execute, members, parents, defaultPermission, t }: {
+export function ProjectTeamCommands({ execute, members, parents, showAssignment, defaultPermission, t }: {
   execute: (command: ProjectTeamCommand, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
   members: readonly WorkbenchMember[]
   parents: readonly Parent[]
+  showAssignment: boolean
   defaultPermission: Create['preset']
 } & PropsLocale<'projectGraph'>) {
   const [action, setAction] = useState<'create-member' | 'assign-task'>()
@@ -97,9 +98,9 @@ export function ProjectTeamCommands({ execute, members, parents, defaultPermissi
   const title = t(action === 'assign-task' ? 'workbenchAssignTask' : 'workbenchAddMember')
   return <>
     <div className={css.notice}>
-      <Button variant="outline" disabled={pending} onClick={() => { open('create-member') }}>{t('workbenchAddMember')}</Button>
-      <Button variant="outline" disabled={pending || teammates.length === 0 || parents.length === 0}
-        onClick={() => { open('assign-task') }}>{t('workbenchAssignTask')}</Button>
+      <Button disabled={pending} onClick={() => { open('create-member') }}>{t('workbenchAddMember')}</Button>
+      {showAssignment && <Button variant="outline" disabled={pending || teammates.length === 0 || parents.length === 0}
+        onClick={() => { open('assign-task') }}>{t('workbenchAssignTask')}</Button>}
     </div>
     {action === undefined && commandError !== undefined && <p className={css.notice} role="alert">{t(commandError)}</p>}
     <Modal open={action !== undefined} title={title} closeLabel={t('boardClose')} onClose={dismiss}>
