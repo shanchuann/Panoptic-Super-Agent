@@ -7,6 +7,7 @@
 - `pnpm run build` 通过 10 项。
 - `DSH_SNAPSHOT=replay pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts -t 'answers a project clarification'` 通过。浏览器点击澄清选项和批准按钮，断言确认前无文件也无项目计划，确认后文件内容正确。账本只有批准后的实际写入。模型响应来自测试适配器。
 - 首次复现卡片显示后点击落在图谱。修复点击区域后，回归还复现了确认前能写入；Host 改为在执行时读取当前 Session 的计划投影，复跑通过。
+- 项目 Run 守卫、计划模式和问询工具聚焦单测 109 项通过。扩大的单测范围出现 Windows 创建符号链接的 `EPERM`，主线基线复现同一失败。
 
 ## 后续验收
 
