@@ -55,6 +55,8 @@ On devices without hover, Workspace rows keep their menu and New Session control
 
 The optional PCS Workbench opens on **Team chat**, which shows delivered team messages with sender, recipient, and time. **Lead** opens the primary conversation. Select a member from the roster to open their transcript and project approvals in the workbench. **Message** selects a recipient in the shared composer. **Tasks and activity** holds the task board, event feed, and permissions.
 
+Select any primary tab from a member's transcript to return to that tab. The workbench labels a delivered message **You** only when it came from the project owner.
+
 The Workbench appears between Inbox and Board when the Host publishes an enabled projection. The shipped profile disables it by default. It shares the primary conversation composer and displays members, tasks, events, and project Run and audit records. The owner can create a member, assign a child task, change an idle member’s preset, or grant an active Run writes to a file inside the workspace. Full access requires risk acknowledgement. The Workbench task details display the criteria stored on the mapped project task.
 
 ### Search

@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
+import { useState, type ComponentProps } from 'react'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {} from '../src/client/ProjectGraph.tsx'
 import { ProjectWorkbench } from '../src/client/ProjectWorkbench.tsx'
@@ -21,6 +22,11 @@ const projection: WorkbenchProjection = {
     { ...event('Older clock', 1), seq: 2, reference: { kind: 'unavailable' } },
   ],
   projectEvents: [{ ...event('Open review task', 2), kind: 'task', reference: { kind: 'task', id: 'review' } }],
+}
+
+function WorkbenchFixture(props: Omit<ComponentProps<typeof ProjectWorkbench>, 'view' | 'setView'>) {
+  const [view, setView] = useState<ComponentProps<typeof ProjectWorkbench>['view']>('team')
+  return <ProjectWorkbench {...props} view={view} setView={setView} />
 }
 
 afterEach(cleanup)
@@ -43,7 +49,7 @@ it('keeps the newest 200 merged events', () => {
 it('filters, locates records and restores keyboard focus after inspecting a task', async () => {
   const openSession = vi.fn()
   const openHistory = vi.fn()
-  render(<ProjectWorkbench {...{ t, openSession, openHistory, projectCards, useSessionStatus }} projectTitle="Example"
+  render(<WorkbenchFixture {...{ t, openSession, openHistory, projectCards, useSessionStatus }} projectTitle="Example"
     read={{ status: 'ready', projection }} transcript={<p>Lead reply</p>} onBack={vi.fn()} openRecord={vi.fn()} retry={vi.fn()} />)
   expect(screen.getByText('You')).toBeDefined()
   fireEvent.click(screen.getByRole('tab', { name: 'Lead' }))
@@ -77,19 +83,19 @@ it('reports loading, empty, unavailable, offline and error while retaining the l
   const actions = {
     onBack: vi.fn(), openHistory: vi.fn(), openSession: vi.fn(), openRecord: vi.fn(), retry: vi.fn(), transcript: null, useSessionStatus,
   }
-  const { rerender } = render(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'loading' }} />)
+  const { rerender } = render(<WorkbenchFixture {...actions} t={t} projectCards={projectCards} read={{ status: 'loading' }} />)
   expect(screen.getByRole('status').textContent).toContain('Loading collaboration')
-  rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'ready', projection: emptyWorkbench }} />)
+  rerender(<WorkbenchFixture {...actions} t={t} projectCards={projectCards} read={{ status: 'ready', projection: emptyWorkbench }} />)
   expect(screen.getByText(/No team messages yet/)).toBeDefined()
   fireEvent.click(screen.getByRole('tab', { name: 'Tasks and activity' }))
-  rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'offline', projection }} />)
+  rerender(<WorkbenchFixture {...actions} t={t} projectCards={projectCards} read={{ status: 'offline', projection }} />)
   expect(screen.getByRole('status').textContent).toContain('Connection lost')
   expect(screen.getByRole('button', { name: 'Review result' })).toBeDefined()
-  rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'error', projection }} />)
+  rerender(<WorkbenchFixture {...actions} t={t} projectCards={projectCards} read={{ status: 'error', projection }} />)
   expect(screen.getByRole('status').textContent).toContain('Could not load collaboration')
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(actions.retry).toHaveBeenCalledOnce()
-  rerender(<ProjectWorkbench {...actions} t={t} projectCards={projectCards} read={{ status: 'unavailable' }} />)
+  rerender(<WorkbenchFixture {...actions} t={t} projectCards={projectCards} read={{ status: 'unavailable' }} />)
   expect(screen.getByRole('status').textContent).toContain('This workspace is unavailable')
   expect(screen.queryByRole('button', { name: 'Review result' })).toBeNull()
 })

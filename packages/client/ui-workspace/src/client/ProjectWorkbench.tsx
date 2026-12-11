@@ -13,7 +13,7 @@ import { ArtifactList, TaskDetailDialog } from './ProjectTaskDetails.tsx'
 import type { BoardCard } from './project-board.ts'
 import { ProjectTeamCommands } from './ProjectTeamCommands.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
-import { type ProjectView } from './stores.ts'
+import type { ProjectView, WorkbenchTab } from './stores.ts'
 import { emptyWorkbench, workbenchEventKinds, workbenchFeed, type WorkbenchEvent, type WorkbenchRead, type WorkbenchSnapshot, type WorkbenchTask } from './project-workbench.ts'
 import css from './ProjectWorkbench.module.css'
 import toolbar from './ProjectToolbar.module.css'
@@ -50,7 +50,7 @@ type EventReference = NonNullable<WorkbenchEvent['reference']>
 type PermissionSelection = Omit<SessionWorkbenchPermissionRequest, 'workspaceId'>
 
 type WriteGrant = Omit<SessionWorkbenchWriteGrantRequest, 'workspaceId'>
-type WorkbenchView = 'team' | 'lead' | 'activity' | 'member'
+type WorkbenchView = WorkbenchTab | 'member'
 
 function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, followEvidence, grantWrite, t, close }: {
   task: WorkbenchTask
@@ -138,7 +138,7 @@ function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, f
  */
 export function ProjectWorkbench({
   projectTitle, read, projectCards, projectRecords, setPermission, grantWrite, execute,
-  transcript, history, draftTarget, addressMember, useSessionStatus, onBack, openHistory, openSession, openRecord, retry, t,
+  transcript, view, setView, history, draftTarget, addressMember, useSessionStatus, onBack, openHistory, openSession, openRecord, retry, t,
 }: {
   projectTitle?: string
   read: WorkbenchRead
@@ -148,6 +148,8 @@ export function ProjectWorkbench({
   grantWrite?: (request: WriteGrant, signal: AbortSignal) => Promise<void>
   execute?: (request: ProjectTeamCommand, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
   transcript: ReactNode
+  view: WorkbenchTab
+  setView: (tab: WorkbenchTab) => void
   history?: { sessionId: string; close: () => void }
   draftTarget?: string
   addressMember?: (name: string, signal: AbortSignal) => Promise<boolean>
@@ -158,7 +160,6 @@ export function ProjectWorkbench({
   openRecord: (position: number, seq?: number) => void
   retry: () => void
 } & PropsLocale<'projectGraph'>) {
-  const [view, setView] = useState<Exclude<WorkbenchView, 'member'>>('team')
   const [showMembers, setShowMembers] = useState(false)
   const showActivity = view === 'activity' && history === undefined
   const [addressFailed, setAddressFailed] = useState(false)
@@ -372,7 +373,7 @@ export function ProjectWorkbench({
           {history !== undefined || view === 'lead' ? transcript : <>
             {messages.length === 0 && read.status === 'ready' && <p className={css.empty}>{t('workbenchEmpty')}</p>}
             <ol className={css.messages}>{messages.map((item) => {
-              const own = item.title === 'project-owner'
+              const own = lead !== undefined && item.from === lead.id && item.title === 'project-owner'
               const name = own ? t('workbenchYou') : item.from === lead?.id ? t('workbenchLead') : item.title
               const to = item.to === undefined ? undefined : members.get(item.to)
               const time = new Date(item.at)

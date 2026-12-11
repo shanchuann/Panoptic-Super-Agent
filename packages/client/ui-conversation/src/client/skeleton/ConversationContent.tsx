@@ -210,7 +210,7 @@ export function ConversationContent(props: ConversationContentProps) {
             <div className={css.projectCanvas} data-project-canvas>
               {renderSlot('conversation.projectGraph', {
                 transcript: sessionId === undefined || (historyOpen && !workbenchHistory)
-                  ? null : renderSlot('conversation.session', { view: 'chat' }),
+                  ? null : renderSlot('conversation.session', { view: 'chat', embeddedTranscript: true }),
               })}
             </div>
             {sessionId === undefined || workbenchHistory ? null : (

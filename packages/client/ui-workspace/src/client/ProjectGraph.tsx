@@ -19,7 +19,7 @@ import type { SessionWorkbenchPermissionRequest, SessionWorkbenchRecords, Sessio
 import { ProjectInbox, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { buildProjectBoard } from './project-board.ts'
 import { buildProjectInbox } from './project-inbox.ts'
-import type { ProjectView } from './stores.ts'
+import type { ProjectView, WorkbenchTab } from './stores.ts'
 import css from './ProjectGraph.module.css'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import toolbar from './ProjectToolbar.module.css'
@@ -43,6 +43,7 @@ type GraphFace = {
   workbench: {
     execute?: (request: WorkspaceTeamCommandRequest, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
     openHistory: (workspaceId: WorkspaceId) => void
+    selectTab: (tab: WorkbenchTab) => void
     openSession: (session: SessionTarget, seq?: number) => void
     returnToLead?: (lead: NonNullable<PropsRuntime<'conversation.projectGraph'>['sessionId']>) => void
     retry: (workspaceId: WorkspaceId) => void
@@ -429,6 +430,7 @@ export function ProjectGraph({
     const { returnToLead } = workbench
     return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
       transcript={transcript} useSessionStatus={useSessionStatus} {...draftTarget === undefined ? {} : { draftTarget }}
+      view={view.workbenchTab ?? 'team'} setView={workbench.selectTab}
       {...history === undefined ? {} : {
         history: { sessionId: history.sessionId, close: lead === undefined || returnToLead === undefined
           ? closeHistory : () => { returnToLead(lead) } },
