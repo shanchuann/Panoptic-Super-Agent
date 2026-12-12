@@ -19,6 +19,7 @@ import { projectChildClosure, type ProjectTaskId } from '@deepseek-ai/dsh-worksp
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
+const OWNER_INTERACTION_TOOLS = new Set(['ask_user_question', 'exit_plan_mode'])
 const JOB_QUERIES = new Set(['job_list', 'job_output'])
 const FILE_TOOLS = new Set(['edit', 'write'])
 const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
@@ -386,6 +387,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       const decision = await next()
       if (decision.kind !== 'allow' || exec.agent?.id !== agent.id) return decision
       if (registry.get(projectId) === undefined) return { kind: 'deny', reason: 'project registration was removed' }
+      if (!isMember && OWNER_INTERACTION_TOOLS.has(exec.name)) return decision
       const forceChildren = ['project_plan', 'project_task', 'project_verify'].includes(exec.name)
         && FORCE_CHILDREN.safeParse(exec.arguments).success
       if (exec.name !== 'project_review_operation' && !forceChildren
@@ -447,6 +449,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
       if (exec.parent !== undefined || exec.agent?.id !== agent.id
         || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name) || PROJECT_TOOLS.has(exec.name)
+        || (!isMember && OWNER_INTERACTION_TOOLS.has(exec.name))
         || (teamActor() !== undefined && TEAM_TOOLS.has(exec.name))) return next()
       await settlements
       const source = await commandFor(exec.rootCallId)

@@ -1,8 +1,8 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
-- **P-005 运行守卫**已合入主分支。端侧主线的下一增量为 **P-002 问询与计划确认**。
-- **协作工作台对话与审批**的本地验收已完成，功能随显式启用的配置使用。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
-- 日期：2026-12-04
+- **端侧主线**已完成 P-005 运行守卫。P-002 先交付[问询和计划审阅交互](evidence/P-002/README.md)，确认与执行的绑定仍待验收。
+- **协作工作台对话与审批**随 PR #134 合入 main，保持默认关闭。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
+- 日期：2026-12-12
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 

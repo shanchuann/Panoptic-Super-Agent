@@ -593,6 +593,10 @@
   pointer-events: auto;
 }
 
+.root[data-project-home] .composerSeat :global([data-slot='conversation.composer'] > :not([data-chain-overlay-fallback])) {
+  pointer-events: auto;
+}
+
 /* An open @/slash menu (data-trigger-menu, ui-input-trigger) renders inside
    the input card, so the seat's stacking context caps its z-index; lift the
    seat above the back-to-bottom control (z-index 8, ui-chat ChatView) while
