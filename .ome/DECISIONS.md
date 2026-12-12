@@ -60,6 +60,7 @@
 | DEC-37 | 项目图谱已在主对话面板时，目录选择回调只更新项目视图。只有离开其他面板时才执行面板切换。工作区快照已触发的主会话打开可完成，同一项目继续使用现有会话标识 | 已确认 | 2026-12-04 | [冷启动复现](evidence/P-004/before.md) | [P-004](tasks/P-004.md) |
 | DEC-38 | Workspace 插件默认允许每个 Run 64 个获准模型步骤、30 分钟墙钟和同一任务 3 次总尝试。任务可覆盖每项默认值。首次启动计为一次尝试，暂停后恢复同一 Run 沿用计数。步骤或时长超限时，先原子写入 `limit_stopped`、任务失败及审计，再以 `project-limit` 取消。回合结束保留已写入的终态 | 已确认 | 2026-12-04 | [运行守卫](contracts/agent-runtime.md#项目运行守卫) | [P-005](tasks/P-005.md) |
 | DEC-39 | Web UI 将实体「项目 / Project」统一显示为「工作区 / Workspace」。用户操作的是工作区，项目状态挂在工作区上。领域模型继续使用 project，保留 `project.*` locale key、project-state 与 project-conversation 契约及 ProjectGraph 等代码标识 | 已确认 | 2026-12-05 | [验收记录](evidence/U-004/README.md) | DESIGN、SPEC、项目契约 |
+| DEC-40 | PCS 的 web 主入口加载协作工作台。用户选择自动分发或点名时才进行一次交接。其他配置和 M5 试验条件保持原样 | 已确认 | 2026-12-12 | [ADR-0012](../docs/adr/ADR-0012-collaboration-workbench.zh.md) | [路由验证](evidence/C-001/pcs-router.md) |
 
 决策人：用户。备注：用户指示收尾本功能（DEC-39）。
 

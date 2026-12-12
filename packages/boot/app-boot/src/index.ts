@@ -129,6 +129,7 @@ export function loadEnv(
 
 /** Exact names no discovered file may set. */
 const BOOTSTRAP_NAMES = new Set([
+  'PANOPTIC_STANDALONE', 'PCS_COLLABORATION', 'PCS_HOME',
   // Process launch and module resolution.
   'PATH', 'HOME', 'USERPROFILE', 'SHELL',
   'NODE_OPTIONS', 'NODE_PATH', 'NODE_EXTRA_CA_CERTS',

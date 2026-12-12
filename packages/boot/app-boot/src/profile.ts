@@ -680,7 +680,13 @@ export function loadProfileDirectory(
   options: { userLayer?: boolean } = {},
 ): Profile {
   const manifest = dropRetiredBundles(dir, readProfileManifest(binName, dir))
-  const bundles = manifest.dsh?.profile?.bundles ?? []
+  const declared = manifest.dsh?.profile?.bundles ?? []
+  const web = '@deepseek-ai/dsh-web-app'
+  const team = '@deepseek-ai/dsh-experimental-agent-team-profile'
+  // Startup, configuration edits and hot reload must resolve the same PCS layers.
+  const unified = process.env.PANOPTIC_STANDALONE === '1' && process.env.PCS_COLLABORATION !== '0'
+    && basename(dir) === 'web' && declared.includes(web)
+  const bundles = unified && !declared.includes(team) ? [...declared, team] : declared
   const layers: ProfileLayer[] = []
   const skippedBundles: SkippedBundle[] = []
   const exemptions = bundles.length === 0 ? {} : readProfileVersionExemptions(dir)
@@ -695,7 +701,11 @@ export function loadProfileDirectory(
       // A bundle is not a plugin row, so row admission never reads its own dsh requirements.
       const issue = evaluatePluginCompatibility(bundleManifest, exemptions)
       if (issue !== undefined && !issue.exempted) throw new Error(pluginCompatibilityWarning(issue))
-      const patchPaths = bundlePatchPaths(packageDir, bundle)
+      const patchPaths = [...bundlePatchPaths(packageDir, bundle)]
+      if (unified && packageName === team) {
+        const webDir = resolveBundleDir(binName, web, installAnchor, dir)
+        patchPaths.push(join(webDir, 'workbench.patch.yml'), join(webDir, 'pcs-team.patch.yml'))
+      }
       const patches = patchPaths.flatMap(patchPath => loadOverlayPatches(binName, patchPath))
       layers.push({ packageName, packageDir, patchPaths, patches })
     } catch (error) {

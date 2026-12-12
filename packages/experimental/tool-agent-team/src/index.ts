@@ -15,6 +15,8 @@ export const inject = ['agents', 'agentTeams', 'tools', 'systemPrompt']
 
 /** Tool routing configuration. */
 export interface Config {
+  /** Keep ordinary delegation tools on the Lead when the owner controls team dispatch. */
+  readonly membersOnly?: boolean
   /** Register `interrupt_agent` and its policy guidance. Defaults to true; false leaves the domain API available. */
   readonly interrupt?: boolean
   /** Continuable-subagent provider used for fresh teammates. */
@@ -25,6 +27,7 @@ export interface Config {
 
 /** Loader schema for the opt-in Team tool plugin. */
 export const Config: z<Config> = z.object({
+  membersOnly: z.boolean().default(false),
   interrupt: z.boolean().default(true),
   freshProvider: z.string().default('spawn'),
   forkProvider: z.string().default('fork'),
@@ -413,13 +416,16 @@ To message another teammate, use send_message({ target: "<teammate name>", messa
 /** Install Team tools in every live or subsequently published Team member scope. */
 export function apply(ctx: Context, config: Config = {}): void {
   const resolved: Required<Config> = {
+    membersOnly: config.membersOnly ?? false,
     interrupt: config.interrupt ?? true,
     freshProvider: config.freshProvider ?? 'spawn',
     forkProvider: config.forkProvider ?? 'fork',
   }
   const installed = new Map<Agent, () => void>()
   const maybeInstall = (agent: Agent): void => {
-    if (installed.has(agent) || ctx.agentTeams.tryMembership(agent) === undefined) return
+    if (installed.has(agent)) return
+    const membership = ctx.agentTeams.tryMembership(agent)
+    if (membership === undefined || (resolved.membersOnly && membership.role === 'lead')) return
     installed.set(agent, install(agent, ctx, resolved))
   }
   for (const agent of ctx.agents.list()) maybeInstall(agent)

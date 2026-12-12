@@ -6,6 +6,8 @@ import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { TeamProjection } from '@deepseek-ai/dsh-experimental-agent-team/types'
 import type { InputTriggerSource, ClientSessionContext, CommandClaim, PickOutcome } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
 
+const router = 'auto:team'
+
 interface AddressTarget {
   readonly id: SessionId
   readonly name: string
@@ -35,7 +37,7 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
     const catalog = sessions.list.getSnapshot()
     return [
       { id: session.sessionId, name: 'Lead', role: 'lead', running: catalog.byId[session.sessionId]?.running === true },
-      ...found.team.members.filter(member => member.phase === 'active').map(member => ({
+      ...found.team.members.filter(member => member.role === 'teammate' && member.phase === 'active').map(member => ({
         id: member.id, name: member.name, role: 'member' as const,
         running: catalog.byId[member.id]?.running === true,
       })),
@@ -52,11 +54,15 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
       const idle = ctx.locale.resolveText({ zh: '空闲', en: 'Idle', ja: '待機中', es: 'Inactivo', fr: 'Inactif', de: 'Inaktiv', ru: 'Не запущен', pt: 'Inativo' })
       const lead = ctx.locale.resolveText({ zh: 'Lead', en: 'Lead', ja: 'Lead', es: 'Lead', fr: 'Lead', de: 'Lead', ru: 'Ведущий', pt: 'Lead' })
       const member = ctx.locale.resolveText({ zh: '成员', en: 'Member', ja: 'メンバー', es: 'Miembro', fr: 'Membre', de: 'Mitglied', ru: 'Участник', pt: 'Membro' })
-      return Promise.resolve(targets(session).filter(item => !query || item.name.toLocaleLowerCase().includes(query))
+      const auto = ctx.locale.resolveText({ zh: '自动分发', en: 'Auto-route', ja: '自動割り当て', es: 'Asignación automática', fr: 'Attribution automatique', de: 'Automatisch zuweisen', ru: 'Автовыбор', pt: 'Atribuição automática' })
+      const options = targets(session).filter(item => !query || item.name.toLocaleLowerCase().includes(query))
         .map(item => ({ name: item.name, value: item.id, label: item.name,
-          section: item.role === 'lead' ? lead : member, description: item.running ? online : idle })))
+          section: item.role === 'lead' ? lead : member, description: item.running ? online : idle }))
+      return Promise.resolve(!query || router.includes(query) || auto.toLocaleLowerCase().includes(query)
+        ? [{ name: router, value: router, label: auto, section: member }, ...options] : options)
     },
     onPick(pick): PickOutcome {
+      if (pick.candidate.name === router) return { claim: claimFor(ctx, remote, pick.session, undefined, router) }
       const targetId = targets(pick.session).find(item => item.name === pick.candidate.name)?.id
       if (targetId === undefined) return { text: pick.candidate.name, continue: true }
       if (targetId === pick.session.sessionId) return { text: '', continue: true }
@@ -65,6 +71,7 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
     async matchClaim(session, token) {
       const match = /^@([^\s]+)$/.exec(token)
       if (match === null || project(session.sessionId) === undefined) return undefined
+      if (match[1] === router) return claimFor(ctx, remote, session, undefined, router)
       const target = targets(session).find(item => item.name.toLocaleLowerCase() === match[1]?.toLocaleLowerCase())
       if (target === undefined || target.role === 'lead') return undefined
       return claimFor(ctx, remote, session, target.id, target.name)
@@ -73,7 +80,8 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
   ctx.effect(() => ctx.inputTriggers.registerSource(source), 'agent-team: @ member source')
 }
 
-function claimFor(ctx: Context, remote: WorkspaceRemote, session: ClientSessionContext, memberId: SessionId, name: string): CommandClaim {
+function claimFor(ctx: Context, remote: WorkspaceRemote, session: ClientSessionContext,
+  memberId: SessionId | undefined, name: string): CommandClaim {
   const token = `@${name} `
   return {
     name: 'team-message', token,
@@ -90,13 +98,23 @@ function claimFor(ctx: Context, remote: WorkspaceRemote, session: ClientSessionC
       }
       const request: WorkspaceTeamCommandRequest = {
         workspaceId: found.workspaceId,
-        command: { kind: 'send-message', memberId, text },
+        command: memberId === undefined ? { kind: 'route-message', text } : { kind: 'send-message', memberId, text },
       }
       const result = await remote.teamCommand(request, AbortSignal.timeout(30_000))
       if (!result.ok) return { kind: 'error', text: result.error.message }
+      if (result.value.kind === 'rejected' && result.value.reason === 'TEAM_ROUTE_UNAVAILABLE') {
+        return { kind: 'error', text: ctx.locale.resolveText({
+          zh: '无法确定一位空闲的工作区写入成员。请点名成员或创建匹配的角色。草稿已保留。',
+          en: 'No unique idle Workspace Write specialist. Pick a member or create a matching role. Your draft is saved.',
+          ja: '担当者を選択するか作成してください。下書きは保存されています。', es: 'Elige o crea un miembro. Se conserva el borrador.',
+          fr: 'Choisissez ou créez un membre. Brouillon conservé.', de: 'Mitglied auswählen oder erstellen. Entwurf gespeichert.',
+          ru: 'Выберите или создайте участника. Черновик сохранён.', pt: 'Selecione ou crie um membro. Rascunho salvo.',
+        }) }
+      }
       if (result.value.kind !== 'message-accepted') {
         return { kind: 'error', text: `Message was not sent (${result.value.kind}). Your draft is still here.` }
       }
+      ctx.emit('workspace/team-message-sent', found.workspaceId)
       return { kind: 'success' }
     },
   }
