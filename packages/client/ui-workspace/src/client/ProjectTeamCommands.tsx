@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import type { ProjectTeamCommand, ProjectTeamCommandResult, WorkspaceProjectGraphTask } from '@deepseek-ai/dsh-api-workspace-controller/types'
-import { Button, Modal, RiskConfirmation } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, Modal, RiskConfirmation, Textarea } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
 import type { WorkbenchMember } from './project-workbench.ts'
 import css from './ProjectWorkbench.module.css'
@@ -17,10 +17,11 @@ type Parent = Pick<WorkspaceProjectGraphTask, 'title'> & { id: NonNullable<Works
  * @param props - Live roster, available parent tasks, and the authenticated Host command.
  * @returns Workbench actions and the focused form for the selected action.
  */
-export function ProjectTeamCommands({ execute, members, parents, defaultPermission, t }: {
+export function ProjectTeamCommands({ execute, members, parents, showAssignment, defaultPermission, t }: {
   execute: (command: ProjectTeamCommand, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
   members: readonly WorkbenchMember[]
   parents: readonly Parent[]
+  showAssignment: boolean
   defaultPermission: Create['preset']
 } & PropsLocale<'projectGraph'>) {
   const [action, setAction] = useState<'create-member' | 'assign-task'>()
@@ -97,16 +98,16 @@ export function ProjectTeamCommands({ execute, members, parents, defaultPermissi
   const title = t(action === 'assign-task' ? 'workbenchAssignTask' : 'workbenchAddMember')
   return <>
     <div className={css.notice}>
-      <Button variant="outline" disabled={pending} onClick={() => { open('create-member') }}>{t('workbenchAddMember')}</Button>
-      <Button variant="outline" disabled={pending || teammates.length === 0 || parents.length === 0}
-        onClick={() => { open('assign-task') }}>{t('workbenchAssignTask')}</Button>
+      <Button disabled={pending} onClick={() => { open('create-member') }}>{t('workbenchAddMember')}</Button>
+      {showAssignment && <Button variant="outline" disabled={pending || teammates.length === 0 || parents.length === 0}
+        onClick={() => { open('assign-task') }}>{t('workbenchAssignTask')}</Button>}
     </div>
     {action === undefined && commandError !== undefined && <p className={css.notice} role="alert">{t(commandError)}</p>}
     <Modal open={action !== undefined} title={title} closeLabel={t('boardClose')} onClose={dismiss}>
       <form className={css.commandForm} onSubmit={submitForm}>
         {action === 'create-member' ? <>
-          <label>{t('workbenchMemberName')}<input name="name" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={64} /></label>
-          <label>{t('workbenchRoleDescription')}<textarea name="role" required maxLength={200} /></label>
+          <label>{t('workbenchMemberName')}<Input name="name" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={64} /></label>
+          <label>{t('workbenchRoleDescription')}<Textarea name="role" required maxLength={200} /></label>
           <label>{t('workbenchPermissionPreset')}<select name="preset" defaultValue={defaultPermission}>
             <option value="workspace-write">{t('workbenchWorkspaceWrite')}</option>
             <option value="danger-full-access">{t('workbenchFullAccess')}</option>
@@ -118,8 +119,8 @@ export function ProjectTeamCommands({ execute, members, parents, defaultPermissi
           <label>{t('workbenchAssignee')}<select name="member" required>
             {teammates.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
           </select></label>
-          <label>{t('workbenchTaskTitle')}<input name="title" required maxLength={200} /></label>
-          <label>{t('workbenchTaskDescription')}<textarea name="description" required maxLength={16_384} /></label>
+          <label>{t('workbenchTaskTitle')}<Input name="title" required maxLength={200} /></label>
+          <label>{t('workbenchTaskDescription')}<Textarea name="description" required maxLength={16_384} /></label>
           <label>{t('workbenchTaskAcceptance')}<input name="acceptance" maxLength={600} /></label>
         </>}
         {commandError !== undefined && <p role="alert" className={css.notice}>{t(commandError)}</p>}

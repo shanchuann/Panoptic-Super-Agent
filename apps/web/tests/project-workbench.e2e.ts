@@ -49,7 +49,12 @@ it('keeps the standard project journey and follows the optional workbench projec
     .toEqual([expect.stringMatching(/^Inbox,/), 'Workbench', 'Board'])
   await launcher.press('Enter')
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
-  await workbench.getByText(/No team activity yet/).waitFor()
+  await workbench.getByRole('heading', { name: 'Team chat', exact: true }).waitFor()
+  await workbench.getByRole('tab', { name: 'Lead', exact: true }).click()
+  await workbench.getByRole('heading', { name: 'Conversation with Lead', exact: true }).waitFor()
+  await workbench.getByRole('tab', { name: 'Team chat', exact: true }).click()
+  await workbench.getByText('You', { exact: true }).waitFor()
+  await capture('workbench-conversation')
   expect(await launcher.getAttribute('aria-current')).toBe('page')
   expect(await composer.count()).toBe(1)
   const header = page.locator('[data-pcs-workspace-header]')
@@ -78,6 +83,7 @@ it('keeps the standard project journey and follows the optional workbench projec
     document.dispatchEvent(new CustomEvent('fixture-workbench-read', { detail: { status: 'ready', projection } }))
     return projection
   }, reviewer)
+  await workbench.getByRole('tab', { name: 'Tasks and activity', exact: true }).click()
   const feed = workbench.getByRole('region', { name: 'Collaboration feed', exact: true })
   await feed.getByText('Collaboration event 200', { exact: true }).waitFor({ timeout: 1000 })
   expect(await feed.locator('ol > li').count()).toBe(200)
@@ -110,13 +116,14 @@ it('keeps the standard project journey and follows the optional workbench projec
   const transcript = page.locator('[data-project-history]:visible')
   await transcript.getByText(/Use the read tool twice in one assistant message/).waitFor()
   await capture('workbench-reviewer')
-  await header.getByRole('button', { name: 'Back to the workbench', exact: true }).click()
-  await workbench.waitFor()
+  expect(await transcript.getByRole('button', { name: 'Branch into a new conversation' }).count()).toBe(0)
+  await workbench.getByRole('tab', { name: 'Lead', exact: true }).click()
+  await workbench.getByRole('heading', { name: 'Conversation with Lead', exact: true }).waitFor()
   await transcript.waitFor({ state: 'hidden' })
   await workbench.getByRole('button', { name: 'Reviewer', exact: true }).press('Enter')
   await transcript.getByText('DONE', { exact: true }).waitFor()
-  await header.getByRole('button', { name: 'Back to the workbench', exact: true }).click()
-  await workbench.waitFor()
+  await workbench.getByRole('tab', { name: 'Tasks and activity', exact: true }).click()
+  await feed.waitFor()
   await page.evaluate((projection) => {
     const tasks = projection.tasks.map(row => ({ ...row, status: 'completed' }))
     document.dispatchEvent(new CustomEvent('fixture-workbench-read', { detail: { status: 'ready', projection: { ...projection, tasks } } }))
@@ -124,6 +131,7 @@ it('keeps the standard project journey and follows the optional workbench projec
   await tasks.getByText('Complete', { exact: true }).waitFor({ timeout: 1000 })
   await capture('workbench-1680')
   await page.setViewportSize({ width: 680, height: 900 })
+  await workbench.getByRole('button', { name: /^Members ·/ }).click()
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(680)
   const members = workbench.getByRole('region', { name: 'Members', exact: true })
   const memberList = await members.boundingBox()
@@ -134,6 +142,11 @@ it('keeps the standard project journey and follows the optional workbench projec
   await feed.getByRole('combobox', { name: 'Members', exact: true }).selectOption('reviewer')
   await feed.getByText('No matching events', { exact: true }).waitFor()
   await capture('workbench-680')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await workbench.getByRole('tab', { name: 'Team chat' }).click()
+  await workbench.getByRole('heading', { name: 'Team chat' }).waitFor()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await capture('workbench-390')
   host.ctx.loader.remove(entryId)
   await launcher.waitFor({ state: 'detached' })
   await graph.waitFor()
@@ -155,6 +168,7 @@ it('lets a project owner create native members and assign a mapped task from the
     fileURLToPath(new URL('./workbench-member-limit.overlay.yml', import.meta.url))] })
   onTestFinished(() => host.close())
   const provider = 'workbench-owner-commands-fixture'
+  const reviewerName = 'project-owner'
   const scenario: { pending?: { taskId: string; sessionId: NonNullable<typeof reviewerSession> } } = {}
   const respond = (request: GenerateOptions) => {
     const pending = scenario.pending
@@ -217,9 +231,10 @@ it('lets a project owner create native members and assign a mapped task from the
   await page.goto(host.authenticatedUrl)
   await page.getByRole('button', { name: 'Workbench', exact: true }).click()
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+  await workbench.getByRole('tab', { name: 'Tasks and activity', exact: true }).click()
   await workbench.getByText('Members 0/2 · tasks 0/8', { exact: true }).waitFor()
   const members = workbench.getByRole('region', { name: 'Members', exact: true })
-  for (const [name, role] of [['researcher', 'Find primary evidence.'], ['reviewer', 'Check each finding for {{customer_name}}.']] as const) {
+  for (const [name, role] of [['researcher', 'Find primary evidence.'], [reviewerName, 'Check each finding for {{customer_name}}.']] as const) {
     await workbench.getByRole('button', { name: 'Create member', exact: true }).click()
     const form = page.getByRole('dialog', { name: 'Create member' })
     await form.getByLabel('Member name').fill(name)
@@ -248,7 +263,7 @@ it('lets a project owner create native members and assign a mapped task from the
   const lead = host.ctx.agents.get(sessionId)
   if (lead === undefined) throw new Error('The project Lead is unavailable')
   const roster = host.ctx.agentTeams.listMembers(lead)
-  const reviewerSession = roster.find(item => item.name === 'reviewer')?.id
+  const reviewerSession = roster.find(item => item.name === reviewerName)?.id
   const researcherSession = roster.find(item => item.name === 'researcher')?.id
   expect(reviewer).toBe(reviewerSession)
   if (reviewerSession === undefined || researcherSession === undefined) throw new Error('The project members are not rostered')
@@ -266,14 +281,14 @@ it('lets a project owner create native members and assign a mapped task from the
   await workbench.getByRole('button', { name: 'Assign team task', exact: true }).click()
   const form = page.getByRole('dialog', { name: 'Assign team task' })
   await form.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
-  await form.getByLabel('Assigned member').selectOption({ label: 'reviewer' })
+  await form.getByLabel('Assigned member').selectOption({ label: reviewerName })
   await form.getByLabel('Task title').fill('Check the report')
   await form.getByLabel('Task details', { exact: true }).fill('Review the source list.')
   await form.getByLabel('Child task acceptance criterion (optional)').fill('Verify each citation.')
   await form.getByRole('button', { name: 'Assign team task', exact: true }).click()
   await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Check the report' }).click()
   const details = page.getByRole('dialog', { name: 'Check the report' })
-  await details.getByText(/Executor reviewer/).waitFor()
+  await details.getByText(/Executor project-owner/).waitFor()
   await details.getByText('Verify each citation.', { exact: true }).waitFor()
   const evidence = process.env.PCS_WORKBENCH_EVIDENCE_PATH
   if (evidence !== undefined) {
@@ -329,10 +344,11 @@ it('lets a project owner create native members and assign a mapped task from the
 
   expect(await page.locator('[data-conversation-content]').getAttribute('data-conversation-session')).toBe(sessionId)
   const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
-  await composer.click()
-  await composer.pressSequentially('@')
-  const addressMenu = page.locator('[data-trigger-menu]')
-  await addressMenu.getByRole('option', { name: /reviewer/ }).click()
+  await workbench.getByRole('button', { name: `Message ${reviewerName}`, exact: true }).click()
+  await workbench.getByText(/^Sending to project-owner\./).waitFor()
+  if (evidence !== undefined) {
+    await page.screenshot({ animations: 'disabled', path: join(evidence, 'workbench-recipient.png') })
+  }
   await composer.pressSequentially('Verify the appendices too.')
   await composer.press('Enter')
   await vi.waitFor(() => {
@@ -342,10 +358,11 @@ it('lets a project owner create native members and assign a mapped task from the
       }),
     }))
   })
+  await workbench.getByRole('tab', { name: 'Tasks and activity', exact: true }).click()
   const feed = workbench.getByRole('region', { name: 'Collaboration feed' })
   await feed.getByText('Verify the appendices too.').waitFor()
   await expect(host.ctx.agentTeams.sendMessage(lead, {
-    target: 'reviewer', content: [{ type: 'text', text: 'Lead follow-up message.' }], signal,
+    target: reviewerName, content: [{ type: 'text', text: 'Lead follow-up message.' }], signal,
   })).resolves.toHaveProperty('messageId')
   const reviewerAgent = host.ctx.agents.get(reviewerSession)
   if (reviewerAgent === undefined) throw new Error('The reviewer Agent is unavailable')
@@ -359,6 +376,29 @@ it('lets a project owner create native members and assign a mapped task from the
     action: 'authority.denied', target: 'team-message', reason: 'member-to-member-messaging-disabled',
     teamActor: { sessionId: reviewerSession, teamId: sessionId, role: 'member' },
   }))
+  await workbench.getByRole('tab', { name: 'Team chat' }).click()
+  const chat = workbench.getByRole('region', { name: 'Team chat' })
+  await chat.getByText('Verify the appendices too.', { exact: true }).waitFor()
+  await chat.getByText('Member report.', { exact: true }).waitFor()
+  const ownerMessage = chat.getByRole('listitem').filter({ hasText: 'Verify the appendices too.' })
+  const memberMessage = chat.getByRole('listitem').filter({ hasText: 'Member report.' })
+  await memberMessage.getByText(reviewerName, { exact: true }).waitFor()
+  expect(await memberMessage.getAttribute('data-own')).toBeNull()
+  expect(await ownerMessage.getAttribute('data-own')).toBe('true')
+  await expect.poll(() => lead.status).toBe('idle')
+  await workbench.getByRole('tab', { name: 'Lead', exact: true }).click()
+  expect(await workbench.getByRole('button', { name: 'Branch into a new conversation' }).count()).toBe(0)
+  await workbench.getByRole('tab', { name: 'Team chat', exact: true }).click()
+  await chat.getByText('To Lead', { exact: true }).first().waitFor()
+  if (evidence !== undefined) {
+    await chat.getByRole('heading', { name: 'Team chat' }).scrollIntoViewIfNeeded()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await page.screenshot({ animations: 'disabled', path: join(evidence, 'workbench-team-chat.png') })
+    await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
+    await page.screenshot({ animations: 'disabled', path: join(evidence, 'workbench-team-chat-dark.png') })
+    await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'))
+  }
+  await workbench.getByRole('tab', { name: 'Tasks and activity' }).click()
   await expect.poll(async () => {
     using history = await host.ctx.sessionQuery.observeSession(reviewerSession)
     const result = history.events.find(event => event.type === 'tool/result'
@@ -385,7 +425,7 @@ it('lets a project owner create native members and assign a mapped task from the
   const taskLimitForm = page.getByRole('dialog', { name: 'Assign team task' })
   for (const index of [1, 2, 3, 4]) {
     await taskLimitForm.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
-    await taskLimitForm.getByLabel('Assigned member').selectOption({ label: index % 2 === 0 ? 'reviewer' : 'researcher' })
+    await taskLimitForm.getByLabel('Assigned member').selectOption({ label: index % 2 === 0 ? reviewerName : 'researcher' })
     await taskLimitForm.getByLabel('Task title').fill('Limited task ' + String(index))
     await taskLimitForm.getByLabel('Task details', { exact: true }).fill('A capacity-bound task.')
     await taskLimitForm.getByRole('button', { name: 'Assign team task', exact: true }).click()
@@ -394,7 +434,7 @@ it('lets a project owner create native members and assign a mapped task from the
   }
   await workbench.getByText('Members 2/2 · tasks 8/8', { exact: true }).waitFor()
   await taskLimitForm.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
-  await taskLimitForm.getByLabel('Assigned member').selectOption({ label: 'reviewer' })
+  await taskLimitForm.getByLabel('Assigned member').selectOption({ label: reviewerName })
   await taskLimitForm.getByLabel('Task title').fill('Ninth task')
   await taskLimitForm.getByLabel('Task details', { exact: true }).fill('This task must be rejected.')
   await taskLimitForm.getByRole('button', { name: 'Assign team task', exact: true }).click()
@@ -449,7 +489,7 @@ it('shows a project task from the enabled Host team projection', async () => {
   await page.goto(host.authenticatedUrl)
   await page.getByRole('button', { name: 'Workbench', exact: true }).click()
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
-  await workbench.waitFor()
+  await workbench.getByRole('tab', { name: 'Tasks and activity', exact: true }).click()
   const created = await host.ctx.agentTeams.createTask(lead, {
     subject: 'Check the audit entries', description: 'Record the command attribution.', parentTaskId: parent.id,
   })
@@ -581,6 +621,7 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
     await page.goto(current.authenticatedUrl)
     await page.getByRole('button', { name: 'Workbench', exact: true }).click()
     const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+    await workbench.getByRole('tab', { name: 'Tasks and activity', exact: true }).click()
     await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Save the review', exact: true }).click()
     const detail = page.getByRole('dialog', { name: 'Save the review' })
     await expect(current.ctx.sessionController.grantWorkbenchWrite({
@@ -720,11 +761,13 @@ it('records a member write under the assigned Run and reconciles the Run after r
       const page = await newEnglishPage(ownerBrowser, 1260)
       await page.goto(first.authenticatedUrl)
       await page.getByRole('button', { name: 'Workbench', exact: true }).click()
-      await page.getByRole('region', { name: 'Members', exact: true }).getByRole('button', { name: 'reviewer', exact: true }).click()
-      await page.locator('[data-project-history]:visible').getByText('Ready for an assignment.', { exact: true }).waitFor()
+      const members = page.getByRole('region', { name: 'Members', exact: true })
+      await members.getByRole('button', { name: 'reviewer', exact: true }).waitFor()
       await first.ctx.agentTeams.sendMessage(lead, {
         target: member.name, content: [{ type: 'text', text: 'Write the approved review.' }], signal: controller.signal,
       })
+      await members.getByRole('button', { name: 'Review request', exact: true }).click({ timeout: 10_000 })
+      await page.getByText('Conversation history with reviewer', { exact: true }).waitFor()
       const reject = page.getByRole('button', { name: 'Reject', exact: true })
       await reject.waitFor({ timeout: 10_000 })
       await reject.click()
@@ -796,6 +839,7 @@ it('records a member write under the assigned Run and reconciles the Run after r
       await page.goto(restarted.authenticatedUrl)
       await page.getByRole('button', { name: 'Workbench', exact: true }).click()
       const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+      await workbench.getByRole('tab', { name: 'Tasks and activity', exact: true }).click()
       await workbench.getByText('interrupted', { exact: true }).waitFor()
       await workbench.getByRole('region', { name: 'Team tasks' }).getByRole('button', { name: 'Save the ledger review' }).click()
       await page.getByRole('dialog').getByText('review.txt', { exact: true }).waitFor()

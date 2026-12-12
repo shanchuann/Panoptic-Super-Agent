@@ -35,6 +35,8 @@ Roster rows show durable names and phases. Provisioning and running members use 
 
 ### Address project teammates
 
+The project Workbench uses the Lead's collaboration projection to display delivered team messages, including their sender and recipient.
+
 On an enabled project Lead conversation, the shared composer offers the Lead and active Team members as `@` candidates, with each member's running or idle status. An addressed user message is delivered directly to the selected member through the existing owner command; an unaddressed message keeps its normal Lead destination. Team model messages use the existing Steer or wake path. Project members can message the Lead, while member-to-member messages are denied and recorded for Lead coordination. Addressed messages accept text only; failed delivery leaves the draft available.
 
 ### Inspect the task board

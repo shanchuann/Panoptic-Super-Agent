@@ -527,7 +527,7 @@
   flex-direction: column;
 }
 
-.body[data-project-node-view] .projectCanvas { flex: none; }
+.body[data-project-node-view] .projectCanvas:not(:has([data-project-workbench])) { flex: none; }
 
 .body[data-project-node-view] .composerSeat { display: none; }
 
@@ -544,6 +544,7 @@
   container-type: size;
   scrollbar-width: none;
 }
+
 
 .projectHistory :global([data-actions-reveal]),
 .projectHistory :global([data-text-interaction-surface]) { display: none; }
@@ -579,7 +580,8 @@
   );
 }
 
-.root[data-project-home] .body[data-project-graph-mode]:not([data-project-node-view]) > .scrollBody > .composerSeat {
+.root[data-project-home] .body[data-project-graph-mode]:not([data-project-node-view])
+  > .scrollBody:not(:has([data-project-workbench])) > .composerSeat {
   position: absolute;
   inset: auto 0 0;
   z-index: 7;

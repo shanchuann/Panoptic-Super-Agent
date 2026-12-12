@@ -326,6 +326,10 @@ function panelProps(
 ): ApprovalComposerProps {
   const messages: Record<string, string> = {
     waiting: 'Waiting',
+    submitting: 'Submitting your decision',
+    submitted: 'Decision submitted',
+    retry: 'Could not confirm submission',
+    unavailable: 'This request is no longer actionable',
     'detail.aria': 'Approval details',
     escalation: `Tool ${pending.toolName} asks`,
     reject: 'Reject',
@@ -353,7 +357,7 @@ describe('ApprovalPanel', () => {
     expect(screen.queryByText('pnpm test')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
 
-    expect(document.querySelector('[data-approval-key]')?.getAttribute('aria-busy')).toBe('true')
+    expect(screen.getByRole('status').textContent).toContain('Submitting your decision')
     await expect(pending.result).resolves.toBe('rejected')
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reject' }).disabled).toBe(true)
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Allow once' }).disabled).toBe(true)
@@ -375,7 +379,7 @@ describe('ApprovalPanel', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
     expect(document.querySelector('[data-approval-key] [data-state="ongoing"]')).not.toBeNull()
-    expect(document.querySelector('[data-approval-key]')?.getAttribute('aria-busy')).toBe('true')
+    expect(screen.getByRole('status').textContent).toContain('Submitting your decision')
 
     await expect(pending.result).resolves.toBe('allowed-once')
   })
@@ -463,6 +467,7 @@ describe('ApprovalPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
     expect(answer).toHaveBeenCalledExactlyOnceWith('allowed-once')
     await act(async () => { gate.resolve(undefined); await gate.promise })
+    expect(screen.getByRole('status').textContent).toContain('Decision submitted')
     pending.abort(new Error('test cleanup'))
     await pending.result.catch(() => {})
   })
@@ -489,6 +494,7 @@ describe('ApprovalPanel', () => {
     fireEvent.keyDown(group, { key: 'Enter', code: 'Enter' })
     fireEvent.click(screen.getByRole('button', { name: 'Reject' }))
     expect(answer).not.toHaveBeenCalled()
+    expect(screen.getByRole('status').textContent).toContain('This request is no longer actionable')
   })
 
   it('re-enables actions when answering fails', async () => {
@@ -501,7 +507,7 @@ describe('ApprovalPanel', () => {
     await waitFor(() => {
       expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Allow once' }).disabled).toBe(false)
     })
-    expect(document.querySelector('[data-approval-key]')?.getAttribute('aria-busy')).toBe('false')
+    expect(screen.getByRole('status').textContent).toContain('Could not confirm submission')
     pending.abort(new Error('test cleanup'))
     await pending.result.catch(() => {})
   })

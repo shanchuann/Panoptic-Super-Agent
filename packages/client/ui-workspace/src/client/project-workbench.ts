@@ -41,6 +41,7 @@ export interface WorkbenchEvent {
   readonly summary?: string
   readonly from?: string
   readonly to?: string
+  readonly messageId?: string
   readonly severity?: 'attention' | 'failed'
   readonly reference?: { readonly kind: 'session'; readonly session: SessionTarget; readonly seq?: number }
     | { readonly kind: 'task'; readonly id: string }

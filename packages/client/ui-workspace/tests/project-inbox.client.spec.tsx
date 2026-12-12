@@ -77,6 +77,8 @@ it('tracks loading, cached failure, offline, retry, unavailable and empty withou
     render(<ProjectGraph t={t} usePanelInfo={usePanelInfo} useWorkspaces={selector => selector(workspaceSnapshot)}
       useProjectGraphSelection={selector => selector(workspaceId)} useProjectView={selector => selector(view)}
       useProjectCamera={selector => selector(defaultGraphCamera)} sessionId={undefined} inputActions={undefined}
+      useInput={selector => selector(undefined)} transcript={null}
+      useSessionStatus={selector => selector(new Map())}
       useWorkbenchSnapshot={selector => selector(disabledWorkbench)}
       workbench={{ openHistory: vi.fn(), openSession: vi.fn(), retry: vi.fn() }}
       publishInboxCount={publishInboxCount} readGraph={readGraph} closeHistory={vi.fn()} closeProjectView={vi.fn()}

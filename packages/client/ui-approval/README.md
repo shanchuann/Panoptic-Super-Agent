@@ -22,6 +22,8 @@ Focus the approval detail region to approve with Enter or reject with Escape. Th
 
 When offered, **Always allow** is the highlighted primary button. Otherwise, the current-request allow action is primary. Enter in the detail region always grants the limited scope: once for a tool approval, or the current session for CUA. Persistent access requires explicitly activating Always allow. The shortcut reference uses Allow because the caller supplies that scope.
 
+The card shows when a decision is being submitted and confirms submission while it awaits the result. If submission fails, retry requires the same request to remain answerable.
+
 <a id="model-experience"></a>
 ## Model Experience
 
