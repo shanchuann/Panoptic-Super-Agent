@@ -7020,7 +7020,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectTeamCommand',
-    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n};',
+    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'route-message\';\n    readonly text: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n};',
   },
   {
     name: 'ProjectTeamCommandResult',

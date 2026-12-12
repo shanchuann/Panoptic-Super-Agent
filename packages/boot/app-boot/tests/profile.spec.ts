@@ -280,6 +280,30 @@ describe('loadProfile', () => {
     expect(profile.layers.map(layer => layer.packageName)).toEqual(['bundle-a'])
   })
 
+  it('keeps PCS collaboration on profile reload without editing the web manifest', () => {
+    const web = '@deepseek-ai/dsh-web-app'
+    const team = '@deepseek-ai/dsh-experimental-agent-team-profile'
+    const anchor = stageInstallation({ [web]: { patch: '[]\n' }, [team]: { patch: '[]\n' } })
+    writeFileSync(join(dirname(anchor), 'node_modules', web, 'workbench.patch.yml'), '- id: agent-team\n  disabled: false\n')
+    const home = tmp()
+    const dir = resolveProfileDir('web', home)
+    initProfile(dir, [web])
+    const load = () => loadProfileDirectory('t', dir, anchor).layers
+    vi.stubEnv('PANOPTIC_STANDALONE', '1')
+    vi.stubEnv('PCS_COLLABORATION', undefined)
+    try {
+      expect(loadProfile('t', 'web', anchor, home).layers.map(layer => layer.packageName)).toEqual([web, team])
+      expect(load()[1]?.patches).toMatchObject([{ id: 'agent-team', disabled: false }])
+      vi.stubEnv('PCS_COLLABORATION', '0')
+      expect(load()).toHaveLength(1)
+      vi.stubEnv('PCS_COLLABORATION', undefined)
+      vi.stubEnv('PANOPTIC_STANDALONE', undefined)
+      expect(load()).toHaveLength(1)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('resolves each dsh.profile.bundles entry to its patch layer in order, plus the user layer', () => {
     const anchor = stageInstallation({
       'bundle-a': { patch: '- insert:\n    - id: a\n      name: pkg-a\n' },

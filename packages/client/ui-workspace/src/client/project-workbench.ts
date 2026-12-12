@@ -80,6 +80,14 @@ export interface WorkbenchSource {
 }
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Reveal a successful owner handoff in the current project's chat.
+     * @param workspaceId - Workspace that accepted the message.
+     * @mode emit
+     */
+    'workspace/team-message-sent'(workspaceId: WorkspaceId): void
+  }
   interface Context {
     /** Collaboration data and availability from the optional provider. */
     projectWorkbench: WorkbenchSource

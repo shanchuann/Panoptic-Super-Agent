@@ -175,6 +175,8 @@ The `agentTeam` Session projection publishes the Lead Session's durable roster i
 
 The [Web UI](../client-ui-agent-team/README.md) reads the shared Session projections and overlays activity from Session status. Task creation and updates belong to Team agents through the service and model tools. The `./client` export supplies browser-safe roster, task, and projection types.
 
+The owner can route a text request to one idle Workspace Write member. The Host matches the first recognized operation to an exact specialist name, then to a unique role description. Ambiguity and missing matches stop delivery. Explicit recipients can also receive messages while running. The project audit records the handoff and skill.
+
 In the project workbench, members created through the Team tool inherit the owner’s team preset. The owner can select a preset when creating a native member or changing an idle member. Full access retains the project’s Run and recovery guards. The owner’s member command uses `workbenchMemberProvider`, a native continuable child provider whose default name is `spawn`. The command rejects an unavailable or non-continuable provider before reserving a member. The member’s recorded role is included verbatim in its system prompt. Team task commands include the mapped project task’s acceptance criteria in the returned description.
 
 ## Model Experience

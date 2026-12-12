@@ -35,6 +35,7 @@
     "lib/index.js",
     "lib/startup.js",
     "cordis.patch.yml",
+    "workbench.patch.yml",
     "presets/standard.patch.yml",
     "presets/ptc.patch.yml",
     "presets/minimal.patch.yml",

@@ -163,6 +163,58 @@ const workbenchOptions = {
   extraInstallAnchors: [fileURLToPath(new URL(teamProfile + 'package.json', import.meta.url))],
 }
 
+it('routes a draft to the writer from the shared composer and shows the reply in team chat', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const provider = 'project-writer-fixture'
+  const prompt = 'Draft a welcome note.'
+  const reply = 'Welcome to the writing team.'
+  const respond = (request: GenerateOptions) => {
+    if (request.messages.some(row => row.role === 'user' && JSON.stringify(row.content).includes(prompt))
+      && !request.messages.some(row => row.role === 'tool' && String(row.toolCallId) === 'return-draft')) {
+      return toolCallResponse('return-draft', 'send_message', { target: 'lead', message: reply })
+    }
+    return textResponse('Acknowledged.')
+  }
+  const adapter = new MockAdapter(Array.from({ length: 10 }, () => respond))
+  host.ctx.effect(() => host.ctx.llm.registerAdapter([provider], adapter))
+  await host.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Editorial team')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1260)
+  await page.goto(host.authenticatedUrl)
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+  const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+  await workbench.getByRole('button', { name: 'Create member' }).click()
+  const form = page.getByRole('dialog', { name: 'Create member' })
+  await form.getByRole('button', { name: 'Writer', exact: true }).click()
+  await form.getByRole('button', { name: 'Create member' }).click()
+  await form.waitFor({ state: 'hidden' })
+  const lead = host.ctx.agents.get(sessionId)
+  if (!lead) throw new Error('Missing project Lead')
+  await expect.poll(() => host.ctx.agentTeams.listMembers(lead).find(row => row.name === 'writer')?.status).toBe('inactive')
+  await page.getByRole('button', { name: 'Back to graph', exact: true }).click()
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await composer.pressSequentially('@auto')
+  await page.getByText('Auto-route', { exact: true }).first().click()
+  await composer.pressSequentially(prompt)
+  await composer.press('Enter')
+  const chat = workbench.getByRole('region', { name: 'Team chat' })
+  await chat.getByText(prompt, { exact: true }).waitFor()
+  await chat.getByText(reply, { exact: true }).waitFor()
+  expect(host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'team-command.route-message.M1.rules.writer', actor: 'local-owner', sessionId,
+  }))
+  await workbench.getByRole('button', { name: 'Auto-route' }).click()
+  await composer.pressSequentially('Translate into Spanish.')
+  await composer.press('Enter')
+  await page.getByText(/No unique idle Workspace Write specialist/).first().waitFor()
+  expect(await composer.textContent()).toContain('Translate into Spanish.')
+  expect(adapter.requests.some(item => JSON.stringify(item.messages).includes('Translate into Spanish.'))).toBe(false)
+}, 90_000)
+
 it('lets a project owner create native members and assign a mapped task from the browser', async () => {
   const host = await launchWebScaffold({ ...workbenchOptions, extraOverlayPath: [...workbenchOptions.extraOverlayPath,
     fileURLToPath(new URL('./workbench-member-limit.overlay.yml', import.meta.url))] })

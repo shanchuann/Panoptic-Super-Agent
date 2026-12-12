@@ -21,6 +21,14 @@ function exitCode(argv: string[], manageDesktopProfile = false): number {
 afterEach(() => { vi.restoreAllMocks() })
 
 describe('parseDshArgs', () => {
+  it('shares the web profile between PCS and the old collaboration command', () => {
+    const pcs = (args: string[]) => parseDshArgs(args, '1.2.3', false, 'pcs')
+    expect(pcs([])).toEqual(parse(['web']))
+    expect(pcs(['workbench', '--no-open'])).toEqual(pcs(['--no-open']))
+    expect(pcs(['--no-open'])).toEqual(parse(['web', '--no-open']))
+    expect(pcs(['--profile', 'workbench'])).toEqual(parse(['workbench']))
+  })
+
   it('routes profile boots and shorthand, handing the rest to the app', () => {
     expect(parse(['--profile', 'tui'])).toEqual({ mode: 'profile', profile: 'tui', patches: [], args: [] })
     expect(parse(['--profile', 'tui', '--patch', 'a.yml', '--patch', 'b.yml']))

@@ -33,7 +33,7 @@ kind: "package-bundle"
 
 ### 协作工作台
 
-协作工作台默认关闭。在 PCS Web 配置的插件页启用实验性 Agent Teams 包，再从检出目录运行 `pnpm run start:web -- --port 3080 --patch ./packages/bundle/web-app/workbench.patch.yml`。进入项目后，从左栏打开工作台，即可查看团队成员、协作事件和任务，并继续使用同一个项目对话输入框。退出 PCS，下一次启动时省略该补丁即可关闭工作台入口。
+PCS 的标准 Web 配置加载团队组合包和 `workbench.patch.yml`。可以从工作区左栏打开协作工作台，也可以在主输入框的 `@` 菜单中选择「自动分发」。启动前设置 `PCS_COLLABORATION=0` 可停用自动加载。手动安装的组合包仍按原有配置生效。
 
 ### 启动 Web GUI
 

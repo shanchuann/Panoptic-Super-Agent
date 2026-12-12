@@ -39,6 +39,7 @@ describe('team member addressing source', () => {
       position: 'leading', query: '', drilled: false, signal: AbortSignal.timeout(1000),
     })
     expect(candidates).toEqual([
+      { name: 'auto:team', value: 'auto:team', label: 'Auto-route', section: 'Member' },
       { name: 'Lead', value: LEAD, label: 'Lead', section: 'Lead', description: 'Idle' },
       { name: 'Researcher', value: MEMBER, label: 'Researcher', section: 'Member', description: 'Running' },
     ])
@@ -55,6 +56,16 @@ describe('team member addressing source', () => {
     expect(f.teamCommand).toHaveBeenCalledWith({
       workspaceId: WORKSPACE,
       command: { kind: 'send-message', memberId: MEMBER, text: 'please review this' },
+    }, expect.any(AbortSignal))
+  })
+
+  it('asks the Host to select one member without forwarding the address token', async () => {
+    const f = await fixture()
+    const claim = await f.source().matchClaim?.({ sessionId: LEAD }, '@auto:team', AbortSignal.timeout(1000))
+    expect(claim?.token).toBe('@auto:team ')
+    await expect(claim?.submit('Draft a report.', new Context(), [])).resolves.toEqual({ kind: 'success' })
+    expect(f.teamCommand).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE, command: { kind: 'route-message', text: 'Draft a report.' },
     }, expect.any(AbortSignal))
   })
 
