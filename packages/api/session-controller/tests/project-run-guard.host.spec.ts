@@ -25,13 +25,12 @@ async function fixture() {
     },
   } as never)
   const register = () => () => {}
-  ctx.provide('tools', { register, guard: register } as never)
+  ctx.provide('tools', { register } as never)
   ctx.provide('systemPrompt', {
     section: register, context: register,
     getSectionOrder: () => 0, getContextOrder: () => 0,
   } as never)
   ctx.provide('sessionQuery', {} as never)
-  ctx.provide('sessionProjections', { snapshot: () => ({ values: {} }) } as never)
   ctx.provide('fs', {} as never)
   ctx.provide('workingDirectory', {} as never)
   await installProjectConversation(ctx, agent)

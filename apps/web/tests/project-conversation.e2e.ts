@@ -164,13 +164,12 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   return await settled
 }
 
-it('answers a project clarification and reviews the brief before executing the plan', async () => {
+it('answers a project clarification and opens the existing plan review without redundant operation prompts', async () => {
   const brief = '# Delivery review\n\nGoal: save the handoff.\n\nConstraints: use plain text.\n\nExclusions: no deployment.\n\nAcceptance: the handoff file contains the agreed text.'
   const adapter = new ProjectAdapter([
     { name: 'ask_user_question', args: { questions: [{
       id: 'delivery', question: 'Which delivery format?', options: [{ label: 'Plain text' }, { label: 'JSON' }],
     }] } },
-    { name: 'write', args: { file_path: 'premature.txt', content: 'This must not run.' } },
     { name: 'exit_plan_mode', args: { plan: brief } },
     recoveryPlan,
     startTask,
@@ -202,9 +201,7 @@ it('answers a project clarification and reviews the brief before executing the p
   await approve.waitFor({ timeout: 15_000 })
   expect(await page.locator('[data-approval-key]').count()).toBe(0)
   expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('Plain text')
-  expect(JSON.stringify(adapter.requests[2]?.messages)).toContain('Review the plan and leave plan mode before making project changes.')
   expect(host.ctx.workspaceRegistry.projects.context(workspace.id).plan).toBeUndefined()
-  await expect(stat(join(workspace.path, 'premature.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
   const output = join(workspace.path, 'handoff.txt')
   await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' })
   await approve.click()

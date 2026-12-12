@@ -82,9 +82,6 @@
       "path": "../../preset/agent-preset-registry"
     },
     {
-      "path": "../../plan/plan-mode"
-    },
-    {
       "path": "../../session/session-persistence"
     },
     {
