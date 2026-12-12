@@ -45,7 +45,7 @@ const ctx = await boot('dsh', resolveConfigPath(argv[2], process.env.DSH_SNAPSHO
 <a id="profiles"></a>
 ### Profiles
 
-The standalone PCS `web` profile includes the collaboration bundle when the Web app is present. Startup and reload resolve the same layers before user overrides, without modifying the profile manifest.
+The standalone PCS `web` profile includes the collaboration bundle when the Web app is present. Startup and reload resolve the same layers before user overrides, without modifying the profile manifest. Only the launching environment may set `PCS_HOME`, `PANOPTIC_STANDALONE` or `PCS_COLLABORATION`.
 
 Import profile and bundle declaration types from [`@deepseek-ai/dsh-package-manifest`](../../util/package-manifest/README.md). App-boot adapts `DshPackageManifest` to `ProfileManifest` with optional package identity because local profiles need no published version. App-boot owns profile loading, JSON validation, and resolved runtime data.
 

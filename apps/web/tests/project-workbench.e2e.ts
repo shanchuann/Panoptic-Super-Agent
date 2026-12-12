@@ -164,7 +164,9 @@ const workbenchOptions = {
 }
 
 it('routes a draft to the writer from the shared composer and shows the reply in team chat', async () => {
-  const host = await launchWebScaffold(workbenchOptions)
+  const host = await launchWebScaffold({ ...workbenchOptions, extraOverlayPath: [...workbenchOptions.extraOverlayPath,
+    fileURLToPath(new URL('../../../packages/bundle/web-app/pcs-team.patch.yml', import.meta.url)),
+  ] })
   onTestFinished(() => host.close())
   const provider = 'project-writer-fixture'
   const prompt = 'Draft a welcome note.'

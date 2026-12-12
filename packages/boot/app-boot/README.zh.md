@@ -45,7 +45,7 @@ const ctx = await boot('dsh', resolveConfigPath(argv[2], process.env.DSH_SNAPSHO
 <a id="profiles"></a>
 ### Profile
 
-PCS 独立应用的 `web` 配置包含 Web 应用时同时加载协作组合包。启动和重载都在用户覆盖项之前解析相同的配置层，保留原始清单。
+PCS 独立应用的 `web` 配置包含 Web 应用时同时加载协作组合包。启动和重载都在用户覆盖项之前解析相同的配置层，保留原始清单。只有启动环境可以设置 `PCS_HOME`、`PANOPTIC_STANDALONE` 和 `PCS_COLLABORATION`。
 
 Profile 与组合包的声明类型从 [`@deepseek-ai/dsh-package-manifest`](../../util/package-manifest/README.zh.md) 导入。App-boot 将 `DshPackageManifest` 适配为包身份可选的 `ProfileManifest`，因为本地 profile 无需发布版本。App-boot 负责 profile 加载、JSON 校验和解析后的运行时数据。
 

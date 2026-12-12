@@ -285,6 +285,8 @@ describe('loadProfile', () => {
     const team = '@deepseek-ai/dsh-experimental-agent-team-profile'
     const anchor = stageInstallation({ [web]: { patch: '[]\n' }, [team]: { patch: '[]\n' } })
     writeFileSync(join(dirname(anchor), 'node_modules', web, 'workbench.patch.yml'), '- id: agent-team\n  disabled: false\n')
+    writeFileSync(join(dirname(anchor), 'node_modules', web, 'pcs-team.patch.yml'),
+      '- id: tool-agent-team\n  config:\n    membersOnly: true\n')
     const home = tmp()
     const dir = resolveProfileDir('web', home)
     initProfile(dir, [web])
@@ -293,7 +295,9 @@ describe('loadProfile', () => {
     vi.stubEnv('PCS_COLLABORATION', undefined)
     try {
       expect(loadProfile('t', 'web', anchor, home).layers.map(layer => layer.packageName)).toEqual([web, team])
-      expect(load()[1]?.patches).toMatchObject([{ id: 'agent-team', disabled: false }])
+      expect(load()[1]?.patches).toMatchObject([
+        { id: 'agent-team', disabled: false }, { id: 'tool-agent-team', config: { membersOnly: true } },
+      ])
       vi.stubEnv('PCS_COLLABORATION', '0')
       expect(load()).toHaveLength(1)
       vi.stubEnv('PCS_COLLABORATION', undefined)

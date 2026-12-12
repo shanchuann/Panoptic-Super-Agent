@@ -15,6 +15,16 @@ const skills = {
 }
 
 type Skill = keyof typeof skills
+// Only verbs select an operation. Role names and subjects such as "code" can describe a member.
+const actions: Record<Skill, RegExp> = {
+  translator: /翻译|译成|译为|英译|中译|\btranslate\b/iu,
+  editor: /编辑|改写|润色|校对|精简|修订|\b(?:edit|revise|rewrite|proofread|polish)\b/iu,
+  reviewer: /评审|审查|审阅|审稿|核查|\b(?:review|critique|audit)\b/iu,
+  researcher: /调研|研究|检索|查找|搜集|收集资料|\b(?:research|investigate|find sources)\b/iu,
+  developer: /编程|开发|实现|修复|写代码|写测试|\b(?:develop|implement|debug|fix|write (?:code|tests?))\b/iu,
+  analyst: /数据分析|分析数据|统计|\banaly[sz]e data\b/iu,
+  writer: /写作|撰写|起草|创作|写一|写份|写篇|\b(?:write|compose)\b|^\s*(?:please\s+)?draft\b/iu,
+}
 type Route = { member: TeamMemberView; skill: Skill | 'named'; decidedBy: 'owner' | 'rules' }
 
 /**
@@ -25,8 +35,8 @@ type Route = { member: TeamMemberView; skill: Skill | 'named'; decidedBy: 'owner
 export function routeTask(text: string): Skill | undefined {
   let first: Skill | undefined
   let offset = Infinity
-  for (const skill of Object.keys(skills) as Skill[]) {
-    const at = text.search(skills[skill])
+  for (const skill of Object.keys(actions) as Skill[]) {
+    const at = text.search(actions[skill])
     if (at >= 0 && at < offset) {
       first = skill
       offset = at

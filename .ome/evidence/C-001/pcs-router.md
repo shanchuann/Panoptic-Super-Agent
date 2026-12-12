@@ -16,3 +16,9 @@
 - pnpm exec vitest run --maxWorkers=2 apps/cli/tests/args.spec.ts packages/boot/app-boot/tests/profile.spec.ts packages/experimental/agent-team packages/experimental/client-ui-agent-team packages/client/ui-workspace 覆盖 28 个文件，773 项通过。包括 21 个分类样例，以及角色冲突、忙碌、完全权限和点名。
 - 设置 DSH_SNAPSHOT=replay，运行 pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts apps/web/tests/project-board.e2e.ts apps/web/tests/project-inbox.e2e.ts apps/web/tests/project-workbench.e2e.ts，4 个文件共 30 项通过。首次图谱回放因返回按钮位于页头而超时，修正定位后单例和四文件均通过。脚本模型回放验证从主输入框选择自动分发、写作成员回稿、群聊收件人、缺少翻译成员时保留草稿与审计。
 - pnpm run gen-cordis-api 首次报告客户端事件缺少文档归属，登记后重跑生成 125 个产物，更新 1 个。pnpm run doc-sync 首轮 33 项通过、10 项失败。CLI 帮助、文档预算和目录检查通过。修订后 pnpm run verify-export-jsdoc、pnpm run verify-package-readme-summaries 和 8 对改动文档的 verify-translation-pairing 通过。根目录存在失效的 Vue 链接，改用 pnpm --dir website run build 构建通过。其余七类与 [M4 记录](../C-002c/m4-doc-sync-final-acceptance.md)一致，未修改无关文档。
+
+## PR #137 复验
+
+- PCS 专用覆盖项将团队工具限制在成员会话。普通 Lead 保留按 agent_id 追问的通道，不能通过 spawn_teammate 创建团队成员。启动标志只接受启动进程的值。自动分发按操作词判断，不用角色名或被操作的名词决定收件人。
+- pnpm exec vitest run --maxWorkers=2 packages/boot/app-boot/tests/app-boot.spec.ts packages/boot/app-boot/tests/profile.spec.ts packages/experimental/agent-team/tests/routers.spec.ts packages/experimental/tool-agent-team/tests/tool-team.spec.ts 共 4 个文件、187 项通过。生成配置目录后，verify-config-catalog、verify-package-readme-summaries 和 3 对文档配对检查通过。
+- Windows 主检出并行构建和回放挂起。独立检出安装在子进程阶段挂起，首次回放缺少 Web 产物。使用已链接的锁定依赖直接执行 Host 和客户端编译、tsdown 和 Vite，桌面打包进程未正常退出。DSH_SNAPSHOT=replay 下运行 node node_modules/vitest/vitest.mjs run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts -t 'routes a draft'，1 项通过、6 项未选中。没有发起真实模型请求。

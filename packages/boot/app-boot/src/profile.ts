@@ -704,7 +704,7 @@ export function loadProfileDirectory(
       const patchPaths = [...bundlePatchPaths(packageDir, bundle)]
       if (unified && packageName === team) {
         const webDir = resolveBundleDir(binName, web, installAnchor, dir)
-        patchPaths.push(join(webDir, 'workbench.patch.yml'))
+        patchPaths.push(join(webDir, 'workbench.patch.yml'), join(webDir, 'pcs-team.patch.yml'))
       }
       const patches = patchPaths.flatMap(patchPath => loadOverlayPatches(binName, patchPath))
       layers.push({ packageName, packageDir, patchPaths, patches })
