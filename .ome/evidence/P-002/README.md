@@ -12,3 +12,7 @@
 ## 适用范围
 
 此场景验证卡片点击和交互记录。它没有覆盖模型提前写入的情况。正式计划与用户确认的版本绑定、提前写入拦截、过期计划和 PTC 嵌套调用测试列入[下一阶段](../../PLAN.md)。在这些判据通过前，不能将计划模式作为只读权限保证。
+
+## 与工作台合流后的回放
+
+2026-12-12 在 Windows 运行 `pnpm run build`，10 项通过。设置 `DSH_SNAPSHOT=replay`，运行 `pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts apps/web/tests/project-board.e2e.ts apps/web/tests/project-inbox.e2e.ts apps/web/tests/project-workbench.e2e.ts`，4 个文件、29 项通过。没有向真实模型提交提示。M5 仍为 0/18。
