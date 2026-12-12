@@ -139,6 +139,15 @@ export class SessionInputShell implements SessionInput {
       if (span.draftRev !== this.rev) return false
       return this.draftEditor.insertAsyncText(span, text)
     },
+    selectCommand: async (token, signal) => {
+      const { phase, draft, attachmentIds, draftRev } = this.snapshot
+      if (this.disposed || signal.aborted || phase !== 'plain' || draft !== '' || attachmentIds.length > 0) return false
+      const claim = await this.deps.inputTriggers?.()?.resolveClaim(token, signal)
+      if (signal.aborted || claim === undefined || this.disposed || this.snapshot.attachmentIds.length > 0
+        || !this.applyClaim(claim, { start: 0, end: 0, draftRev }, false)) return false
+      this.focus()
+      return true
+    },
     setDraft: (text) => { this.setDraft(text) },
     persistDraft: () => { this.persistCurrentDraft() },
     addAttachments: ids => this.addAttachments(ids),

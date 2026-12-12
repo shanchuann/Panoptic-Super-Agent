@@ -19,11 +19,15 @@ export type SessionGroupBy = 'workspace' | 'workspace-tree' | 'flat'
 /** Session order: saved manual positions or current recency. */
 export type SessionOrderBy = 'manual' | 'updated'
 
+/** Primary Workbench tab, retained while its Session changes. */
+export type WorkbenchTab = 'team' | 'lead' | 'activity'
+
 /** One project canvas view. Clearing the selection returns to the graph. */
 export interface ProjectView {
   readonly workspaceId: WorkspaceId
   readonly kind: 'graph' | 'board' | 'timeline' | 'inbox' | 'workbench'
   readonly returnTo?: 'workbench'
+  readonly workbenchTab?: WorkbenchTab
 }
 
 /** Workspace browser viewing state persisted across surface remounts and reloads. */

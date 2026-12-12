@@ -19,7 +19,7 @@ import type { SessionWorkbenchPermissionRequest, SessionWorkbenchRecords, Sessio
 import { ProjectInbox, type ProjectInboxCount } from './ProjectInbox.tsx'
 import { buildProjectBoard } from './project-board.ts'
 import { buildProjectInbox } from './project-inbox.ts'
-import type { ProjectView } from './stores.ts'
+import type { ProjectView, WorkbenchTab } from './stores.ts'
 import css from './ProjectGraph.module.css'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import toolbar from './ProjectToolbar.module.css'
@@ -43,7 +43,9 @@ type GraphFace = {
   workbench: {
     execute?: (request: WorkspaceTeamCommandRequest, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
     openHistory: (workspaceId: WorkspaceId) => void
+    selectTab: (tab: WorkbenchTab) => void
     openSession: (session: SessionTarget, seq?: number) => void
+    returnToLead?: (lead: NonNullable<PropsRuntime<'conversation.projectGraph'>['sessionId']>) => void
     retry: (workspaceId: WorkspaceId) => void
     readRecords?: (workspaceId: WorkspaceId, signal: AbortSignal) => Promise<SessionWorkbenchRecords | null>
     setPermission?: (request: SessionWorkbenchPermissionRequest, signal: AbortSignal) => Promise<void>
@@ -56,7 +58,8 @@ type GraphFace = {
 }
 
 type GraphProps = PropsLocale<'projectGraph'> & InjectFace<Omit<GraphFace, 'hooks'>>
-  & PropsHooks<GraphFace['hooks']> & Pick<PropsRuntime<'conversation.projectGraph'>, 'inputActions' | 'usePanelInfo' | 'sessionId'>
+  & PropsHooks<GraphFace['hooks']> & Pick<PropsRuntime<'conversation.projectGraph'>,
+    'inputActions' | 'useInput' | 'usePanelInfo' | 'useSessionStatus' | 'sessionId' | 'transcript'>
   & { useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot> }
 type Translate = GraphProps['t']
 type GraphNode = ProjectHistoryNode & {
@@ -291,7 +294,8 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  */
 export function ProjectGraph({
   t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, useWorkbenchSnapshot, updateCamera, usePanelInfo,
-  sessionId, inputActions, closeHistory, closeProjectView, openConversation, readGraph, publishInboxCount, workbench,
+  sessionId, inputActions, useInput, useSessionStatus, transcript, closeHistory, closeProjectView,
+  openConversation, readGraph, publishInboxCount, workbench,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
@@ -304,7 +308,9 @@ export function ProjectGraph({
   const history = usePanelInfo(info => sessionId !== undefined && info.projectHistory?.sessionId === sessionId
     ? info.projectHistory : undefined)
   const historyOpen = history !== undefined
-  const inspectingWorkbenchHistory = historyOpen && view?.kind === 'workbench'
+  const draftTarget = useInput(input => input?.claim?.name === 'team-message' ? input.claim.token.trim() : undefined)
+  const canAddress = useInput(input => input?.phase === 'plain' && input.draft === '' && input.attachmentIds.length === 0)
+  const inspectingWorkbenchHistory = history?.inWorkbench === true && workbenchEnabled && view?.kind === 'workbench'
   const workspaceId = project?.workspaceId
   const viewKind = !historyOpen && view?.workspaceId === workspaceId ? view?.kind : undefined
   const [loaded, setLoaded] = useState<GraphView>()
@@ -313,7 +319,7 @@ export function ProjectGraph({
   const [retrying, setRetrying] = useState(false)
   const [referenceFailed, setReferenceFailed] = useState(false)
   const readRecords = workbench.readRecords
-  const workbenchOpen = workbenchEnabled && viewKind === 'workbench'
+  const workbenchOpen = workbenchEnabled && view?.kind === 'workbench' && view.workspaceId === workspaceId
   useEffect(() => {
     if (!workbenchOpen || workspaceId === undefined || readRecords === undefined) return
     const abort = new AbortController()
@@ -416,10 +422,21 @@ export function ProjectGraph({
       }}>{t(retrying ? 'retrying' : 'retry')}</Button>
     </div>
   )
-  if (workbenchEnabled && view?.kind === 'workbench' && !historyOpen) {
+  if (workbenchEnabled && view?.kind === 'workbench' && (!historyOpen || inspectingWorkbenchHistory)) {
     const read: WorkbenchRead = workspaceId === view.workspaceId ? workbenchRead ?? { status: 'loading' } : { status: 'unavailable' }
     const { setPermission, grantWrite, execute } = workbench
+    const currentRecords = records?.id === view.workspaceId ? records.data : undefined
+    const lead = currentRecords?.lead
+    const { returnToLead } = workbench
     return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
+      transcript={transcript} useSessionStatus={useSessionStatus} {...draftTarget === undefined ? {} : { draftTarget }}
+      view={view.workbenchTab ?? 'team'} setView={workbench.selectTab}
+      {...history === undefined ? {} : {
+        history: { sessionId: history.sessionId, close: lead === undefined || returnToLead === undefined
+          ? closeHistory : () => { returnToLead(lead) } },
+      }}
+      {...!historyOpen && inputActions !== undefined && canAddress && sessionId === lead
+        ? { addressMember: (name, signal) => inputActions.selectCommand(`@${name}`, signal) } : {}}
       {...setPermission === undefined ? {} : {
         setPermission: (selection, signal) => setPermission({ workspaceId: view.workspaceId, ...selection }, signal),
       }}
@@ -429,7 +446,7 @@ export function ProjectGraph({
       {...grantWrite === undefined ? {} : {
         grantWrite: (request, signal) => grantWrite({ workspaceId: view.workspaceId, ...request }, signal),
       }}
-      {...records !== undefined && records.id === view.workspaceId ? { projectRecords: records.data } : {}}
+      {...currentRecords === undefined ? {} : { projectRecords: currentRecords }}
       read={read} projectCards={board.byTask} onBack={closeProjectView} openHistory={() => { workbench.openHistory(view.workspaceId) }}
       openSession={workbench.openSession} openRecord={(position, seq) => {
         const item = nodes.find(node => node.id === 'task:' + String(position))
@@ -467,7 +484,7 @@ export function ProjectGraph({
   return (
     <main className={css.page} aria-label={t('graph')}>
       {historyOpen && <ProjectToolbar leading={<>
-        <Button variant="outline" className={toolbar.button} onClick={closeHistory}>{t(inspectingWorkbenchHistory ? 'workbenchReturn' : 'back')}</Button>
+        <Button variant="outline" className={toolbar.button} onClick={closeHistory}>{t('back')}</Button>
         {node !== undefined && <strong className={toolbar.title}>{node.label}</strong>}
       </>} trailing={node !== undefined && <Button variant="outline" className={toolbar.button} onClick={reference}>{t('reference')}</Button>} />}
       {historyOpen && referenceFailed && <span role="status">{t('referenceUnavailable')}</span>}

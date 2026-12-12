@@ -46,8 +46,9 @@ export interface UiWorkspace {
    * Select a Session and show its Conversation as one UI navigation action.
    * @param target - known Session identity or durable direct-parent subagent address to display.
    * @param seq - event to locate in the project conversation canvas, when provided.
+   * @param inWorkbench - keep the workbench visible when opening the history.
    */
-  openSession(target: SessionTarget, seq?: number | null): void
+  openSession(target: SessionTarget, seq?: number | null, inWorkbench?: true): void
   /**
    * Connect a Workspace and open its Session unless a later navigation supersedes it.
    * @param workspaceId - target Workspace.
@@ -302,10 +303,11 @@ class UiWorkspaceService extends Service implements UiWorkspace {
     }
   }
 
-  openSession(target: SessionTarget, seq?: number | null): void {
+  openSession(target: SessionTarget, seq?: number | null, inWorkbench?: true): void {
     this.primaryWorkspace = undefined
-    this.replaceMain(target, this.lifetime.signal, 'reveal', seq === undefined ? undefined : (sessionId) => {
-      this.ctx.layout.locateProjectHistory({ sessionId, seq })
+    const navigation = AbortSignal.any([this.ctx.layout.beginNavigation(), this.lifetime.signal])
+    this.replaceMain(target, navigation, 'reveal', seq === undefined ? undefined : (sessionId) => {
+      this.ctx.layout.locateProjectHistory({ sessionId, seq, ...inWorkbench === undefined ? {} : { inWorkbench } })
     })
   }
 

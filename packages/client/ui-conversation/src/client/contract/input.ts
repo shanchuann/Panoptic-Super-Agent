@@ -267,6 +267,13 @@ export interface InputActions {
    * @returns false when the draft changed or submission locked the editor.
    */
   insertText(text: string, span: TokenSpan): boolean
+  /**
+   * Place a registered command chip in an empty draft and focus the editor.
+   * @param token - command spelling without its argument separator.
+   * @param signal - cancellation for this editor action.
+   * @returns whether the command was resolved and the draft still accepted it.
+   */
+  selectCommand(token: string, signal: AbortSignal): Promise<boolean>
   /** Replace the whole draft with plain text, removing inline reference chips. */
   setDraft(text: string): void
   /** Write the current semantic document through the mounted persistence callback. */

@@ -47,7 +47,7 @@ import {
 } from './contract/slots.ts'
 import { createWorkspaceShortcutControls, installWorkspaceShortcuts } from './shortcuts.ts'
 import { UiWorkspaceService } from './navigation.ts'
-import { createWorkspaceViewStore, type ProjectView } from './stores.ts'
+import { createWorkspaceViewStore, type ProjectView, type WorkbenchTab } from './stores.ts'
 import { WorkspaceBrowser } from './rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionMenuItem, ArchiveSessionRowButton, SessionArchiveConfirmDialog } from './session-actions/ArchiveSession.tsx'
 import { derive } from './session-actions/derived.ts'
@@ -173,7 +173,10 @@ export function apply(ctx: Context): void {
   }
   const closeProjectView = (): void => {
     const view = projectView.getSnapshot()
-    projectView.set(view?.returnTo === 'workbench' ? { workspaceId: view.workspaceId, kind: 'workbench' } : undefined)
+    projectView.set(view?.returnTo === 'workbench' ? {
+      workspaceId: view.workspaceId, kind: 'workbench',
+      ...view.workbenchTab === undefined ? {} : { workbenchTab: view.workbenchTab },
+    } : undefined)
   }
   const openProjectView = (kind: ProjectView['kind']): void => {
     const items = workspaces.list.getSnapshot().items
@@ -197,7 +200,10 @@ export function apply(ctx: Context): void {
       const publish = (snapshot: WorkbenchSnapshot): void => {
         workbenchSnapshot.set(snapshot)
         const view = projectView.getSnapshot()
-        if (!snapshot.enabled && (view?.kind === 'workbench' || view?.returnTo === 'workbench')) projectView.set(undefined)
+        if (!snapshot.enabled && (view?.kind === 'workbench' || view?.returnTo === 'workbench')) {
+          projectView.set(undefined)
+          if (ctx.layout.panelInfo.getSnapshot().projectHistory?.inWorkbench === true) ctx.layout.locateProjectHistory()
+        }
       }
       workbenchCtx.effect(() => {
         const refresh = (): void => { publish(source.getSnapshot()) }
@@ -241,8 +247,19 @@ export function apply(ctx: Context): void {
           graphCtx.layout.locateProjectHistory()
         },
         workbench: {
-          openHistory: (workspaceId: WorkspaceId) => { projectView.set({ workspaceId, kind: 'timeline', returnTo: 'workbench' }) },
-          openSession: (session: SessionTarget, seq?: number) => { uiWorkspace.openSession(session, seq ?? null) },
+          openHistory: (workspaceId: WorkspaceId) => {
+            const view = projectView.getSnapshot()
+            if (view?.workspaceId === workspaceId) projectView.set({ ...view, kind: 'timeline', returnTo: 'workbench' })
+          },
+          selectTab: (tab: WorkbenchTab) => {
+            const view = projectView.getSnapshot()
+            if (view?.kind === 'workbench') projectView.set({ ...view, workbenchTab: tab })
+          },
+          openSession: (session: SessionTarget, seq?: number) => { uiWorkspace.openSession(session, seq ?? null, true) },
+          returnToLead: (lead: SessionId) => {
+            uiWorkspace.openSession(lead)
+            graphCtx.layout.locateProjectHistory()
+          },
           retry: (workspaceId: WorkspaceId) => { graphCtx.get('projectWorkbench')?.retry(workspaceId) },
           readRecords: readWorkbenchRecords,
           grantWrite: async (request: SessionWorkbenchWriteGrantRequest, signal: AbortSignal) => {

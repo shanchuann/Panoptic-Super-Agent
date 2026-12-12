@@ -37,6 +37,8 @@ Global panels occupy the root-scoped `main` keyed slot; `conversation` is the re
 
 Panoptic displays utility panels in an inset surface with a thin border. The project graph and project selection page use the full center track. Opening the project selection page preserves the current node title, history position, and reference for the return to the workspace.
 
+Project history navigation records the selected Session and event. A selection made within the collaboration workbench displays its transcript in that view.
+
 The single root-scoped `shell.bottom` slot spans the full width below the three columns. Its occupant controls its own height and visibility; the columns shrink by that height, and empty content reserves no space. Main-panel navigation preserves the bottom component. Column resize handles stop above it, while `shell.overlay` covers the whole frame. The default composition leaves this slot empty.
 
 <a id="window-chrome-seat"></a>

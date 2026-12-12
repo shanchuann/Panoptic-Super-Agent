@@ -1,6 +1,6 @@
 # Panoptic Super 开发任务计划
 
-当前阶段为 P-005 项目运行守卫。项目任务与运行域见 [P-001 证据](evidence/P-001/README.md)，执行账本、检查点与取消见 [P-003 证据](evidence/P-003/README.md)。正式 P1 范围以 [发布定义](design/p1-release.md) 为准。
+P-005 项目运行守卫已合入。端侧主线从 P-002 问询与计划确认继续。项目任务与运行域见 [P-001 证据](evidence/P-001/README.md)，执行账本、检查点与取消见 [P-003 证据](evidence/P-003/README.md)。正式 P1 范围以 [发布定义](design/p1-release.md) 为准。
 
 ## DSH 基座与首批二开
 

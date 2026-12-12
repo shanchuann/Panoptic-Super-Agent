@@ -26,8 +26,10 @@ export function ConversationContent(props: ConversationContentProps) {
     selectWorkspace, t, useFactorySlot, usePanelInfo, projectGraph,
   } = props
   const session = useSession(snapshot => snapshot)
-  const historyOpen = usePanelInfo?.(info =>
-    projectGraph === true && sessionId !== undefined && info.projectHistory?.sessionId === sessionId) === true
+  const history = usePanelInfo?.(info =>
+    projectGraph === true && sessionId !== undefined && info.projectHistory?.sessionId === sessionId ? info.projectHistory : undefined)
+  const historyOpen = history !== undefined
+  const workbenchHistory = history?.inWorkbench === true
   const Views = useFactorySlot('views', ConversationSessionView)
   const WidthControls = useFactorySlot('widthControls', NoConversationWidthControls)
   const [body, setBody] = useState<HTMLDivElement | null>(null)
@@ -206,9 +208,12 @@ export function ConversationContent(props: ConversationContentProps) {
         {projectGraph === true ? (
           <>
             <div className={css.projectCanvas} data-project-canvas>
-              {renderSlot('conversation.projectGraph', {})}
+              {renderSlot('conversation.projectGraph', {
+                transcript: sessionId === undefined || (historyOpen && !workbenchHistory)
+                  ? null : renderSlot('conversation.session', { view: 'chat', embeddedTranscript: true }),
+              })}
             </div>
-            {sessionId === undefined ? null : (
+            {sessionId === undefined || workbenchHistory ? null : (
               <div className={css.projectHistory} data-project-history data-conversation-scroll="" hidden={!historyOpen}>
                 {renderSlot('conversation.session', { view: 'chat' })}
               </div>

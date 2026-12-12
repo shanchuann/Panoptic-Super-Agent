@@ -35,6 +35,8 @@ export interface PanelInfo {
     readonly seq: number | null
     readonly request: number
     readonly node?: ProjectHistoryNode
+    /** Render the selected transcript within the collaboration workbench. */
+    readonly inWorkbench?: true
   } | undefined
 }
 

@@ -221,12 +221,19 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
     /** Conversation shell beneath its root-scoped main-panel entry. */
     'main.conversation': { kind: 'single'; scope: 'session-maybe' }
     /** Standalone project graph occupying the conversation viewport. */
-    'conversation.projectGraph': { kind: 'single'; scope: 'session-maybe' }
+    'conversation.projectGraph': {
+      kind: 'single'
+      scope: 'session-maybe'
+      owner: {
+        /** Current primary Session transcript, available to the active project view. */
+        transcript: ReactNode
+      }
+    }
     /** Strict per-Session Conversation body. */
     'conversation.session': {
       kind: 'single'
       scope: 'session'
-      owner: { view?: string }
+      owner: ConversationSessionOwnerProps
     }
     /** Resident navigation container, including when no Session is selected. */
     'conversation.header': { kind: 'single'; scope: 'session-maybe' }
@@ -409,8 +416,16 @@ export interface InputZone {
   readonly input: InputState
 }
 
+/** Select a Session View and its placement inside a project canvas. */
+export interface ConversationSessionOwnerProps {
+  view?: string
+  embeddedTranscript?: true
+}
+
 /** Conversation View entries obtain their data from registered standard hooks. */
 export interface ConvViewOwnerProps {
+  /** The view is part of a project transcript and cannot open conversation branches. */
+  embeddedTranscript?: true
   /** Open a tool call's inspector when an inspection target is available. */
   inspectCall: ((callId: string) => void) | undefined
   /** Focus request addressed to the selected View. */
