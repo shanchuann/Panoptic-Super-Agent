@@ -6,7 +6,7 @@
 
 ## 入口模式
 
-在万象超级智能体的源码仓库中运行 `pnpm pcs web`，也可通过桌面安装的命令运行 `pcs web`。PCS 沿用同样的 profile 语法，并从 `PCS_HOME` 或 `~/.pcs` 加载自己的数据。
+运行 `pcs` 或在源码仓库运行 `pnpm pcs` 即可打开 PCS 工作区。原命令 `pcs workbench` 也使用同一份 Web 配置和 `PCS_HOME`（默认 `~/.pcs`）。可以用 `--profile` 明确指定其他配置。
 
 | 命令 | 用途 |
 |---|---|

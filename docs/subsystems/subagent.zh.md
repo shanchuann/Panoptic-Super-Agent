@@ -655,6 +655,26 @@ A provider left the registry. Accepted runs remain holder-owned.
 
 Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
 
+<a id="subagentroute-message--waterfall"></a>
+
+#### `subagent/route-message` — waterfall
+
+Route a model follow-up to a protocol that owns the direct child.
+
+```ts cordis-catalog
+/**
+ * Route a model follow-up to a protocol that owns the direct child.
+ * @param request - Exact sender, target, message blocks and cancellation before acceptance.
+ * @param next - Delegate unowned targets to ordinary adjacent delivery.
+ * @mode waterfall
+ */
+'subagent/route-message'( request: { sender: Agent; targetId: SessionId; content: ContentBlock[]; signal: AbortSignal }, next: () => Promise<MessageId>, ): Promise<MessageId>
+```
+
+Types: [Agent](core.zh.md) · [ContentBlock](llm-streaming.zh.md) · [MessageId](llm-streaming.zh.md) · [SessionId](core.zh.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
 <a id="subagentstart--emit"></a>
 
 #### `subagent/start` — emit

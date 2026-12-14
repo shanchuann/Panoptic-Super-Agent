@@ -4,7 +4,7 @@
 
 PR #134 已合入 main。团队群聊、Lead 与成员会话切换和审批反馈的验收见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 
-协作工作台保持默认关闭。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M4 本地验收已完成：Host 阻止重叠写域任务同时进入进行中状态，并为拒绝写入项目审计；C-002c 八项判据的证据交叉表见 [最终验收](evidence/C-002c/final-acceptance.md)，M4 测试与门禁结果见 [M4 写域治理验证](evidence/C-002c/m4-write-scope.md)。PR #126 已合入 main（`b13bfea2`）。M5 的具体方案、提示词、命令与随机顺序见 [预注册方案](evidence/C-002a/M5-preregistration.md)；基线检查见 [命令输出](evidence/C-002a/M5-command-baseline.txt)。隔离 Host 预检和零请求 dry run 均通过；每轮独立重建。正式驱动尚未验收，未发出试验提示。见 [M5 启动前检查](evidence/C-002a/m5-preflight-2026-12-10.md)。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。
+依据 DEC-40，PCS Web 使用[统一入口和路由](evidence/C-001/pcs-router.md)。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M4 本地验收已完成：Host 阻止重叠写域任务同时进入进行中状态，并为拒绝写入项目审计；C-002c 八项判据的证据交叉表见 [最终验收](evidence/C-002c/final-acceptance.md)，M4 测试与门禁结果见 [M4 写域治理验证](evidence/C-002c/m4-write-scope.md)。PR #126 已合入 main（`b13bfea2`）。M5 的具体方案、提示词、命令与随机顺序见 [预注册方案](evidence/C-002a/M5-preregistration.md)；基线检查见 [命令输出](evidence/C-002a/M5-command-baseline.txt)。隔离 Host 预检和零请求 dry run 均通过；每轮独立重建。正式驱动尚未验收，未发出试验提示。见 [M5 启动前检查](evidence/C-002a/m5-preflight-2026-12-10.md)。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。
 
 主分支合并 PR #99 后已有独立 PCS 工作区和既有会话适配。P-001 第二增量提供持久化任务、Run、产物版本和审计，保留既有主会话与会话格式。读取 [P-001 证据](evidence/P-001/README.md) 核对验证状态；书架和搜索只在 `codex/web-shelf-search` 分支。
 
@@ -47,7 +47,7 @@ P-005 将模型步数、墙钟时长和尝试上限接入项目执行。超限�
 
 ## 下一步
 
-1. [端侧下一阶段](PLAN.md)等待维护者确认。确认后从最新 main 开始，优先统一显式计划模式与正式计划的审批语义。已交付范围见 [P-002 交互记录](evidence/P-002/README.md)。
+1. [端侧下一阶段](PLAN.md)从统一入口交付后继续，优先统一显式计划模式与正式计划的审批语义。已交付范围见 [P-002 交互记录](evidence/P-002/README.md)。
 2. M5 [执行前验证](evidence/C-002a/m5-preflight-2026-12-10.md#执行前验证)随 PR #128 合入。正式运行入口仍锁定，0/18；收到明确启动指令后，按预注册执行并独立记录放行结论。
 
 

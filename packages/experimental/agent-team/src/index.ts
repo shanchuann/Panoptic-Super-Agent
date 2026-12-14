@@ -17,6 +17,7 @@ import { errorMessage, TeamError } from './error.ts'
 import { TeamJournal } from './journal.ts'
 import { TeamRuntimeLifecycle } from './lifecycle.ts'
 import { teamProjectionDefinition } from './projection.ts'
+import { routeMember } from './routers.ts'
 import { resolveActiveMember, TeamRoster } from './roster.ts'
 import type { TeamMembership } from './roster.ts'
 import { TeamTaskBoard } from './task-board.ts'
@@ -125,6 +126,14 @@ export class TeamService extends Service {
       } : undefined)
     const projectTasks = this.config.enabled ? new ProjectTeamTasks(ctx, this.roster, this.lifecycle.signal) : undefined
     this.projectTasks = projectTasks
+    if (projectTasks !== undefined) {
+      ctx.on('subagent/route-message', ({ sender, targetId, content, signal }, next) => {
+        if (this.roster.tryMembership(sender)?.role !== 'lead') return next()
+        const member = this.journal.state(sender).members.find(item => item.id === targetId)
+        if (member === undefined) return next()
+        return this.sendMessage(sender, { target: member.name, content, signal }).then(result => result.messageId)
+      })
+    }
     this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks, projectTasks)
     if (projectTasks !== undefined) ctx.provide('projectTeamIdentity', {
       limits: { maxMembers: this.config.maxMembers, maxTasks: this.config.maxTasks },
@@ -192,7 +201,7 @@ export class TeamService extends Service {
           if (role !== undefined) agent.ctx.effect(() => agent.ctx.systemPrompt.section({
             name: 'team:project-role',
             order: agent.ctx.systemPrompt.getSectionOrder('TEAM_POLICY'),
-            text: `Your assigned project role: ${role}`,
+            text: `Your assigned project role: ${role}\nFor a writing request from project-owner, send your finished text to lead with send_message so the owner can read it in team chat.`,
             interpolate: false,
           }), 'agentTeams.projectRole()')
         }
@@ -232,14 +241,17 @@ export class TeamService extends Service {
         await projects.recordTeamCommand(workspaceId, audit, request.kind, member.id)
         return { kind: 'member-created', memberId: member.id }
       }
-      const member = this.journal.state(lead).members.find(item => item.id === request.memberId && item.phase === 'active')
-      if (member === undefined) throw new TeamError('Select an active member of this project', 'TEAM_INVALID_TARGET')
-      if (request.kind === 'send-message') {
+      if (request.kind === 'route-message' || request.kind === 'send-message') {
         const text = requiredText(request.text, 'message', this.config.maxMessageBytes)
-        const { messageId } = await this.sendOwnerMessage(lead, member.name, text, lifetime)
-        await projects.recordTeamCommand(workspaceId, audit, request.kind, messageId)
+        const route = routeMember(this.listMembers(lead), text, request.kind === 'send-message' ? request.memberId : undefined,
+          id => projects.teamPermission(workspaceId, id))
+        const { messageId } = await this.sendOwnerMessage(lead, route.member.name, text, lifetime)
+        const action = route.decidedBy === 'owner' ? request.kind : [request.kind, 'M1', route.decidedBy, route.skill].join('.')
+        await projects.recordTeamCommand(workspaceId, audit, action, messageId)
         return { kind: 'message-accepted' }
       }
+      const member = this.journal.state(lead).members.find(item => item.id === request.memberId && item.phase === 'active')
+      if (member === undefined) throw new TeamError('Select an active member of this project', 'TEAM_INVALID_TARGET')
       const created = await this.tasks.create(this.roster.membership(lead), {
         parentTaskId: request.parentId, subject: request.title, description: request.description,
       }, request.acceptance)

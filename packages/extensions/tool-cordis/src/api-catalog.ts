@@ -4819,6 +4819,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'name', description: 'the provider name that no longer resolves.' }],
   },
   {
+    name: 'subagent/route-message',
+    mode: 'waterfall',
+    signature: '\'subagent/route-message\'( request: { sender: Agent; targetId: SessionId; content: ContentBlock[]; signal: AbortSignal }, next: () => Promise<MessageId>, ): Promise<MessageId>',
+    summary: 'Route a model follow-up to a protocol that owns the direct child.',
+    description: 'Route a model follow-up to a protocol that owns the direct child.',
+    parameters: [{ name: 'request', description: 'Exact sender, target, message blocks and cancellation before acceptance.' }, { name: 'next', description: 'Delegate unowned targets to ordinary adjacent delivery.' }],
+  },
+  {
     name: 'subagent/start',
     mode: 'emit',
     signature: '\'subagent/start\'(this: Scoped<SubagentRuntime>, info: SubagentRunInfo): void',
@@ -7020,7 +7028,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectTeamCommand',
-    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n};',
+    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'route-message\';\n    readonly text: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n};',
   },
   {
     name: 'ProjectTeamCommandResult',

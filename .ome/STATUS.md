@@ -1,7 +1,7 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
 - **端侧主线**已完成 P-005 运行守卫。P-002 先交付[问询和计划审阅交互](evidence/P-002/README.md)，确认与执行的绑定仍待验收。
-- **协作工作台对话与审批**随 PR #134 合入 main，保持默认关闭。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
+- **协作工作台对话与审批**随 PR #134 合入 main。DEC-40 将协作接入 PCS Web，参见[路由验证](evidence/C-001/pcs-router.md)。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 - 日期：2026-12-12
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
@@ -15,7 +15,7 @@ Team Host 会在任务领取或重新分配时拒绝重叠写域，并把拒绝�
 
 ## 2026-12-06 协作工作台 M2
 
-所有者可从工作台创建原生成员和分派团队任务。Host 命令留审计，角色说明进入成员的系统提示，派工生成成员自己的项目 Run。实验功能保持默认关闭。见 [M2 验证记录](evidence/C-002c/m2-owner-commands.md)。
+所有者可从工作台创建原生成员和分派团队任务。Host 命令留审计，角色说明进入成员的系统提示，派工生成成员自己的项目 Run。PCS Web 由主入口加载，普通消息仍交给 Lead。见 [M2 验证记录](evidence/C-002c/m2-owner-commands.md)。
 
 ## 2026-12-06 协作工作台权限
 

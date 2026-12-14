@@ -55,6 +55,7 @@ export type ProjectTeamCommand =
     /** Explicit child criterion. Omit to inherit the parent's criteria. */
     readonly acceptance?: string
   }
+  | { readonly kind: 'route-message'; readonly text: string }
   | { readonly kind: 'send-message'; readonly memberId: SessionId; readonly text: string }
 
 /** Outcome for a project-owner command. A pending task remains available on the board. */

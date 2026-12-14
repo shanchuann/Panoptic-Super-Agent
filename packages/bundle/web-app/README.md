@@ -33,7 +33,7 @@ Start the GUI, open your browser, and start talking to the agent. The flags fine
 
 ### Project workbench
 
-The project workbench is off by default. In a PCS Web profile, enable the experimental Agent Teams bundle through Plugins; then start from the checkout with `pnpm run start:web -- --port 3080 --patch ./packages/bundle/web-app/workbench.patch.yml`. In a project, the sidebar's Workbench entry opens the team roster, activity feed, and tasks over the existing project composer. Close PCS and omit the patch to hide the project workbench on the next start.
+PCS loads the team bundle and `workbench.patch.yml` for its standard Web profile. Open Workbench from the workspace sidebar or select Auto-route in the main composer’s `@` menu. Set `PCS_COLLABORATION=0` before launch to omit the automatic bundle and patch. Explicitly installed bundles remain under your control.
 
 ### Starting the Web GUI
 

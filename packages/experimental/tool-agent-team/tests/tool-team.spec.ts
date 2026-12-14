@@ -70,7 +70,7 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true })
 })
 
-async function setup(script: ConstructorParameters<typeof MockAdapter>[0], legacyControl = false) {
+async function setup(script: ConstructorParameters<typeof MockAdapter>[0], legacyControl = false, config: toolTeam.Config = {}) {
   const ctx = new Context()
   contexts.add(ctx)
   await mountAgentLoopTestDependencies(ctx)
@@ -85,7 +85,7 @@ async function setup(script: ConstructorParameters<typeof MockAdapter>[0], legac
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
   await ctx.plugin(SubagentFork, { providerName: 'fork' })
   await ctx.plugin(TeamService)
-  const fiber = await ctx.plugin(toolTeam)
+  const fiber = await ctx.plugin(toolTeam, config)
   const adapter = new MockAdapter(script)
   ctx.llm.registerAdapter(['mock'], adapter)
   const lead = await ctx.agentLoop.create(SessionId('tool-team-lead'), { provider: 'mock', model: 'mock' })
@@ -667,6 +667,21 @@ describe('dsh-tool-team', () => {
     await execute(ctx, lead, 'interrupt_agent', { target: 'hmr-worker' })
     await vi.waitFor(() => { expect(ctx.agents.get(childId)).toBeUndefined() }, { timeout: 5_000 })
     await replacement.dispose()
+  })
+
+  it('keeps ordinary follow-ups on the Lead and team replies on owner-created members', async () => {
+    const { ctx, lead } = await setup(['hang'], true, { membersOnly: true })
+    const { tools } = await assembly(ctx, lead)
+    expect(tools.some(tool => tool.name === 'spawn_teammate')).toBe(false)
+    expect(JSON.stringify(tools.find(tool => tool.name === 'send_message'))).toContain('agent_id')
+    const { member } = await ctx.agentTeams.spawnTeammate(lead, {
+      name: 'writer', description: 'write', prompt: [{ type: 'text', text: 'write' }],
+      context: 'fresh', provider: 'spawn', signal: SIGNAL,
+    })
+    const child = await waitRunning(ctx, member.id)
+    const scoped = await assembly(ctx, child)
+    expect(JSON.stringify(scoped.tools.find(tool => tool.name === 'send_message'))).toContain('target')
+    expect(scoped.tools.some(tool => tool.name === 'team_task_get')).toBe(true)
   })
 
   it('shadows legacy global control names only inside Team member scopes', async () => {

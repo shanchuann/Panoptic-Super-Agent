@@ -205,9 +205,11 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
   }
 
   try {
-    const expanded = first !== undefined && !first.startsWith('-') && first !== 'plugin'
-      ? ['--profile', ...argv]
-      : argv
+    const expanded = binName === 'pcs' && (first === undefined || first === 'workbench' || first === '--no-open')
+      ? ['--profile', 'web', ...argv.slice(first === 'workbench' ? 1 : 0)]
+      : first !== undefined && !first.startsWith('-') && first !== 'plugin'
+        ? ['--profile', ...argv]
+        : argv
     program.parse(expanded, { from: 'user' })
   } catch (error) {
     return process.exit(error instanceof CommanderError ? error.exitCode : 1)

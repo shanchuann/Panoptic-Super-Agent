@@ -26,6 +26,8 @@ export function ProjectTeamCommands({ execute, members, parents, showAssignment,
 } & PropsLocale<'projectGraph'>) {
   const [action, setAction] = useState<'create-member' | 'assign-task'>()
   const [commandError, setCommandError] = useState<CommandError>()
+  const [name, setName] = useState('')
+  const [role, setRole] = useState('')
   const [pending, setPending] = useState(false)
   const [confirmation, setConfirmation] = useState<Create>()
   const [acknowledged, setAcknowledged] = useState(false)
@@ -36,6 +38,8 @@ export function ProjectTeamCommands({ execute, members, parents, showAssignment,
   const dismiss = (): void => { if (active.current === undefined) setAction(undefined) }
   const open = (value: NonNullable<typeof action>): void => {
     setCommandError(undefined)
+    setName('')
+    setRole('')
     setAction(value)
   }
   const submit = async (command: ProjectTeamCommand): Promise<void> => {
@@ -106,8 +110,13 @@ export function ProjectTeamCommands({ execute, members, parents, showAssignment,
     <Modal open={action !== undefined} title={title} closeLabel={t('boardClose')} onClose={dismiss}>
       <form className={css.commandForm} onSubmit={submitForm}>
         {action === 'create-member' ? <>
-          <label>{t('workbenchMemberName')}<Input name="name" required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={64} /></label>
-          <label>{t('workbenchRoleDescription')}<Textarea name="role" required maxLength={200} /></label>
+          <div className={css.notice}>{([
+            ['writer', t('workbenchWriter')], ['editor', t('workbenchEditor')], ['translator', t('workbenchTranslator')],
+            ['researcher', t('workbenchResearcher')], ['reviewer', t('workbenchReviewer')],
+          ] as const).map(([key, label]) => <Button key={key} type="button" size="sm" variant="outline"
+            onClick={() => { setName(key); setRole(label) }}>{label}</Button>)}</div>
+          <label>{t('workbenchMemberName')}<Input name="name" value={name} onChange={(event) => { setName(event.target.value) }} required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={64} /></label>
+          <label>{t('workbenchRoleDescription')}<Textarea name="role" value={role} onChange={(event) => { setRole(event.target.value) }} required maxLength={200} /></label>
           <label>{t('workbenchPermissionPreset')}<select name="preset" defaultValue={defaultPermission}>
             <option value="workspace-write">{t('workbenchWorkspaceWrite')}</option>
             <option value="danger-full-access">{t('workbenchFullAccess')}</option>

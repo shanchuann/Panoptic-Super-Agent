@@ -197,6 +197,12 @@ export function apply(ctx: Context): void {
     })
     graphCtx.inject(['projectWorkbench'], (workbenchCtx) => {
       const source = workbenchCtx.projectWorkbench.snapshot
+      workbenchCtx.on('workspace/team-message-sent', (id) => {
+        const current = projectView.getSnapshot()
+        if (current !== undefined || !source.getSnapshot().projects.has(id)) return
+        const selected = graphSelection.getSnapshot() ?? workspaces.list.getSnapshot().items[0]?.workspaceId
+        if (selected === id && ctx.layout.panelInfo.getSnapshot().activePanelId === null) openProjectView('workbench')
+      })
       const publish = (snapshot: WorkbenchSnapshot): void => {
         workbenchSnapshot.set(snapshot)
         const view = projectView.getSnapshot()

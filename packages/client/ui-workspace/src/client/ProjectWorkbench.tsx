@@ -366,9 +366,12 @@ export function ProjectWorkbench({
         {!showActivity && <section className={css.chat} aria-label={t('workbenchChat')} data-project-history={history === undefined ? undefined : ''}>
           <h2>{history !== undefined ? t('workbenchMemberConversation', { name: inspected ?? t('workbenchLead') })
             : view === 'lead' ? t('workbenchLeadConversation') : t('workbenchChat')}</h2>
-          {history === undefined && <p className={css.notice} aria-live="polite">{recipient !== undefined
-            ? t('workbenchRecipient', { name: recipient.name })
-            : t(view === 'team' ? 'workbenchTeamRecipient' : 'workbenchDefaultRecipient')}</p>}
+          {history === undefined && <p className={css.notice} aria-live="polite">
+            {addressMember !== undefined && view === 'team' && teammates.length > 0 && <Button variant="outline" size="sm"
+              onClick={() => { void composeTo('auto:team') }}>{t('workbenchRoute')}</Button>}
+            {draftTarget === '@auto:team' ? t('workbenchRouting') : recipient !== undefined
+              ? t('workbenchRecipient', { name: recipient.name })
+              : t(view === 'team' ? 'workbenchTeamRecipient' : 'workbenchDefaultRecipient')}</p>}
           {addressFailed && <p className={css.notice} role="alert">{t('workbenchAddressFailed')}</p>}
           {history !== undefined || view === 'lead' ? transcript : <>
             {messages.length === 0 && read.status === 'ready' && <p className={css.empty}>{t('workbenchEmpty')}</p>}

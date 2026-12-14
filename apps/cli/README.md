@@ -6,7 +6,7 @@ The `dsh` command is the sole supported Node application launcher: profiles are 
 
 ## Entry modes
 
-Run `pnpm pcs web` in the Panoptic Super checkout or `pcs web` with the desktop-installed command. PCS uses the same profile syntax and loads its own data from `PCS_HOME` or `~/.pcs`.
+Run `pcs` or `pnpm pcs` to open the PCS Web workspace. The legacy `pcs workbench` command opens the same Web profile and uses the same `PCS_HOME` (default `~/.pcs`). Use `--profile` for an explicit profile.
 
 | Command | Purpose |
 |---|---|
