@@ -370,6 +370,15 @@ export class ProjectRegistry {
   }
 
   /**
+   * Capture the primary conversation's plan revision before requesting a proposal.
+   * @param id - Workspace identity.
+   * @returns Current revision, or zero when there is no plan.
+   */
+  planRevision(id: WorkspaceId): number {
+    return currentPlanOf(this.visibleRecord(id))?.revision ?? 0
+  }
+
+  /**
    * Load current context from storage. A superseded or revoked decision is excluded.
    * @param id - Workspace identity.
    * @returns the latest plan and currently effective decisions in the project.
@@ -709,15 +718,19 @@ export class ProjectRegistry {
    * @param fromSeq - The primary Session's tool call position; replay returns the same plan.
    * @param command - Attribution; omit for trusted local callers without a Session command.
    * @param closeChildren - Approved closure to run after plan validation, if required.
+   * @param baseRevision - Expected current revision before review, or 0 for no plan; omit for trusted unreviewed writes.
    * @returns the saved revision.
    */
   plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number,
-    command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure): Promise<ProjectPlan> {
+    command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure, baseRevision?: number): Promise<ProjectPlan> {
     return this.changeWithChildClosure(id, command, 'plan', id, closeChildren, (current, checkChildren) => {
       const same = current.plans.find(item => item.sourceSessionId === undefined && item.fromSeq === fromSeq)
       if (same !== undefined) return [current, same]
       const active = new Set(current.runs.filter(run => isActiveRun(run.status)).map(run => run.taskId))
       const currentRevision = currentPlanOf(current)?.revision
+      if (baseRevision !== undefined && baseRevision !== (currentRevision ?? 0)) {
+        throw new ProjectCommandError('stale', 'revise', 'review-against-current-plan')
+      }
       for (const task of current.tasks.filter(item => item.plan !== undefined && item.plan.revision === currentRevision)) {
         checkChildren(current, task, 'revise')
       }

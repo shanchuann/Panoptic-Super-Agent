@@ -117,6 +117,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
   await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'fs', 'workingDirectory'], async (scope) => {
     let settlements = Promise.resolve()
+    let proposedAgainst: number | undefined
     let position: { sessionId: Agent['id']; turn: number; step: number } | undefined
     const receipts = new Map<string, ToolExecutionSuccess['value']>()
     scope.on('tools/result', (exec, result) => {
@@ -342,6 +343,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       signal.throwIfAborted()
       const requested = { sessionId: agent.id, turn, step }
       position = requested
+      if (!isMember) proposedAgainst = projects.planRevision(projectId)
       const decision = await next()
       signal.throwIfAborted()
       if (decision.kind === 'enter' && await projects.guardRun(projectId, requested, 'step')) {
@@ -574,7 +576,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         const draft = projectPlanInput.parse(args)
         const { seq, ...command } = await commandFor(exec.rootCallId)
         const closeChildren = args.force_children === true ? await requireForcedClosure(exec, 'superseded') : undefined
-        const plan = await projectTool(() => projects.plan(projectId, draft, seq, command, closeChildren))
+        const base = proposedAgainst
+        if (base === undefined || position?.turn !== command.turn || position.step !== command.step) {
+          throw new HarnessError('Request a fresh project plan before continuing.', 'PROJECT_SOURCE_UNAVAILABLE')
+        }
+        exec.signal.throwIfAborted()
+        const plan = await projectTool(() => projects.plan(projectId, draft, seq, command, closeChildren, base))
         return { revision: plan.revision, steps: plan.steps.length }
       },
     })))

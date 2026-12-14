@@ -421,6 +421,23 @@ describe('project tasks and runs', () => {
     expect(record?.tasks.find(item => item.id === parent.id)?.status).toBe('ready')
   })
 
+  it('rejects a plan review when another revision was saved while the user reviewed it', async () => {
+    const { projects, workspace } = await open('stale-plan-review')
+    expect(projects.planRevision(workspace.id)).toBe(0)
+    const current = await projects.plan(workspace.id, draft, 10, command, undefined, 0)
+    expect(projects.planRevision(workspace.id)).toBe(current.revision)
+    const pending = { ...draft, goal: 'Proposal from before the revision' }
+
+    await expect(projects.plan(workspace.id, pending, 20, command, undefined, 0))
+      .rejects.toMatchObject({ reason: 'review-against-current-plan' })
+    expect(projects.context(workspace.id).plan).toEqual(current)
+    expect(projects.listTasks(workspace.id)).toHaveLength(draft.steps.length)
+    await expect(projects.plan(workspace.id, pending, 30, command, undefined, current.revision))
+      .resolves.toMatchObject({ revision: current.revision + 1, goal: pending.goal })
+    await expect(projects.plan(workspace.id, draft, 10, command, undefined, 0)).resolves.toEqual(current)
+    expect(projects.planRevision(workspace.id)).toBe(current.revision + 1)
+  })
+
   it('validates a forced parent command before stopping its child Run', async () => {
     const { projects, workspace, primary } = await open('validate-parent-before-draining')
     const id = workspace.id
@@ -432,6 +449,9 @@ describe('project tasks and runs', () => {
     await projects.startRun(id, parent.id, { executor: primary, startSeq: 13 }, { ...command, sessionId: primary })
     const closeChildren = vi.fn(async () => projects.closeTeamTask(id, child.id, 'cancelled', command))
 
+    await expect(projects.plan(id, draft, 15, command, closeChildren, 0))
+      .rejects.toMatchObject({ reason: 'review-against-current-plan' })
+    expect(closeChildren).not.toHaveBeenCalled()
     await expect(projects.plan(id, draft, 16, command, closeChildren)).rejects.toMatchObject({ reason: 'finish-active-plan-runs' })
     await expect(projects.verify(id, plan.revision, 0, { ...receipt, callSeq: 12 }, command, closeChildren))
       .rejects.toMatchObject({ reason: 'cite-inspection-after-run-start' })
