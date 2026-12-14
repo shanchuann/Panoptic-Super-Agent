@@ -164,6 +164,36 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   return await settled
 }
 
+it('keeps the newer plan when the previous model request returns late', async () => {
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const adapter = new ProjectAdapter([recoveryPlan, 'Please review the new plan.'], async (index) => {
+    if (index !== 0) return
+    entered.resolve(undefined)
+    await release.promise
+  })
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(async () => { release.resolve(undefined); await host.close() })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Concurrent plan review')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const { projects } = host.ctx.workspaceRegistry
+  const request = submitProjectFixture(host, sessionId, 'Propose the delivery plan.')
+  await request.accepted
+  await Promise.race([entered.promise, request.settled.then(() => { throw new Error('Missing model request') })])
+  try {
+    await projects.plan(workspace.id, { ...recoveryPlan.args, goal: 'Newer plan' }, 10000, {
+      commandId: 'newer-plan', actor: sessionId, correlationId: sessionId,
+    })
+  } finally { release.resolve(undefined) }
+  await request.settled
+  expect(projects.context(workspace.id).plan).toMatchObject({ goal: 'Newer plan', revision: 1 })
+  expect(projects.listTasks(workspace.id)).toHaveLength(2)
+  expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
+    action: 'plan.rejected', reason: 'review-against-current-plan',
+  }))
+  expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('review-against-current-plan')
+}, 90_000)
+
 it('answers a project clarification and opens the existing plan review without redundant operation prompts', async () => {
   const brief = '# Delivery review\n\nGoal: save the handoff.\n\nConstraints: use plain text.\n\nExclusions: no deployment.\n\nAcceptance: the handoff file contains the agreed text.'
   const adapter = new ProjectAdapter([

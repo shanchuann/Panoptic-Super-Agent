@@ -20,7 +20,7 @@ async function fixture() {
   ctx.provide('workspaceRegistry', {
     get: () => ({ path: 'project' }),
     projects: {
-      ownerOf: () => id, readProject: () => undefined, pending: () => [],
+      ownerOf: () => id, planRevision: () => 0, readProject: () => undefined, pending: () => [],
       interruptRuns: async () => {}, guardRun,
     },
   } as never)
