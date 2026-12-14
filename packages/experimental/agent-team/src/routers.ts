@@ -21,9 +21,9 @@ const actions: Record<Skill, RegExp> = {
   editor: /编辑|改写|润色|校对|精简|修订|\b(?:edit|revise|rewrite|proofread|polish)\b/iu,
   reviewer: /评审|审查|审阅|审稿|核查|\b(?:review|critique|audit)\b/iu,
   researcher: /调研|研究|检索|查找|搜集|收集资料|\b(?:research|investigate|find sources)\b/iu,
-  developer: /编程|开发|实现|修复|写代码|写测试|\b(?:develop|implement|debug|fix|write (?:code|tests?))\b/iu,
+  developer: /编程|开发|实现|修复|写代码|写测试|^code\b|\b(?:develop|implement|debug|fix|write (?:code|tests?))\b/iu,
   analyst: /数据分析|分析数据|统计|\banaly[sz]e data\b/iu,
-  writer: /写作|撰写|起草|创作|写一|写份|写篇|\b(?:write|compose)\b|^\s*(?:please\s+)?draft\b/iu,
+  writer: /写作|撰写|起草|创作|写一|写份|写篇|\b(?:write|compose)\b|^draft\b/iu,
 }
 type Route = { member: TeamMemberView; skill: Skill | 'named'; decidedBy: 'owner' | 'rules' }
 
@@ -33,10 +33,11 @@ type Route = { member: TeamMemberView; skill: Skill | 'named'; decidedBy: 'owner
  * @returns A supported work type or no match.
  */
 export function routeTask(text: string): Skill | undefined {
+  const request = text.trimStart().replace(/^(?:please\s+)?(?:(?:could|can|would|will)\s+you\s+)?(?:please\s+)?/iu, '')
   let first: Skill | undefined
   let offset = Infinity
   for (const skill of Object.keys(actions) as Skill[]) {
-    const at = text.search(actions[skill])
+    const at = request.search(actions[skill])
     if (at >= 0 && at < offset) {
       first = skill
       offset = at

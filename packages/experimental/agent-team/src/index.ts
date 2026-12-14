@@ -126,6 +126,14 @@ export class TeamService extends Service {
       } : undefined)
     const projectTasks = this.config.enabled ? new ProjectTeamTasks(ctx, this.roster, this.lifecycle.signal) : undefined
     this.projectTasks = projectTasks
+    if (projectTasks !== undefined) {
+      ctx.on('subagent/route-message', ({ sender, targetId, content, signal }, next) => {
+        if (this.roster.tryMembership(sender)?.role !== 'lead') return next()
+        const member = this.journal.state(sender).members.find(item => item.id === targetId)
+        if (member === undefined) return next()
+        return this.sendMessage(sender, { target: member.name, content, signal }).then(result => result.messageId)
+      })
+    }
     this.tasks = new TeamTaskBoard(this.journal, this.config.maxTasks, projectTasks)
     if (projectTasks !== undefined) ctx.provide('projectTeamIdentity', {
       limits: { maxMembers: this.config.maxMembers, maxTasks: this.config.maxTasks },

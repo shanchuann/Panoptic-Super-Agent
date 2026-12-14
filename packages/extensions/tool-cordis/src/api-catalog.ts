@@ -4819,6 +4819,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'name', description: 'the provider name that no longer resolves.' }],
   },
   {
+    name: 'subagent/route-message',
+    mode: 'waterfall',
+    signature: '\'subagent/route-message\'( request: { sender: Agent; targetId: SessionId; content: ContentBlock[]; signal: AbortSignal }, next: () => Promise<MessageId>, ): Promise<MessageId>',
+    summary: 'Route a model follow-up to a protocol that owns the direct child.',
+    description: 'Route a model follow-up to a protocol that owns the direct child.',
+    parameters: [{ name: 'request', description: 'Exact sender, target, message blocks and cancellation before acceptance.' }, { name: 'next', description: 'Delegate unowned targets to ordinary adjacent delivery.' }],
+  },
+  {
     name: 'subagent/start',
     mode: 'emit',
     signature: '\'subagent/start\'(this: Scoped<SubagentRuntime>, info: SubagentRunInfo): void',

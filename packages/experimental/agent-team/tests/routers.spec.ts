@@ -19,6 +19,9 @@ describe('project routers', () => {
     ['For the draft below, translate it into Spanish', 'translator'], ['把这份文案翻译成英文', 'translator'],
     ['For this code, write a summary', 'writer'], ['Write code for sorting', 'developer'], ['the draft', undefined],
     ['请审阅文案', 'reviewer'], ['Please draft a memo', 'writer'], ['翻译这份草稿', 'translator'],
+    ['Could you draft a welcome note?', 'writer'], ['Please code a sorting function.', 'developer'],
+    ['Can you please draft a report?', 'writer'], ['Would you review this code?', 'reviewer'],
+    ['Please translate the draft', 'translator'], ['Please polish the code sample', 'editor'],
     ['Analyze data', 'analyst'], ['谢谢', undefined], ['Hello', undefined],
   ])('classifies %s', (text, skill) => { expect(routeTask(text)).toBe(skill) })
 

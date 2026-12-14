@@ -135,6 +135,16 @@ declare module '@deepseek-ai/cordis' {
 
   interface Events {
     /**
+     * Route a model follow-up to a protocol that owns the direct child.
+     * @param request - Exact sender, target, message blocks and cancellation before acceptance.
+     * @param next - Delegate unowned targets to ordinary adjacent delivery.
+     * @mode waterfall
+     */
+    'subagent/route-message'(
+      request: { sender: Agent; targetId: SessionId; content: ContentBlock[]; signal: AbortSignal },
+      next: () => Promise<MessageId>,
+    ): Promise<MessageId>
+    /**
      * A provider became resolvable in the registry.
      * @param provider - the registered provider.
      * @mode emit
@@ -315,7 +325,9 @@ export class SubagentRuntime extends TypertRemoteService {
     content: ContentBlock[],
     options: SubagentSendMessageOptions,
   ): Promise<MessageId> {
-    return this.requireManager().sendMessage(sender, targetId, content, options)
+    const manager = this.requireManager()
+    return this.ctx.waterfall('subagent/route-message', { sender, targetId, content, signal: options.signal },
+      () => manager.sendMessage(sender, targetId, content, options))
   }
 
   /**
@@ -551,7 +563,6 @@ export class SubagentRuntime extends TypertRemoteService {
     if (provider.start === undefined && provider.prepareContinuable === undefined) {
       throw new SubagentError(`subagent provider "${name}" must implement start or prepareContinuable`, 'UNSUPPORTED_CAPABILITY')
     }
-    // oxlint-disable-next-line typescript/no-misused-promises -- synchronous disposer
     return this.ctx.effect(function* (this: SubagentRuntime) {
       if (this.providers.has(name)) {
         throw new SubagentError(`a subagent provider named "${name}" is already registered`, 'DUPLICATE_PROVIDER')

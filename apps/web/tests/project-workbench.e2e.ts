@@ -209,6 +209,14 @@ it('routes a draft to the writer from the shared composer and shows the reply in
   expect(host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
     action: 'team-command.route-message.M1.rules.writer', actor: 'local-owner', sessionId,
   }))
+  const writer = host.ctx.agentTeams.listMembers(lead).find(row => row.name === 'writer')
+  if (!writer) throw new Error('Missing writer')
+  const followUp = 'Keep the greeting short.'
+  await host.ctx.subagents.sendMessage(lead, writer.id, [{ type: 'text', text: followUp }], {
+    signal: AbortSignal.timeout(10_000),
+  })
+  await chat.getByText(followUp, { exact: true }).waitFor()
+  expect(await chat.getByText(followUp, { exact: true }).count()).toBe(1)
   await workbench.getByRole('button', { name: 'Auto-route' }).click()
   await composer.pressSequentially('Translate into Spanish.')
   await composer.press('Enter')

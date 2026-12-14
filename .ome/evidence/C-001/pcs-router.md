@@ -22,3 +22,11 @@
 - PCS 专用覆盖项将团队工具限制在成员会话。普通 Lead 保留按 agent_id 追问的通道，不能通过 spawn_teammate 创建团队成员。启动标志只接受启动进程的值。自动分发按操作词判断，不用角色名或被操作的名词决定收件人。
 - pnpm exec vitest run --maxWorkers=2 packages/boot/app-boot/tests/app-boot.spec.ts packages/boot/app-boot/tests/profile.spec.ts packages/experimental/agent-team/tests/routers.spec.ts packages/experimental/tool-agent-team/tests/tool-team.spec.ts 共 4 个文件、187 项通过。生成配置目录后，verify-config-catalog、verify-package-readme-summaries 和 3 对文档配对检查通过。
 - Windows 主检出并行构建和回放挂起。独立检出安装在子进程阶段挂起，首次回放缺少 Web 产物。使用已链接的锁定依赖直接执行 Host 和客户端编译、tsdown 和 Vite，桌面打包进程未正常退出。DSH_SNAPSHOT=replay 下运行 node node_modules/vitest/vitest.mjs run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts -t 'routes a draft'，1 项通过、6 项未选中。没有发起真实模型请求。
+
+## 2026-12-14 主检出复验
+
+Lead 通过普通 send_message 按会话标识追问成员时，Host 对照当前名册走团队消息投递。未登记子会话继续使用原通道。英文请求支持 Could you draft 和 Please code，翻译、审稿请求中的 draft 和 code 仍按宾语处理。
+
+- pnpm exec vitest run --maxWorkers=2 packages/experimental/agent-team/tests/routers.spec.ts packages/experimental/tool-agent-team/tests/tool-team.spec.ts packages/subagent/subagent/tests/continuation.spec.ts 共 3 文件、233 项通过。双语 README 配对通过，重新生成 Cordis API 和事件索引。
+- pnpm run build 共 10 项通过，0 失败，0 跳过。DSH_SNAPSHOT=replay 下运行 pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts -t 'routes a draft'，1 项通过、6 项未选中，含按成员会话标识追问只出现一次。
+- 上次主检出注册命令等待启动超时。本次用隔离的 PCS_HOME 和本机注册命令逐一验证 pcs --no-open、pcs workbench --no-open、PCS_COLLABORATION=0 下的 pcs --no-open。三次 HTTP 200，前两次可见所有者和 Lead 对话，关闭后仅保留普通输入框。三次均无模型请求，退出后端口释放。
