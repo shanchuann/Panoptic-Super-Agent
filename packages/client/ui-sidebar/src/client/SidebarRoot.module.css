@@ -809,3 +809,5 @@
     animation: none;
   }
 }
+
+.projectSearch { margin-block-end: 10px; min-width: 0; }

@@ -23,6 +23,8 @@ export interface DirectoryListing {
   path: string
   /** The host account's home directory (breadcrumb "Home" rooting). */
   home: string
+  /** Accessible Windows volume roots supplied by a browse Host. */
+  drives?: DirectoryEntry[]
   /**
    * Ancestor chain from the filesystem root to the listed directory
    * inclusive; every crumb is a jump target (crumb `hidden` is always false).

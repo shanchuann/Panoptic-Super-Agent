@@ -412,7 +412,7 @@ export function Bookshelf({
           className="absolute top-0 left-0 m-0 w-0 list-none p-0"
           style={{
             height,
-            perspective: PERSPECTIVE,
+            perspective: fullSize ? 6000 : PERSPECTIVE,
             perspectiveOrigin: "0 50%",
           }}
         >
@@ -715,7 +715,8 @@ function Spine({
         "absolute top-0 left-0 flex flex-col items-center overflow-hidden rounded-[2px] py-3 [backface-visibility:hidden]",
         FOCUS_RING,
       )}
-      style={{ width: thickness, height, backgroundColor: book.color, color: text }}
+      data-book-spine=""
+      style={{ boxSizing: "border-box", width: thickness, height, backgroundColor: book.color, color: text }}
       initial={false}
       animate={{ opacity: hidden ? 0 : 1 }}
       transition={FADE}
@@ -767,7 +768,9 @@ function Cover({
         "absolute top-0 left-0 flex flex-col justify-between overflow-hidden rounded-r-[3px] rounded-l-[2px] p-5 text-left [backface-visibility:hidden]",
         FOCUS_RING,
       )}
+      data-book-cover=""
       style={{
+        boxSizing: "border-box",
         width,
         height,
         backgroundColor: book.color,

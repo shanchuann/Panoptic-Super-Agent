@@ -62,7 +62,7 @@ export function ProjectShelf({ t, useWorkspaces, useProjectSelection, useDirecto
         <div className={css.stage}>
           {books.length > 0 ? (
             <BeUiBookshelf books={books.map(({ ink, ...book }) => ({ ...book, textColor: ink }))}
-              value={selected?.workspaceId ?? null} height={350} fullSize coverRatio={.68} gap={3} openGap={16}
+              value={selected?.workspaceId ?? null} height={356} fullSize coverRatio={.68} gap={6} openGap={28}
               labels={{ label: t('shelf'), bookWithAuthor: '{title}' }}
               onValueChange={(id) => { setPreview(items.find(item => item.workspaceId === id)?.workspaceId ?? null) }}
               onOpenBook={(id) => {

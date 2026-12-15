@@ -25,6 +25,8 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
+The Workbench projection includes bounded text excerpts of owner messages, Lead replies and member reports. Reasoning and tool calls remain in the individual transcripts.
+
 Add this package when one agent needs named helpers in a shared working directory, direct peer messages, and durable roster and task state. Mount it with `@deepseek-ai/dsh-experimental-tool-agent-team` to expose the model tools.
 
 ### When to choose it

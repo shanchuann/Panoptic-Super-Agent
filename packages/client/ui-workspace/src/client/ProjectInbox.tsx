@@ -94,13 +94,13 @@ export function ProjectInbox({ project, model, board, loading, feedback, onBack,
   const id = useId()
   const [selected, setSelected] = useState<BoardCard['task']['id']>()
   const card = selected === undefined ? undefined : board.byTask.get(selected)
-  return <main className={css.inbox} aria-label={t('inbox')}>
+  return <main data-project-overview="" className={css.inbox} aria-label={t('inbox')}>
     <ProjectToolbar leading={<>
       <Button variant="outline" className={toolbar.button} onClick={onBack}>{t('back')}</Button>
-      <strong className={toolbar.title}>{project.title}</strong>
-    </>} />
-    <div className={css.body}>
-      <header className={css.heading}><h1>{t('inbox')}</h1><span>{t('inboxCount', { count: model.total })}</span></header>
+      <h1 className={toolbar.title}>{t('inbox')}</h1>
+      <span className={toolbar.context}>{project.title}</span>
+    </>} trailing={<span className={toolbar.count}>{t('inboxCount', { count: model.total })}</span>} />
+    <div className={css.body} data-inbox-scroll="">
       {feedback}
       {model.recovery !== undefined && <p className={css.recovery}>{t(model.recovery)}</p>}
       {loading && <p role="status" className={css.empty}>{t('inboxLoading')}</p>}

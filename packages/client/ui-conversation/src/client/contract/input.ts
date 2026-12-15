@@ -139,6 +139,15 @@ export interface InputTriggerController {
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
+     * Resolve file matches against the selected session using the reference picker.
+     * @param sessionId - Current workspace session.
+     * @param query - File name or relative path.
+     * @param signal - Cancel on query or session change.
+     * @mode bail
+     */
+    'conversation/search-files'(sessionId: SessionBinding['sessionId'], query: string, signal: AbortSignal):
+      Promise<{ path: string; open: () => void }[]> | undefined
+    /**
      * Claim a command token for the scoped input machine.
      * @param request - command claim and span.
      * @mode bail

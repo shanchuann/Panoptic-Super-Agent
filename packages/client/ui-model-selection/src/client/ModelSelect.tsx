@@ -59,7 +59,8 @@ const MEASURE_STYLE: CSSProperties = { visibility: 'hidden', left: 0, top: 0 }
 const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
 const EFFORT_ARC_WIDTH = 116
 
-function EffortArc({ title, choices, current, disabled, onSelect, onBack }: {
+function EffortArc({ top, title, choices, current, disabled, onSelect, onBack }: {
+  top: number
   title: string
   choices: readonly EffortChoice[]
   current: string | undefined
@@ -69,10 +70,14 @@ function EffortArc({ title, choices, current, disabled, onSelect, onBack }: {
 }) {
   const selected = choices.findIndex(choice => choice.effort === current)
   const [index, setIndex] = useState(Math.max(0, selected))
-  const move = (delta: number): void => { setIndex(value => Math.max(0, Math.min(choices.length - 1, value + delta))) }
+  const move = (group: HTMLElement, delta: number): void => {
+    const next = (index + delta + choices.length) % choices.length
+    setIndex(next)
+    group.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[next]?.focus({ preventScroll: true })
+  }
   return (
-    <div className={css.effortArc} data-pcs-effort-arc role="group" aria-label={title} style={{ width: EFFORT_ARC_WIDTH }}
-      onWheel={(event) => { if (!event.ctrlKey && event.deltaY !== 0) move(Math.sign(event.deltaY)) }}
+    <div className={css.effortArc} data-pcs-effort-arc role="group" aria-label={title} style={{ width: EFFORT_ARC_WIDTH, top }}
+      onWheel={(event) => { if (!event.ctrlKey && event.deltaY !== 0) move(event.currentTarget, Math.sign(event.deltaY)) }}
       onKeyDown={(event) => {
         if (event.key === 'ArrowLeft') {
           event.preventDefault()
@@ -82,16 +87,13 @@ function EffortArc({ title, choices, current, disabled, onSelect, onBack }: {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault()
           event.stopPropagation()
-          const rows = event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')
-          const next = Math.max(0, Math.min(choices.length - 1, index + (event.key === 'ArrowDown' ? 1 : -1)))
-          setIndex(next)
-          rows[next]?.focus()
+          move(event.currentTarget, event.key === 'ArrowDown' ? 1 : -1)
         }
       }}>
-      <div className={css.arcHeading}>{title}</div>
       <div className={css.arcStage}>
         {choices.map((choice, position) => {
-          const step = position - index
+          const distance = (position - index + choices.length) % choices.length
+          const step = distance > choices.length / 2 ? distance - choices.length : distance
           return <button type="button" className={css.arcOption} role="menuitemradio" aria-checked={position === selected}
             data-centered={step === 0 || undefined} disabled={disabled} tabIndex={step === 0 ? 0 : -1}
             style={{ '--pcs-arc-y': `${step * 23}px`, '--pcs-arc-x': `${-Math.min(step ** 2, 9) * 4}px`,
@@ -160,7 +162,7 @@ export function ModelSelect(
           : { reasoningEffort: model.reasoning.defaultEffort },
       } satisfies ModelSelection,
     }))), [groups])
-  const showSearch = choices.length > 4
+  const showSearch = !projectHome && choices.length > 4
   const filteredGroups = useMemo(() => groups.map(group => ({
     ...group, models: rankByName(group.models, showSearch ? query.trim() : ''),
   })).filter(group => group.models.length > 0), [groups, query, showSearch])
@@ -306,6 +308,27 @@ export function ModelSelect(
       window.removeEventListener('resize', place)
     }
   }, [available, open, pane])
+
+  const [effortTop, setEffortTop] = useState(0)
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    const row = effortTarget === null ? undefined : itemRefs.current[effortTarget]
+    if (!open || !menu || !row) return
+    const align = (): void => {
+      const box = row.getBoundingClientRect()
+      const center = box.top + box.height / 2
+      const bounds = menu.getBoundingClientRect()
+      if (center < bounds.top || center > bounds.bottom) { setEffortTarget(null); return }
+      setEffortTop(Math.max(8, Math.min(center - 54, window.innerHeight - 116)) - bounds.top)
+    }
+    align()
+    menu.addEventListener('scroll', align, true)
+    window.addEventListener('resize', align)
+    return () => {
+      menu.removeEventListener('scroll', align, true)
+      window.removeEventListener('resize', align)
+    }
+  }, [open, effortTarget, menuPos])
 
   if (!available) return null
 
@@ -675,7 +698,7 @@ export function ModelSelect(
                             }}
                             onPointerEnter={projectHome ? () => { setEffortTarget(index) } : undefined}
                             key={model.id}
-                            title={model.name}
+                            title={projectHome ? undefined : model.name}
                             disabled={busy}
                             onClick={() => { choose({ provider: group.id, model: model.id }) }}
                           >
@@ -698,7 +721,7 @@ export function ModelSelect(
               {state.status === 'ready' && filteredGroups.length === 0 && (
                 <div className={css.empty} role="status">{t(choices.length === 0 ? 'empty.models' : 'search.empty')}</div>
               )}
-              {hoverChoice !== undefined && hoverEfforts.length > 0 && <EffortArc
+              {hoverChoice !== undefined && hoverEfforts.length > 0 && <EffortArc top={effortTop}
                 key={`${hoverChoice.selection.provider}/${hoverChoice.selection.model}`}
                 title={t('menu.effort')}
                 choices={hoverEfforts}

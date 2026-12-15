@@ -51,7 +51,7 @@ const Bar = createContext<{
  */
 export function WorkspaceActionBar({ label, active, children }: { label: string; active: string | null; children: ReactNode }) {
   const groupId = useId()
-  const reduced = useReducedMotion()
+  const track = useRef<HTMLElement>(null)
   const [expanded, setExpanded] = useState(false)
   const [hovered, setHovered] = useState<string | null>(null)
   const pointerInside = useRef(false)
@@ -63,13 +63,22 @@ export function WorkspaceActionBar({ label, active, children }: { label: string;
   }
   const close = (): void => {
     window.clearTimeout(collapseTimer.current)
-    collapseTimer.current = window.setTimeout(() => { setExpanded(false); setHovered(null) }, 90)
+    const settle = (): void => {
+      if (document.documentElement.hasAttribute('data-pcs-theme-blinds') || track.current?.querySelector('[aria-expanded="true"]')) {
+        collapseTimer.current = window.setTimeout(settle, 120)
+        return
+      }
+      if (track.current?.matches(':hover, :has(:focus-visible)')) return
+      setExpanded(false)
+      setHovered(null)
+    }
+    collapseTimer.current = window.setTimeout(settle, 160)
   }
   return (
     <LayoutGroup id={groupId}>
       <Bar.Provider value={{ expanded, highlighted: hovered ?? active, highlight: setHovered }}>
-        <motion.nav className={css.track} data-pcs-action-bar data-expanded={expanded}
-          aria-label={label} layout={reduced ? false : 'size'} transition={swap}
+        <nav ref={track} className={css.track} data-pcs-action-bar data-expanded={expanded}
+          aria-label={label}
           onPointerEnter={(event) => {
             if (event.pointerType === 'touch') return
             pointerInside.current = true
@@ -84,7 +93,7 @@ export function WorkspaceActionBar({ label, active, children }: { label: string;
           onFocus={(event) => { if (event.target.matches(':focus-visible')) open() }}
           onBlur={(event) => { if (!pointerInside.current && !event.currentTarget.contains(event.relatedTarget)) close() }}>
           {children}
-        </motion.nav>
+        </nav>
       </Bar.Provider>
     </LayoutGroup>
   )
@@ -101,7 +110,7 @@ export function WorkspaceAction({ id, label, icon, onClick, ...attributes }: Wor
   return (
     <motion.button {...attributes} type="button" className={css.item} aria-label={label}
       data-highlighted={highlighted || undefined} onClick={onClick}
-      layout={reduced ? false : 'position'} transition={swap}
+      transition={swap}
       {...reduced ? {} : { whileTap: { scale: .96 } }}
       onPointerEnter={(event) => { if (event.pointerType !== 'touch') bar?.highlight(id) }}>
       {highlighted && <motion.span {...reduced ? {} : { layoutId: 'action-bar-highlight' }} className={css.highlight} transition={swap} />}

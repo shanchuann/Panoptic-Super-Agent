@@ -1,6 +1,6 @@
 /** Interactive projection of registered projects, ordered plans, and durable evidence. */
 
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { KeyboardEvent, PointerEvent } from 'react'
 import type { ProjectTeamCommandResult, WorkspaceTeamCommandRequest, WorkspaceId, WorkspaceProjectGraph, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -59,7 +59,7 @@ type GraphFace = {
 
 type GraphProps = PropsLocale<'projectGraph'> & InjectFace<Omit<GraphFace, 'hooks'>>
   & PropsHooks<GraphFace['hooks']> & Pick<PropsRuntime<'conversation.projectGraph'>,
-    'inputActions' | 'useInput' | 'usePanelInfo' | 'useSessionStatus' | 'sessionId' | 'transcript'>
+    'inputActions' | 'useInput' | 'usePanelInfo' | 'useSessionStatus' | 'sessionId' | 'transcript' | 'graphTranscript' | 'activity' | 'memberApproval'>
   & { useWorkspaces: SnapshotSelectorHook<WorkspaceSnapshot> }
 type Translate = GraphProps['t']
 type GraphNode = ProjectHistoryNode & {
@@ -169,7 +169,9 @@ function layout(
   return { nodes: [center, ...tasks, ...satellites, ...evidenceNodes], edges }
 }
 
-function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
+function Galaxy({ running, waiting, nodes, edges, camera, updateCamera, onSelect, t }: {
+  running: boolean
+  waiting: boolean
   nodes: readonly GraphNode[]
   edges: readonly GraphEdge[]
   camera: GraphCamera
@@ -220,9 +222,10 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
   }
   const movePan = (event: PointerEvent<SVGSVGElement>): void => {
     const start = drag.current
-    const bounds = svg.current?.getBoundingClientRect()
-    if (start === undefined || bounds === undefined) return
-    const ratio = Math.min(bounds.width / 840, bounds.height / 580)
+    const element = svg.current
+    if (start === undefined || element === null) return
+    const bounds = element.getBoundingClientRect()
+    const ratio = Math.min(bounds.width / 840, bounds.height / element.viewBox.baseVal.height)
     if (ratio <= 0) return
     updateCamera(() => ({ ...start.camera, x: start.camera.x + (event.clientX - start.x) / ratio,
       y: start.camera.y + (event.clientY - start.y) / ratio }))
@@ -245,10 +248,13 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
             className={css.edge} data-link={from.id === focused || to.id === focused ? 'highlight' : dependency === true ? 'dependency' : 'relation'} />)}
           {nodes.map((node) => {
             const size = node.kind === 'project' ? 14 : node.kind === 'task' ? 8 : 5
-            const status = node.taskStatus === undefined ? undefined : t(`taskStatus.${node.taskStatus}`)
+            const active = node.taskStatus === 'running' || (node.kind === 'project' && running && !waiting)
+            const status = node.kind === 'project' && waiting ? t('taskStatus.waiting_input')
+              : active ? t('taskStatus.running') : node.taskStatus === undefined ? undefined : t(`taskStatus.${node.taskStatus}`)
             const label = [t(node.kind), node.label, status].filter(part => part !== undefined).join(' · ')
             return <g key={node.id} role="button" tabIndex={0} aria-label={label}
-              aria-describedby={node.id === focused ? previewId : undefined} data-graph-node={node.kind} data-task-state={node.taskStatus}
+              aria-describedby={node.id === focused ? previewId : undefined}
+              data-graph-id={node.id} data-graph-node={node.kind} data-task-state={node.taskStatus}
               data-muted={hover !== undefined && !linked.has(node.id)}
               data-checked={node.checked} className={css.node} transform={`translate(${node.x} ${node.y})`}
               onPointerEnter={(event) => { preview(node.id, event.currentTarget) }} onPointerLeave={() => { setHover(undefined) }}
@@ -258,6 +264,7 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
                 else if (event.key === 'Escape') setHover(undefined)
               }}>
               <circle r={Math.max(21, size * 2.5)} fill={`url(#${gradient})`} />
+              {active && <circle className={css.pulse} data-graph-running="" r={size + 7} />}
               <circle className={css.orbit} r={size + 4} />
               <circle className={css.core} r={size} />
               <text y={size + 21} textAnchor="middle" className={css.nodeLabel}>{node.label.length > 22 ? `${node.label.slice(0, 21)}…` : node.label}</text>
@@ -293,9 +300,9 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
  * @returns the main panel.
  */
 export function ProjectGraph({
-  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, useWorkbenchSnapshot, updateCamera, usePanelInfo,
-  sessionId, inputActions, useInput, useSessionStatus, transcript, closeHistory, closeProjectView,
-  openConversation, readGraph, publishInboxCount, workbench,
+  t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, useWorkbenchSnapshot, updateCamera,
+  usePanelInfo, sessionId, inputActions, useInput, useSessionStatus, transcript, graphTranscript, activity, memberApproval,
+  closeHistory, closeProjectView, openConversation, readGraph, publishInboxCount, workbench,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
@@ -313,6 +320,46 @@ export function ProjectGraph({
   const inspectingWorkbenchHistory = history?.inWorkbench === true && workbenchEnabled && view?.kind === 'workbench'
   const workspaceId = project?.workspaceId
   const viewKind = !historyOpen && view?.workspaceId === workspaceId ? view?.kind : undefined
+  const [clock, setClock] = useState<HTMLDivElement | null>(null)
+  const running = activity?.running === true
+  const waiting = activity?.waiting === true
+  const [result, setResult] = useState<typeof sessionId>()
+  const surface = useRef<HTMLDivElement>(null)
+  const output = useRef<HTMLDivElement>(null)
+  const origin = useRef('project')
+  const resultOpen = historyOpen || (sessionId !== undefined && result === sessionId)
+  const auto = !historyOpen && resultOpen
+  const dismissed = useRef<typeof sessionId>(undefined)
+  useEffect(() => {
+    if (!running && !waiting) dismissed.current = undefined
+    if ((viewKind !== undefined && viewKind !== 'graph') || historyOpen) {
+      setResult(undefined)
+    } else if ((running || waiting) && dismissed.current !== sessionId) {
+      origin.current = surface.current?.querySelector<SVGGElement>('[data-task-state="running"]')?.dataset.graphId ?? 'project'
+      setResult(sessionId)
+    }
+  }, [running, waiting, sessionId, viewKind, historyOpen])
+  useLayoutEffect(() => {
+    const pane = output.current
+    if (!resultOpen || !pane) return
+    const core = surface.current?.querySelector<SVGCircleElement>('[data-graph-id="' + origin.current + '"] circle')
+    if (!core) return
+    const point = core.getBoundingClientRect()
+    const frame = pane.parentElement?.getBoundingClientRect()
+    if (!frame) return
+    pane.style.transformOrigin = [point.left + point.width / 2 - frame.left - pane.offsetLeft,
+      point.top + point.height / 2 - frame.top - pane.offsetTop]
+      .map(value => String(value) + 'px').join(' ')
+  }, [resultOpen, sessionId, history?.request])
+  const dismiss = (): void => {
+    if (running || waiting) dismissed.current = sessionId
+    setResult(undefined)
+    if (historyOpen) closeHistory()
+    const anchor = surface.current
+    requestAnimationFrame(() => {
+      anchor?.querySelector<SVGGElement>('[data-graph-id="' + origin.current + '"]')?.focus({ preventScroll: true })
+    })
+  }
   const [loaded, setLoaded] = useState<GraphView>()
   const [records, setRecords] = useState<{ id: WorkspaceId; data: SessionWorkbenchRecords }>()
   const [retry, setRetry] = useState(0)
@@ -384,6 +431,7 @@ export function ProjectGraph({
   const node = history?.node
   const select = (item: GraphNode): void => {
     if (workspaceId !== undefined) {
+      origin.current = item.id
       setReferenceFailed(false)
       const { kind, label, detail, seq, tool } = item
       openConversation(workspaceId, seq ?? null, { kind, label,
@@ -397,7 +445,7 @@ export function ProjectGraph({
     const quote = [t('referenceText', { kind: t(node.kind), label: node.label }), node.detail,
       node.tool === undefined ? undefined : `${t('tool')} · ${node.tool}`,
       node.seq === undefined ? undefined : t('event', { seq: node.seq })].filter(line => line !== undefined).join('\n')
-    if (inputActions.insertQuote(quote)) closeHistory()
+    if (inputActions.insertQuote(quote)) dismiss()
     else setReferenceFailed(true)
   }
   const openRecord = (position: number, seq?: number): void => {
@@ -429,7 +477,8 @@ export function ProjectGraph({
     const lead = currentRecords?.lead
     const { returnToLead } = workbench
     return <ProjectWorkbench key={view.workspaceId} {...project === undefined ? {} : { projectTitle: project.title }}
-      transcript={transcript} useSessionStatus={useSessionStatus} {...draftTarget === undefined ? {} : { draftTarget }}
+      {...memberApproval === undefined ? {} : { memberApproval }} transcript={transcript} useSessionStatus={useSessionStatus}
+      {...draftTarget === undefined ? {} : { draftTarget }}
       view={view.workbenchTab ?? 'team'} setView={workbench.selectTab}
       {...history === undefined ? {} : {
         history: { sessionId: history.sessionId, close: lead === undefined || returnToLead === undefined
@@ -483,16 +532,30 @@ export function ProjectGraph({
   }
   return (
     <main className={css.page} aria-label={t('graph')}>
-      {historyOpen && <ProjectToolbar leading={<>
-        <Button variant="outline" className={toolbar.button} onClick={closeHistory}>{t('back')}</Button>
-        {node !== undefined && <strong className={toolbar.title}>{node.label}</strong>}
+      {resultOpen && <ProjectToolbar leading={<>
+        <Button variant="outline" className={toolbar.button} onClick={dismiss}>{t(auto ? 'collapseResult' : 'back')}</Button>
+        <strong className={toolbar.title}>{node?.label ?? project?.title}</strong>
       </>} trailing={node !== undefined && <Button variant="outline" className={toolbar.button} onClick={reference}>{t('reference')}</Button>} />}
       {historyOpen && referenceFailed && <span role="status">{t('referenceUnavailable')}</span>}
-      <div className={css.surface} hidden={historyOpen}>
-        {nodes.length === 0 ? <div className={css.empty}><IconWorkspaceTreeOutlineRegular size={34} /><p>{t('noProjects')}</p></div>
-          : <Galaxy key={workspaceId ?? 'overview'} nodes={nodes} edges={edges} camera={camera}
-            updateCamera={updateCamera} onSelect={select} t={t} />}
+      <div ref={surface} className={css.surface} data-expanded={resultOpen || undefined}>
+        <div className={css.sky} inert={resultOpen} aria-hidden={resultOpen || undefined}>
+          {nodes.length === 0 ? <div className={css.empty}><IconWorkspaceTreeOutlineRegular size={34} /><p>{t('noProjects')}</p></div>
+            : <Galaxy running={running} waiting={waiting} key={workspaceId ?? 'overview'} nodes={nodes} edges={edges} camera={camera}
+              updateCamera={updateCamera} onSelect={select} t={t} />}
+        </div>
         {notice}
+        <div ref={output} className={css.results} data-graph-results="" data-open={resultOpen || undefined}
+          aria-hidden={!resultOpen} inert={!resultOpen} onKeyDown={(event) => {
+            if (event.key === 'Escape' && !event.defaultPrevented && event.target instanceof Element
+              && event.currentTarget.contains(event.target) && !event.target.closest('[role="dialog"], [role="menu"], dialog')) {
+              dismiss()
+            }
+          }}>
+          <div className={css.output} data-conversation-scroll="" data-project-history={historyOpen ? '' : undefined}>
+            {graphTranscript === undefined ? transcript : graphTranscript(clock)}
+          </div>
+        </div>
+        <div ref={setClock} className={css.clock} data-graph-clock="" />
       </div>
     </main>
   )

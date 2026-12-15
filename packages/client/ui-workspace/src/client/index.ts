@@ -301,7 +301,16 @@ export function apply(ctx: Context): void {
     }, ProjectGraphZoom))
     graphCtx.slots.inject('sidebar.project.search', () => graphCtx.slots.register({
       name: 'sidebar.project.search', locale: 'projectGraph',
-      inject: () => ({ openProject: showProjectGraph }),
+      inject: () => ({
+        openProject: showProjectGraph,
+        settings: () => {
+          const rows: { id: string; label: string; onSelect: () => void }[] = []
+          graphCtx.emit('settings/search-sections', (id, label, onSelect) => { rows.push({ id, label, onSelect }) })
+          return rows
+        },
+        files: (id: SessionId, query: string, signal: AbortSignal) =>
+          graphCtx.bail('conversation/search-files', id, query, signal) ?? Promise.resolve([]),
+      }),
     }, ProjectSearch))
     graphCtx.slots.inject('sidebar.project.workbench', () => graphCtx.slots.register({
       name: 'sidebar.project.workbench', locale: 'projectGraph',

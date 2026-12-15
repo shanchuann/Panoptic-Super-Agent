@@ -27,6 +27,8 @@ The dsh web client sidebar lets users recognize the active build, start a new se
 <a id="use-this-package"></a>
 ## Use this package
 
+The PCS action bar stays expanded while the pointer is over it, including during theme changes. More opens above the bar.
+
 PCS places global panels, More, Workspaces, and Settings in a beUI Expandable Action Bar centered at the bottom of the workspace. It reveals labels on hover or keyboard focus and animates a shared highlight between actions. The equal-height pill on its right opens or closes the resizable Drawer-style sidebar, which contains the New workspace entry, Timeline, the personal profile, and graph zoom controls.
 
 The sun or moon action beside Settings switches to the opposite color scheme. It stays in the toolbar with the sidebar open or closed.

@@ -1,4 +1,5 @@
 /** Ordered Chat rows, local echoes, and running status share the flow slot's parent. */
+import { createPortal } from 'react-dom'
 import { memo, type ReactElement } from 'react'
 import type { PendingSubmission } from '@deepseek-ai/dsh-api-session-controller/client'
 import { assertNever } from '@deepseek-ai/dsh-util-values'
@@ -24,7 +25,7 @@ function isTranscriptEcho(item: PendingInput): boolean {
 
 /** Render the flow without adding a DOM parent or changing keyed row positions. */
 export const ChatFlow = memo(function ChatFlow({
-  entries, pendingInputs, lastInputTurn, deferCollapse,
+  entries, pendingInputs, clockDock, lastInputTurn, deferCollapse,
   useSession, useChat, useChatNode, useChatNodeBottom, useChatNodeProcess, useChatGroup, usePresentation, useConnectionState,
   useStore, actions, renderSlot, renderFactorySlot, t, useGroupAction, useGroupHeaderAction,
   cwd, openFile, inspectCall, forkAt, loadImage, fileMentions,
@@ -84,9 +85,10 @@ export const ChatFlow = memo(function ChatFlow({
     rows.splice(rows.length - 1, 0, ...leadingRows.splice(0))
   }
   // Rows enter before the keyed status and echoes after it, so React never moves its DOM node.
+  const clock = <RunningStatus key="running" startTime={runningStartTime} paused={disconnected} t={t} />
   return [
     ...rows, ...leadingRows, ...openingRows,
-    ...running ? [<RunningStatus key="running" startTime={runningStartTime} paused={disconnected} t={t} />] : [],
+    ...running && clockDock !== null ? [clockDock ? createPortal(clock, clockDock, 'running') : clock] : [],
     ...pendingRows,
   ]
 })

@@ -85,6 +85,8 @@ interface TeamMemberProjection {
   readonly id: SessionId
   readonly name: string
   readonly role: 'lead' | 'teammate'
+  /** Assigned scope shown in member details. */
+  readonly description?: string
   /** Durable lifecycle; the Lead row is always `active`. Turn activity comes from Session status. */
   readonly phase: TeamMemberPhase
   readonly error?: string

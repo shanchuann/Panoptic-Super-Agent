@@ -64,6 +64,8 @@ export type CommandPaletteMessages = typeof commandPaletteMessages;
 export interface CommandPaletteProps {
   /** Commands to search, each with a label, optional group and an `onSelect` action. */
   items: CommandItem[];
+  /** Notify remote result providers when the search input changes. */
+  onQueryChange?: (query: string) => void;
   /** Opens with Cmd/Ctrl + this key. Default: "k" */
   shortcut?: string | false;
   /** Hint text in the search field. Default: "Type a command or search…" */
@@ -138,6 +140,7 @@ const KEY =
 
 export function CommandPalette({
   items,
+  onQueryChange,
   shortcut = "k",
   placeholder: placeholderProp,
   emptyMessage: emptyMessageProp,
@@ -433,7 +436,7 @@ export function CommandPalette({
                   <input
                     ref={inputRef}
                     value={query}
-                    onChange={(e) => setQuery(e.target.value)}
+                    onChange={(e) => { setQuery(e.target.value); onQueryChange?.(e.target.value); }}
                     placeholder={placeholder}
                     role="combobox"
                     // The field only exists while the palette is open.

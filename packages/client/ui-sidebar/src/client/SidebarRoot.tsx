@@ -117,7 +117,7 @@ function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntr
     setOpen(value => !value)
   }
   return (
-    <Menu open={open} onClose={onDismiss} portal autoFocus className={css.moreAnchor} listClassName={css.moreMenu}
+    <Menu open={open} onClose={onDismiss} portal side={projectHome ? 'top' : 'bottom'} autoFocus className={css.moreAnchor} listClassName={css.moreMenu}
       anchor={projectHome
         ? <WorkspaceAction id="more" label={label} icon={<IconAppsAddOutlineRegular size={16} />}
           aria-haspopup="menu" aria-expanded={open} onClick={toggle} />
@@ -428,7 +428,7 @@ export function SidebarRoot({
         {!darwinDesktop && !projectHome && toggle}
       </div>
 
-      {projectHome && renderSlot('sidebar.project.search', { wide })}
+      {projectHome && <div className={css.projectSearch}>{renderSlot('sidebar.project.search', { wide })}</div>}
 
       {/* The label fades before the hover/focus shortcut, including on translucent backgrounds. */}
       {canStartSession && (

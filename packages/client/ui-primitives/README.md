@@ -46,7 +46,7 @@ Check this table before writing a control in a feature package. A plugin cannot 
 
 In PCS, shared buttons, switches, checkboxes, and text fields use beUI presentations. Actions use 40px and 32px capsules, switches use a 48×28px track, and text fields are 44px high with a focus ring and a distinct invalid state. A checked box draws its checkmark when motion is enabled. Controls keep their native form and keyboard behavior.
 
-PCS renders shared buttons, inputs, switches, tabs, and user message bubbles from the [beUI registry source](https://beui.dev/docs/ai-agents). The same source supplies the project bookshelf, timeline, breadcrumb, balance card, carousel, color controls, and tilt card under its [MIT license](src/beui/LICENSE). The Web entry compiles their utility classes against PCS theme tokens.
+PCS renders shared buttons, inputs, selects, switches, tabs, and user message bubbles from the [beUI registry source](https://beui.dev/docs/ai-agents). The same source supplies the project bookshelf, timeline, breadcrumb, balance card, carousel, color controls, and tilt card under its [MIT license](src/beui/LICENSE). The Web entry compiles their utility classes against PCS theme tokens.
 
 | Export | What it is |
 |---|---|

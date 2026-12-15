@@ -1,4 +1,5 @@
 /** Browser-local labels and manually recorded balances for provider accounts. */
+import { ProjectSelect } from './ProjectSelect.tsx'
 import { useState, type FormEvent } from 'react'
 import { Button, CardFolder, Input, ProjectFolder } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
@@ -98,10 +99,9 @@ export function AccountBalances({ t }: PropsLocale<'projectGraph'>) {
       <label>{t('balanceAmount')}<Input value={draft.amount} required inputMode="decimal" maxLength={15}
         aria-invalid={draft.amount !== '' && !validAmount.test(draft.amount)}
         onChange={(event) => { setDraft({ ...draft, amount: event.currentTarget.value }); setFailed(false) }} /></label>
-      <label>{t('balanceCurrency')}<select value={draft.currency}
-        onChange={event => setDraft({ ...draft, currency: currencyOf(event.currentTarget.value) ?? EMPTY.currency })}>
-        {CURRENCIES.map(currency => <option key={currency}>{currency}</option>)}
-      </select></label>
+      <ProjectSelect label={t('balanceCurrency')} value={draft.currency}
+        onChange={value => setDraft({ ...draft, currency: currencyOf(value) ?? EMPTY.currency })}
+        options={CURRENCIES.map(currency => ({ value: currency, label: currency }))} />
       <div className={css.formActions}>
         <Button type="button" variant="ghost" size="sm" onClick={() => setEditing(undefined)}>{t('accountCancel')}</Button>
         <Button type="submit" variant="primary" size="sm" disabled={draft.name.trim() === '' || !validAmount.test(draft.amount)}>

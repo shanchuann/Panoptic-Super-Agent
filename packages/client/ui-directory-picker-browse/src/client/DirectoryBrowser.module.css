@@ -485,3 +485,7 @@
   gap: 8px;
   margin-top: 8px;
 }
+
+.drives { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; padding: 4px 0; }
+.drives button { flex: none; min-width: 42px; }
+.drives button[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-brand-primary); }

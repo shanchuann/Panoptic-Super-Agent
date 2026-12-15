@@ -18,3 +18,5 @@
   overflow-wrap: anywhere;
 }
 .actions { display: flex; flex: none; justify-content: center; padding: 8px 0 12px; }
+
+.position { font-size: 13px; font-variant-numeric: tabular-nums; color: var(--dsw-alias-label-secondary); }
