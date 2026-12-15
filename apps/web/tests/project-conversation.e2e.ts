@@ -1337,7 +1337,9 @@ it('previews a project node, opens its read-only history, and sends a reference 
     const promptCard = panel.locator('[data-pcs-prompt]')
     const originalCard = await promptCard.boundingBox()
     if (originalCard === null) throw new Error('expected a prompt card')
-    expect(await resizeHandle.evaluate(element => getComputedStyle(element, '::after').borderTopLeftRadius)).toBe('20px')
+    const radius = await promptCard.evaluate(element => getComputedStyle(element).borderTopLeftRadius)
+    expect(radius).toBe('24px')
+    expect(await resizeHandle.evaluate(element => getComputedStyle(element, '::after').borderTopLeftRadius)).toBe(radius)
     await resizeHandle.press('ArrowRight')
     await resizeHandle.press('ArrowRight')
     const narrowerCard = await promptCard.boundingBox()
@@ -1488,7 +1490,13 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await context.getByRole('button', { name: /% of context used/ }).click()
     await context.getByText('Free', { exact: true }).waitFor()
     await context.getByRole('button', { name: 'Hide context breakdown' }).waitFor()
-    await expect.poll(() => context.getByRole('dialog').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(250)
+    await expect.poll(() => context.getByRole('dialog').evaluate((el) => {
+      const surface = el.parentElement!
+      const box = surface.getBoundingClientRect()
+      const free = el.querySelector('li:last-child')
+      return getComputedStyle(surface).transform === 'none' && free !== null && getComputedStyle(free).opacity === '1'
+        && box.left >= 0 && box.right <= window.innerWidth && box.width > 250
+    })).toBe(true)
     await capture('pcs-context')
     await page.keyboard.press('Escape')
     await context.getByRole('dialog').waitFor({ state: 'hidden' })
