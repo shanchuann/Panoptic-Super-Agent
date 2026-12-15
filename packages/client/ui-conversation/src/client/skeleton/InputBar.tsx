@@ -40,10 +40,11 @@ import { isImageMediaType } from '../service.ts'
 import { ContextMeter } from './ContextMeter.tsx'
 import { observeControlRow } from './control-row-layout.ts'
 import { ComposerSizeGrip } from './ComposerSizeGrip.tsx'
-import { VoiceNote } from './VoiceNote.tsx'
+import { BeUiPromptInput, BeUiPromptActionIcon } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './InputBar.module.css'
 
 const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
+const PromptFrame = projectHome ? BeUiPromptInput : 'div'
 
 export type InputBarProps = ComposerBarProps
 
@@ -414,7 +415,7 @@ export const InputBar = memo(function InputBar({
           their pointer events), so the WHOLE capsule is the pick target.
           pointerdown stops here so the Menu's outside-close cannot race the
           click's reopen (close-then-open flickers the chip's open echo). */}
-      <div
+      <PromptFrame
         ref={cardRef}
         tabIndex={-1}
         className={clsx(css.card, workspaceTrigger && css.cardWorkspaceTrigger)}
@@ -508,10 +509,6 @@ export const InputBar = memo(function InputBar({
             {input === undefined || sessionId === undefined ? null : <div className={activity ? css.activityExpanded : css.activity}>
               {renderSlot('conversation.input.activity', { locked, onActiveChange: setActivity })}
             </div>}
-            {projectHome && sessionId !== undefined && subagent === null && (
-              <VoiceNote key={sessionId} enabled={canAcceptDrop} t={t} onAttach={(file) => { intakeFiles([file]) }}
-                onActivity={setActivity} />
-            )}
             {interruptible && !cancelDenied && (
               <Tooltip label={t('input.stop')} shortcutKeys={stopKeys} side="top" delayMs={500} disabled={stopAction === undefined}>
                 <Button
@@ -522,9 +519,11 @@ export const InputBar = memo(function InputBar({
                   onMouseDown={keepFocus}
                   onClick={stopAction}
                 >
-                  <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
-                    <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
-                  </svg>
+                  {projectHome ? <BeUiPromptActionIcon loading /> : (
+                    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
+                      <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
+                    </svg>
+                  )}
                 </Button>
               </Tooltip>
             )}
@@ -538,7 +537,7 @@ export const InputBar = memo(function InputBar({
                   onMouseDown={keepFocus}
                   onClick={onPrimary}
                 >
-                  {primaryStops ? (
+                  {projectHome ? <BeUiPromptActionIcon loading={primaryStops} /> : primaryStops ? (
                     <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden>
                       <rect x="3" y="3" width="10" height="10" rx="3" fill="currentColor" />
                     </svg>
@@ -552,7 +551,7 @@ export const InputBar = memo(function InputBar({
             )}
           </div>
         </div>
-      </div>
+      </PromptFrame>
       <div className={css.dock} data-composer-dock>
         {variant === 'composer' && input !== undefined && sessionId !== undefined
           ? renderSlot('conversation.composer.dock', {})

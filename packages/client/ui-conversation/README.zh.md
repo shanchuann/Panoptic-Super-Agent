@@ -28,7 +28,7 @@ kind: "package-reference"
 <a id="conversation-assembly"></a>
 ## Conversation 组装
 
-在 PCS 中，拖动输入框左上角的弧形手柄可以调整尺寸，右下角保持固定。最大宽度与原输入框一致。回形针通过现有上传流程添加文件。浏览器支持麦克风时，可录制语音并将其作为音频文件添加到草稿。
+PCS 使用 BeUI Prompt Input。拖动左上角的弧形手柄时右下角固定，最大宽度与原输入框一致。回形针沿用文件上传流程。麦克风可将语音识别结果插入草稿，确认后再发送。模型提供用量和容量时，点按下方百分比可查看估算的上下文分布和剩余空间。
 
 `UiConversation.events` 是 event Definition 的唯一 registry，`UiConversation.views` 是 target snapshot builder 的唯一 registry。两者都拒绝重复 key、保持注册顺序、返回幂等 disposer，并在 contribution roster 变化时重建现有 binding。`UiConversation.binding(bindingOrSessionId)` 为当前 Session Controller binding 返回 identity 稳定的 Conversation binding，不会另开事件源。 View Definition 可以声明 `toolCallFocus`，将工具调用 id 转换为自身的焦点标识。仅当此目标拥有可见的 View 条目时，Conversation 才提供 Inspect 回调；Chat 直接使用回调，不选择目标。
 

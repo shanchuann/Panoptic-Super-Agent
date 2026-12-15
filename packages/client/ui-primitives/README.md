@@ -48,6 +48,8 @@ In PCS, shared buttons, switches, checkboxes, and text fields use beUI presentat
 
 PCS renders shared buttons, inputs, selects, switches, tabs, and user message bubbles from the [beUI registry source](https://beui.dev/docs/ai-agents). The same source supplies the project bookshelf, timeline, breadcrumb, balance card, carousel, color controls, and tilt card under its [MIT license](src/beui/LICENSE). The Web entry compiles their utility classes against PCS theme tokens.
 
+PCS mounts the editor and action slots inside the BeUI Prompt Input frame. Context Meter receives allocated token counts. Voice Note receives the recording state and measured levels. The voice plugin owns microphone access, audio processing and draft insertion.
+
 | Export | What it is |
 |---|---|
 | `Button` | Clickable action; `variant` selects `primary`, `ghost`, `outline`, or `toolbar`. Outlined actions use an inset hairline. Its ref targets the native button for focus and overlay anchoring. |

@@ -57,9 +57,9 @@ interface EffortChoice {
 /** Unplaced portal card: hidden but laid out at a fixed origin so offsetWidth/offsetHeight are real (Menu primitive's measure pass). */
 const MEASURE_STYLE: CSSProperties = { visibility: 'hidden', left: 0, top: 0 }
 const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
-const EFFORT_ARC_WIDTH = 116
+const EFFORT_MENU_WIDTH = 144
 
-function EffortArc({ top, title, choices, current, disabled, onSelect, onBack }: {
+function EffortMenu({ top, title, choices, current, disabled, onSelect, onBack }: {
   top: number
   title: string
   choices: readonly EffortChoice[]
@@ -70,37 +70,29 @@ function EffortArc({ top, title, choices, current, disabled, onSelect, onBack }:
 }) {
   const selected = choices.findIndex(choice => choice.effort === current)
   const [index, setIndex] = useState(Math.max(0, selected))
-  const move = (group: HTMLElement, delta: number): void => {
-    const next = (index + delta + choices.length) % choices.length
-    setIndex(next)
-    group.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')[next]?.focus({ preventScroll: true })
-  }
   return (
-    <div className={css.effortArc} data-pcs-effort-arc role="group" aria-label={title} style={{ width: EFFORT_ARC_WIDTH, top }}
-      onWheel={(event) => { if (!event.ctrlKey && event.deltaY !== 0) move(event.currentTarget, Math.sign(event.deltaY)) }}
+    <div className={css.effortMenu} data-pcs-effort-menu role="menu" aria-label={title}
+      style={{ width: EFFORT_MENU_WIDTH, top }}
       onKeyDown={(event) => {
-        if (event.key === 'ArrowLeft') {
+        event.stopPropagation()
+        if (event.key === 'ArrowLeft' || event.key === 'Escape') {
           event.preventDefault()
-          event.stopPropagation()
           onBack()
+          return
         }
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault()
-          event.stopPropagation()
-          move(event.currentTarget, event.key === 'ArrowDown' ? 1 : -1)
-        }
+        if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1
+          : (index + (event.key === 'ArrowDown' ? 1 : -1) + choices.length) % choices.length
+        event.currentTarget.querySelectorAll('button')[next]?.focus()
       }}>
-      <div className={css.arcStage}>
-        {choices.map((choice, position) => {
-          const distance = (position - index + choices.length) % choices.length
-          const step = distance > choices.length / 2 ? distance - choices.length : distance
-          return <button type="button" className={css.arcOption} role="menuitemradio" aria-checked={position === selected}
-            data-centered={step === 0 || undefined} disabled={disabled} tabIndex={step === 0 ? 0 : -1}
-            style={{ '--pcs-arc-y': `${step * 23}px`, '--pcs-arc-x': `${-Math.min(step ** 2, 9) * 4}px`,
-              '--pcs-arc-tilt': `${Math.max(-3, Math.min(3, step)) * 11}deg` } as CSSProperties}
-            key={choice.key} onClick={() => { onSelect(choice.effort) }}>{choice.label}</button>
-        })}
-      </div>
+      {choices.map((choice, i) => (
+        <button key={choice.key} type="button" role="menuitemradio" aria-checked={selected === i}
+          tabIndex={i === index ? 0 : -1} disabled={disabled} onFocus={() => { setIndex(i) }}
+          onClick={() => { onSelect(choice.effort) }}>
+          {choice.label}{selected === i && <IconCheckOutlineRegular />}
+        </button>
+      ))}
     </div>
   )
 }
@@ -288,7 +280,7 @@ export function ModelSelect(
       const lh = menuRef.current?.offsetHeight ?? 0
       let x = rect.right - lw
       let y = rect.top - 8 - lh
-      const side = projectHome && window.innerWidth >= 620 ? EFFORT_ARC_WIDTH : 0
+      const side = projectHome ? EFFORT_MENU_WIDTH : 0
       if (lw > 0) x = Math.min(Math.max(x, MARGIN), window.innerWidth - lw - MARGIN - side)
       if (lh > 0) y = Math.min(Math.max(y, MARGIN), window.innerHeight - lh - MARGIN)
       setMenuPos(previous => previous?.left === x && previous.top === y ? previous : { left: x, top: y })
@@ -319,7 +311,8 @@ export function ModelSelect(
       const center = box.top + box.height / 2
       const bounds = menu.getBoundingClientRect()
       if (center < bounds.top || center > bounds.bottom) { setEffortTarget(null); return }
-      setEffortTop(Math.max(8, Math.min(center - 54, window.innerHeight - 116)) - bounds.top)
+      const height = menu.querySelector<HTMLElement>('[data-pcs-effort-menu]')?.offsetHeight ?? 0
+      setEffortTop(Math.max(8, Math.min(center - height / 2, window.innerHeight - height - 8)) - bounds.top)
     }
     align()
     menu.addEventListener('scroll', align, true)
@@ -328,7 +321,7 @@ export function ModelSelect(
       menu.removeEventListener('scroll', align, true)
       window.removeEventListener('resize', align)
     }
-  }, [open, effortTarget, menuPos])
+  }, [open, effortTarget, menuPos, hoverEfforts.length])
 
   if (!available) return null
 
@@ -400,9 +393,17 @@ export function ModelSelect(
     if (!open) return
     if (projectHome && pane === 'model' && event.key === 'ArrowRight'
       && (event.target instanceof HTMLButtonElement || event.ctrlKey)) {
+      if (effortTarget === null && activeModelIndex >= 0) {
+        setEffortTarget(activeModelIndex)
+        event.preventDefault()
+        requestAnimationFrame(() => {
+          menuRef.current?.querySelector<HTMLButtonElement>('[data-pcs-effort-menu] [tabindex="0"]')?.focus()
+        })
+        return
+      }
       if (hoverEfforts.length === 0) return
       event.preventDefault()
-      menuRef.current?.querySelector<HTMLButtonElement>('[data-pcs-effort-arc] [data-centered]')?.focus()
+      menuRef.current?.querySelector<HTMLButtonElement>('[data-pcs-effort-menu] [tabindex="0"]')?.focus()
       return
     }
     if (pane === 'model' && showSearch && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
@@ -678,6 +679,8 @@ export function ModelSelect(
                     <MenuGroup key={group.id} label={group.provider.name}>
                       {group.models.map((model) => {
                         const index = modelIndex++
+                        const hasEfforts = projectHome && model.reasoning !== undefined
+                          && (model.reasoning.efforts.length > 0 || model.reasoning.defaultEffort === undefined)
                         const selected = state.current?.provider === group.id && state.current.model === model.id
                         return (
                           <button
@@ -700,7 +703,12 @@ export function ModelSelect(
                             key={model.id}
                             title={projectHome ? undefined : model.name}
                             disabled={busy}
-                            onClick={() => { choose({ provider: group.id, model: model.id }) }}
+                            aria-haspopup={hasEfforts ? 'menu' : undefined}
+                            aria-expanded={hasEfforts ? effortTarget === index : undefined}
+                            onClick={() => {
+                              if (hasEfforts) setEffortTarget(index)
+                              else choose({ provider: group.id, model: model.id })
+                            }}
                           >
                             <span className={css.optionCopy}>
                               <span className={css.modelName}>{renderModelLabel(group.provider, model, 'option', selected)}</span>
@@ -709,7 +717,7 @@ export function ModelSelect(
                               {pending?.provider === group.id && pending.model === model.id
                                 ? <StateDot state="ongoing" />
                                 : selected ? <IconCheckOutlineRegular />
-                                  : projectHome && model.reasoning !== undefined ? <IconChevronRightOutlineRegular /> : null}
+                                  : hasEfforts ? <IconChevronRightOutlineRegular /> : null}
                             </span>
                           </button>
                         )
@@ -721,7 +729,7 @@ export function ModelSelect(
               {state.status === 'ready' && filteredGroups.length === 0 && (
                 <div className={css.empty} role="status">{t(choices.length === 0 ? 'empty.models' : 'search.empty')}</div>
               )}
-              {hoverChoice !== undefined && hoverEfforts.length > 0 && <EffortArc top={effortTop}
+              {hoverChoice !== undefined && hoverEfforts.length > 0 && <EffortMenu top={effortTop}
                 key={`${hoverChoice.selection.provider}/${hoverChoice.selection.model}`}
                 title={t('menu.effort')}
                 choices={hoverEfforts}
@@ -732,7 +740,7 @@ export function ModelSelect(
                   const { provider, model } = hoverChoice.selection
                   submit({ provider, model, ...effort === undefined ? {} : { reasoningEffort: effort } })
                 }}
-                onBack={() => { (showSearch ? searchRef.current : itemRefs.current[effortTarget ?? -1])?.focus() }}
+                onBack={() => { itemRefs.current[effortTarget ?? -1]?.focus(); setEffortTarget(null) }}
               />}
             </>
           )}

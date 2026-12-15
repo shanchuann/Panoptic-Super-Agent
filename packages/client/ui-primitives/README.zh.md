@@ -48,6 +48,8 @@ kind: "package-library"
 
 PCS 的共享按钮、输入框、下拉选择器、开关、标签页和用户消息气泡使用 [beUI 注册表源码](https://beui.dev/docs/ai-agents)。项目书架、时间线、面包屑、余额卡片、轮播、颜色控件和倾斜卡片使用同一来源，遵循其 [MIT 许可证](src/beui/LICENSE)。Web 入口按 PCS 主题变量编译组件的工具类。
 
+PCS 使用 BeUI 的 Prompt Input 框架承载编辑器和操作槽位。Context Meter 接收已分配的用量，Voice Note 接收录音状态与实测音量。麦克风权限、音频处理和草稿插入由语音插件负责。
+
 | 导出 | 是什么 |
 |---|---|
 | `Button` | 可点击操作；`variant` 选择 `primary`、`ghost`、`outline` 或 `toolbar`。描边操作使用内侧细线。ref 指向原生按钮，供焦点控制与浮层锚定使用。 |

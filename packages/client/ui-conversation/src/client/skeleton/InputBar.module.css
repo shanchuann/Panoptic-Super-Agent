@@ -81,12 +81,31 @@
   width: min(var(--pcs-prompt-width, 100%), calc(100% - var(--pcs-prompt-end)));
   margin-inline-start: auto;
   margin-inline-end: var(--pcs-prompt-end);
-  gap: 8px;
-  padding-top: 10px;
-  border-radius: var(--dsw-radius-xl);
+  gap: 4px;
+  padding: 8px;
+  border-radius: 24px;
   background: var(--dsw-alias-bg-base);
   box-shadow: none;
-  border: 0.5px solid var(--dsw-alias-border-l2);
+  border: 1px solid var(--dsw-alias-border-l2);
+}
+
+.card[data-pcs-prompt]:focus-within {
+  border-color: color-mix(in srgb, var(--dsw-alias-label-primary) 28%, transparent);
+}
+
+.card[data-pcs-prompt] .row { padding: 0; gap: 6px; }
+.card[data-pcs-prompt] .add {
+  width: 32px;
+  height: 32px;
+  background: transparent;
+}
+.card[data-pcs-prompt] .add:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.card[data-pcs-prompt] .trailing { gap: 8px; }
+.card[data-pcs-prompt] .activityExpanded { padding-inline: 16px; }
+.card[data-pcs-prompt] .primary:disabled {
+  color: var(--dsw-alias-label-tertiary);
+  background: var(--dsw-alias-interactive-bg-hover);
+  opacity: 1;
 }
 
 .card[data-pcs-prompt] .scroll { min-height: var(--pcs-prompt-text-height, 52px); }
@@ -95,10 +114,10 @@
   position: absolute;
   z-index: 2;
   inset: -0.5px auto auto -0.5px;
-  width: calc(var(--dsw-radius-xl) + 1px);
-  height: calc(var(--dsw-radius-xl) + 1px);
+  width: 24px;
+  height: 24px;
   border: 0;
-  border-radius: var(--dsw-radius-xl) 0 0;
+  border-radius: 24px 0 0;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: nwse-resize;
@@ -457,6 +476,13 @@
 }
 
 .card[data-pcs-prompt] .primary {
+  position: relative;
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  overflow: visible;
+  padding: 0;
+  border-radius: 50%;
   background: var(--pcs-accent-ink, var(--dsw-alias-button-info-fill));
   color: var(--pcs-send-foreground, #fff);
 }

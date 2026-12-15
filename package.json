@@ -147,6 +147,7 @@
     "check:i18n": "tsx scripts/run-gates.ts i18n",
     "verify-installer-locales": "node apps/desktop/scripts/installer-locales.mjs",
     "verify-locale-metadata": "tsx scripts/verify-locale-metadata.ts",
+    "verify-pcs-beui": "pnpm run verify-client-ui-i18n && vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts -t \"renders node chat|previews a project node\"",
     "verify-client-ui-i18n": "tsx scripts/verify-client-ui-i18n.ts",
     "verify-client-route-resolution": "tsx scripts/verify-client-route-resolution.ts",
     "verify-no-bare-dispatcher": "tsx scripts/verify-no-bare-dispatcher.ts",

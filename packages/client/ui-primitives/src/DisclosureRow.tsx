@@ -2,6 +2,8 @@ import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react
 import clsx from 'clsx'
 import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular } from './icons/index.tsx'
 import { TextShimmer } from './TextShimmer.tsx'
+import { AgentDisclosure } from './beui/components/agents/agent-disclosure.tsx'
+import { usesBeUi } from './beui/profile.ts'
 import css from './DisclosureRow.module.css'
 
 /** Shared 24px process row: tertiary text and icons, secondary on hover. */
@@ -84,7 +86,7 @@ export const DisclosureRow = memo(function DisclosureRow({
     : collapsedLeading
 
   return (
-    <div className={clsx(css.root, className)} data-open={open || undefined}>
+    <div className={clsx(css.root, className)} data-pcs-disclosure={usesBeUi() || undefined} data-open={open || undefined}>
       <div className={css.header} data-disclosure-header data-has-accessory={!!headerAccessory || undefined}>
         <div
           className={clsx(css.row, rowClassName)}
@@ -118,7 +120,7 @@ export const DisclosureRow = memo(function DisclosureRow({
         </div>
         {headerAccessory}
       </div>
-      {open && children}
+      {open && (usesBeUi() ? <AgentDisclosure open>{children}</AgentDisclosure> : children)}
     </div>
   )
 })

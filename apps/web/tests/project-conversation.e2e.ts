@@ -4,6 +4,8 @@ import { existsSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import type { SpeechInput, SpeechProviderId } from '@deepseek-ai/dsh-experimental-speech-to-text/types'
+import type {} from '@deepseek-ai/dsh-experimental-speech-to-text'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium, type Locator, type Page } from 'playwright'
@@ -64,6 +66,7 @@ class ProjectAdapter extends LlmAdapter {
   constructor(
     private readonly responses: readonly ProjectResponse[] = turns,
     private readonly beforeResponse?: (index: number) => Promise<void>,
+    private readonly reportUsage = false,
   ) { super() }
 
   override async listModels(provider: string) {
@@ -77,7 +80,7 @@ class ProjectAdapter extends LlmAdapter {
   override async resolveModel(provider: string, model: string) {
     if (model !== MODEL) return super.resolveModel(provider, model)
     return {
-      provider, id: model, name: model,
+      provider, id: model, name: model, ...this.reportUsage ? { context: { contextWindow: 128_000 } } : {},
       reasoning: {
         defaultEffort: ReasoningEffortId('low'),
         efforts: [{ id: ReasoningEffortId('low'), name: 'Low' }, { id: ReasoningEffortId('high'), name: 'High' }],
@@ -88,6 +91,7 @@ class ProjectAdapter extends LlmAdapter {
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     if (this.beforeResponse !== undefined) await this.beforeResponse(this.requests.length)
     this.requests.push(options)
+    if (this.reportUsage) yield { type: 'usage', usage: { inputTokens: 32_000, outputTokens: 128 } }
     const next = this.responses[this.requests.length - 1]
     if (next === undefined) throw new Error('unexpected model request in project scenario')
     if (typeof next !== 'string' && 'error' in next) throw next.error
@@ -1265,13 +1269,36 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
 }, 90_000)
 
 it('previews a project node, opens its read-only history, and sends a reference from the main composer', async () => {
-  const scaffold = await launchWebScaffold({ panoptic: true })
+  const scratch = await mkdtemp(join(tmpdir(), 'pcs-dictation-'))
+  onTestFinished(() => rm(scratch, { recursive: true, force: true }))
+  const overlay = join(scratch, 'voice.patch.yml')
+  await writeFile(overlay, '- id: speech-to-text-sensevoice\n  disabled: true\n')
+  const bundle = fileURLToPath(new URL('../../../packages/experimental/voice-input-bundle', import.meta.url))
+  const scaffold = await launchWebScaffold({ panoptic: true,
+    profile: { packages: [{ dir: bundle, enabled: true }] }, extraOverlayPath: overlay })
+  const recognize = vi.fn(async (input: SpeechInput) => {
+    expect(Buffer.from(input.audio).subarray(0, 4).toString()).toBe('RIFF')
+    expect(input.audio.byteLength).toBeGreaterThan(44)
+    return { text: 'Dictation draft', audioSeconds: 1, inferenceSeconds: 0.1 }
+  })
+  await scaffold.ctx.plugin({ inject: ['speechToText'], apply(ctx) {
+    ctx.effect(() => ctx.speechToText.register({
+      info: { id: 'sensevoice-local' as SpeechProviderId, name: 'Recorded recognizer', location: 'host-local', languages: ['auto'] },
+      preparation: {
+        snapshot: () => ({ phase: 'standby' }),
+        subscribe: () => () => {},
+        prepare: () => { throw new Error('Standby should allow recording') },
+        cancel: async () => {},
+      },
+      transcribe: recognize,
+    }))
+  } })
   onTestFinished(() => scaffold.close())
   const projectDir = join(scaffold.workspaceCwd, 'sample-project')
   await mkdir(projectDir)
   const workspace = await scaffold.ctx.workspaceRegistry.create(projectDir)
   const projects = scaffold.ctx.workspaceRegistry.projects
-  const adapter = new ProjectAdapter()
+  const adapter = new ProjectAdapter(turns, undefined, true)
   scaffold.ctx.effect(() => scaffold.ctx.llm.registerAdapter([PROVIDER], adapter))
   await scaffold.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })
@@ -1362,31 +1389,33 @@ it('previews a project node, opens its read-only history, and sends a reference 
 
     await modelPicker.click()
     await modelList.getByRole('menuitemradio', { name: MODEL, exact: true }).click()
+    await modelPane.locator('[data-pcs-effort-menu]').getByRole('menuitemradio', { name: 'Low', exact: true }).click()
     await modelPane.waitFor({ state: 'hidden' })
     await panel.getByRole('button', { name: /current.*Low/ }).waitFor()
 
     await modelPicker.click()
     await modelRow.hover()
-    const effortArc = modelPane.locator('[data-pcs-effort-arc]')
-    const lowEffort = effortArc.getByRole('menuitemradio', { name: 'Low', exact: true, checked: true })
-    const highEffort = effortArc.getByRole('menuitemradio', { name: 'High', exact: true })
+    const effortMenu = modelPane.locator('[data-pcs-effort-menu]')
+    const lowEffort = effortMenu.getByRole('menuitemradio', { name: 'Low', exact: true, checked: true })
+    const highEffort = effortMenu.getByRole('menuitemradio', { name: 'High', exact: true })
     await lowEffort.waitFor()
     await capture('pcs-model')
-    const arcBounds = await effortArc.boundingBox()
+    const menuBounds = await effortMenu.boundingBox()
     const modelBounds = await modelRow.boundingBox()
-    if (!arcBounds || !modelBounds) throw new Error('model or effort menu missing')
-    expect(Math.abs(arcBounds.y + arcBounds.height / 2 - modelBounds.y - modelBounds.height / 2)).toBeLessThan(8)
-    expect(arcBounds?.width).toBe(116)
-    expect(arcBounds?.height).toBeLessThan(140)
+    if (!menuBounds || !modelBounds) throw new Error('model or effort menu missing')
+    expect(Math.abs(menuBounds.y + menuBounds.height / 2 - modelBounds.y - modelBounds.height / 2)).toBeLessThan(8)
+    expect(menuBounds.width).toBe(144)
+    expect(menuBounds.x).toBeGreaterThanOrEqual(modelBounds.x + modelBounds.width - 1)
+    expect(menuBounds?.height).toBeLessThan(140)
     const [lowBounds, highBounds] = await Promise.all([lowEffort.boundingBox(), highEffort.boundingBox()])
     if (lowBounds === null || highBounds === null) throw new Error('expected two visible effort levels')
     expect(highBounds.y).toBeGreaterThan(lowBounds.y)
-    expect(highBounds.x).toBeLessThan(lowBounds.x)
+    expect(highBounds.x).toBeCloseTo(lowBounds.x)
     expect(catalogRequests).toBeGreaterThan(0)
     await lowEffort.press('ArrowUp')
-    expect(await highEffort.getAttribute('data-centered')).toBe('true')
+    expect(await highEffort.evaluate(el => el === document.activeElement)).toBe(true)
     await highEffort.press('ArrowDown')
-    expect(await lowEffort.getAttribute('data-centered')).toBe('true')
+    expect(await lowEffort.evaluate(el => el === document.activeElement)).toBe(true)
     const loadedCatalogs = catalogRequests
     await highEffort.click()
     await modelPane.waitFor({ state: 'hidden' })
@@ -1397,16 +1426,27 @@ it('previews a project node, opens its read-only history, and sends a reference 
 
     await modelPicker.click()
     await modelRow.hover()
-    await effortArc.getByRole('menuitemradio', { name: 'High', exact: true, checked: true }).waitFor()
+    await effortMenu.getByRole('menuitemradio', { name: 'High', exact: true, checked: true }).waitFor()
     await page.keyboard.press('Escape')
     await modelPane.waitFor({ state: 'hidden' })
-    await panel.getByRole('button', { name: 'Record voice note', exact: true }).click()
-    await panel.locator('[data-pcs-voice-note]').getByText(/^\d:\d{2}$/u).filter({ hasNotText: '0:00' }).waitFor()
-    await panel.getByRole('button', { name: 'Attach recording', exact: true }).click()
-    const removeVoice = panel.getByRole('button', { name: /^Remove file voice-/ })
-    await removeVoice.waitFor()
-    await removeVoice.click()
-    await removeVoice.waitFor({ state: 'hidden' })
+    await panel.locator('[data-beui-prompt-input]').waitFor()
+    const mic = panel.getByRole('button', { name: 'Start recording', exact: true })
+    const transcribe = panel.getByRole('button', { name: 'Stop and transcribe', exact: true })
+    await mic.click()
+    await transcribe.waitFor()
+    await page.keyboard.press('Escape')
+    await mic.waitFor()
+    expect(recognize).not.toHaveBeenCalled()
+    await mic.click()
+    await transcribe.waitFor()
+    await panel.locator('[data-pcs-voice-note="recording"]').getByText(/^0:0[1-9]$/).waitFor()
+    await capture('pcs-voice')
+    await transcribe.click()
+    const draft = panel.locator('[data-composer-input]')
+    await expect.poll(() => draft.textContent()).toContain('Dictation draft')
+    expect(recognize).toHaveBeenCalledTimes(1)
+    await draft.press('ControlOrMeta+a')
+    await draft.press('Backspace')
     const openRightbar = page.getByRole('button', { name: 'Open right sidebar', exact: true })
     await openRightbar.click()
     const rightDock = page.locator('[data-sidebar-right-open] :is([data-dockkit-host="dock"], [data-dockkit-empty])').first()
@@ -1431,7 +1471,27 @@ it('previews a project node, opens its read-only history, and sends a reference 
     }
     const result = panel.locator('[data-graph-results]')
     await expect.poll(() => result.evaluate(element => getComputedStyle(element).transform)).toBe('none')
+    const foldedGroups = result.locator('[data-chat-group-key][hidden]')
+    await expect.poll(() => foldedGroups.count()).toBeGreaterThan(0)
+    await expect.poll(() => foldedGroups.evaluateAll(elements =>
+      elements.map(element => element.getBoundingClientRect().height).filter(height => height > 0))).toEqual([])
     await capture('pcs-graph')
+    const completed = result.locator('[data-turn-process][aria-expanded="false"]').last()
+    const completedTurn = await completed.getAttribute('data-turn-process')
+    if (completedTurn === null) throw new Error('expected a completed turn')
+    const details = result.locator('[data-turn-process="' + completedTurn + '"]')
+    await details.click()
+    await expect.poll(() => details.getAttribute('aria-expanded')).toBe('true')
+    await details.click()
+    await expect.poll(() => details.getAttribute('aria-expanded')).toBe('false')
+    const context = panel.locator('[data-pcs-context-meter]')
+    await context.getByRole('button', { name: /% of context used/ }).click()
+    await context.getByText('Free', { exact: true }).waitFor()
+    await context.getByRole('button', { name: 'Hide context breakdown' }).waitFor()
+    await expect.poll(() => context.getByRole('dialog').evaluate(el => el.getBoundingClientRect().width)).toBeGreaterThan(250)
+    await capture('pcs-context')
+    await page.keyboard.press('Escape')
+    await context.getByRole('dialog').waitFor({ state: 'hidden' })
     await page.getByRole('button', { name: 'Collapse conversation' }).click()
     await result.waitFor({ state: 'hidden' })
     expect(await result.isVisible()).toBe(false)

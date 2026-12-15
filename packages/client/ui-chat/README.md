@@ -94,7 +94,7 @@ Embedded project transcripts omit the branch action.
 <a id="turn-process-folding"></a>
 ## Turn Process Folding
 
-The read-only PCS node transcript renders user messages and assistant responses with beUI Agent Chat components. It keeps the project transcript’s Markdown, tool output, expandable reasoning, and turn navigation. Use the node’s reference action to continue from the project composer.
+PCS conversations use BeUI for reasoning details, tool disclosures and streaming replies. The read-only PCS node transcript renders user messages and assistant responses with beUI Agent Chat components. It keeps the project transcript’s Markdown, tool output, expandable reasoning, and turn navigation. Use the node’s reference action to continue from the project composer.
 
 During uninterrupted following, local transcript and steering echoes remain mounted through Inbox acceptance and claim until the durable message arrives, without triggering tail following twice. Pending steering follows Inbox order across clients, using matching local echoes in place. Admitted local steering also suppresses matching stale Inbox rows until the claim projection arrives; steering without a locally tracked submission continues to follow the Inbox projection. After reconnect, Host-owned rows replace receipt-confirmed local echoes; a claim awaiting admission may briefly have no bubble.
 

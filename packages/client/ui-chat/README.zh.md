@@ -94,7 +94,7 @@ PCS 轮次运行时，状态行使用 beUI Helix Loader 和 Chromatic Text Revea
 <a id="turn-process-folding"></a>
 ## 轮次过程折叠
 
-PCS 的只读节点历史使用 beUI Agent Chat 组件呈现用户消息和助手回复，并保留项目对话中的 Markdown、工具结果、可展开的思考过程及轮次定位。点击「引用节点」可回到项目输入框继续对话。
+PCS 对话使用 BeUI 展开思考过程和工具详情，并流式显示助手回复。PCS 的只读节点历史使用 beUI Agent Chat 组件呈现用户消息和助手回复，并保留项目对话中的 Markdown、工具结果、可展开的思考过程及轮次定位。点击「引用节点」可回到项目输入框继续对话。
 
 正常在线时，本地 transcript 与 steering 回显在 Inbox 接受与领取期间保持挂载，直到持久消息到达，不会重复触发跟随底部。跨客户端的待处理 steering 遵循 Inbox 顺序，在匹配位置使用本地回显。已入档的本地 steering 还会排除匹配的旧 Inbox 行，直到领取投影到达；没有本地提交身份的 steering 仍按 Inbox 投影显示。重连后，Host 消息替代已有接收回执的本地回显；已领取但尚未入档时，气泡可能短暂消失。
 
