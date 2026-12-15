@@ -46,6 +46,7 @@ export function registerProjectWorkbench(ctx: Context): void {
           const session = target(member.id)
           return {
             id: member.id, name: member.name,
+            ...(member.description === undefined ? {} : { description: member.description }),
             phase: member.phase === 'active' ? catalog.byId[member.id]?.running === true ? 'running' : 'idle' : member.phase,
             ...(session === undefined ? {} : { session }),
           }
@@ -64,9 +65,10 @@ export function registerProjectWorkbench(ctx: Context): void {
           }
         }),
         teamEvents: timeline.events.map((event) => {
-          const session = event.targetId === undefined ? undefined : target(event.targetId)
+          const origin = event.messageId === undefined && event.kind === 'message' ? event.senderId : event.targetId
+          const session = origin === undefined ? undefined : target(origin)
           const reference: WorkbenchEvent['reference'] = event.taskId !== undefined ? { kind: 'task', id: event.taskId }
-            : session !== undefined ? { kind: 'session', session }
+            : session !== undefined ? { kind: 'session', session, ...(origin === lead ? { seq: event.seq } : {}) }
               : event.messageId === undefined ? undefined : { kind: 'unavailable' }
           return {
             id: String(event.seq), seq: event.seq, kind: event.kind, title: event.title, at: event.at, recordedAt: event.at,

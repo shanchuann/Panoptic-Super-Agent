@@ -153,3 +153,14 @@ export interface SettingsLauncherOwnerProps {
   /** @param id - registered onboarding editor to open explicitly. */
   openOnboarding: (id: string) => void
 }
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Collect sections while the settings shell is available to this client.
+     * @param add - Accept one localized label and its navigation action.
+     * @mode emit
+     */
+    'settings/search-sections'(add: (id: string, label: string, open: () => void) => void): void
+  }
+}

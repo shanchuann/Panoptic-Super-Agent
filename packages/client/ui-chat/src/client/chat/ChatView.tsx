@@ -63,7 +63,7 @@ const MOTION_TAIL_MS = 800
 export function ChatView({
   useSession, useChat, useConversation, useSessions, renderSlot,
   sessionId, openFile, openExternalLink, loadOlder, loadThrough, loadImage, inspectCall, chatScroll, forkAt, fileMentions,
-  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag, usePanelInfo, embeddedTranscript,
+  usePresentation, useProjection, useInteractionIds, dispatchInteraction, t, fileDrag, usePanelInfo, embeddedTranscript, clockDock,
 }: ChatViewSlotProps) {
   const order = useChat(s => s.order)
   const groupedEntries = useConversation(snapshot => snapshot.views.grouped('chat')?.entries)
@@ -220,7 +220,7 @@ export function ChatView({
 
   return (
     <div className={css.frame}>
-      {scroll.initialized && (
+      {scroll.initialized && (clockDock === undefined || trace?.sessionId === sessionId) && (
         <TurnNavigator
           items={railItems}
           activeTurn={scroll.activeTurn}
@@ -250,6 +250,7 @@ export function ChatView({
             <MarkdownDelegateProvider openFile={requestOpenFile} openExternalLink={openExternalLink} fileImages={fileImages}>
               <ProjectHistoryContext.Provider value={trace?.sessionId === sessionId}>
                 {renderSlot('conversation.chat.flow', {
+                  ...clockDock === undefined ? {} : { clockDock },
                   entries, pendingInputs, lastInputTurn, deferCollapse,
                   cwd, openFile: requestOpenFile, inspectCall, forkAt: embeddedTranscript === true ? undefined : forkAt,
                   loadImage, fileMentions,

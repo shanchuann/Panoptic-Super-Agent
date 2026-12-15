@@ -1,4 +1,5 @@
 /** Browser-local project balance displayed in Settings. */
+import { ProjectSelect } from './ProjectSelect.tsx'
 import { useState, type FormEvent } from 'react'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -85,10 +86,9 @@ function AccountCard({ project, t }: { project: WorkspaceView } & PropsLocale<'p
         <label>{t('balanceAmount')}<Input value={draft.amount} inputMode="decimal" maxLength={15}
           aria-invalid={draft.amount !== '' && !validAmount.test(draft.amount)}
           onChange={(event) => { setDraft({ ...draft, amount: event.currentTarget.value }) }} /></label>
-        <label>{t('balanceCurrency')}<select value={draft.currency}
-          onChange={(event) => { setDraft({ ...draft, currency: currencyOf(event.currentTarget.value) }) }}>
-          {CURRENCIES.map(currency => <option key={currency}>{currency}</option>)}
-        </select></label>
+        <ProjectSelect label={t('balanceCurrency')} value={draft.currency}
+          onChange={value => setDraft({ ...draft, currency: currencyOf(value) })}
+          options={CURRENCIES.map(currency => ({ value: currency, label: currency }))} />
         <Button type="submit" size="sm" variant="primary" disabled={!validAmount.test(draft.amount)}>{t('balanceSave')}</Button>
         {failed && <span role="alert">{t('balanceFailed')}</span>}
       </form>}

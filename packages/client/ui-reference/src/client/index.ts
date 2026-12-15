@@ -56,6 +56,14 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-reference: dictionaries')
   const t = ctx.locale.bind(NS)
   const sessions = ctx.get('sessions') as ISessions
+  ctx.on('conversation/search-files', async (id, query, signal) => {
+    const result = await ctx.remote.fileReferences.list(id, query, signal)
+    if (!result.ok) throw new Error(result.error.code)
+    const cwd = sessions.list.getSnapshot().byId[id]?.cwd
+    return result.value.filter(item => item.kind !== 'directory').map(({ path }) => ({
+      path, open: () => ctx.sidebarRight.openResource(fileAddressFor(id, cwd, path)),
+    }))
+  })
   ctx.uiConversation.userText.register(fileReferenceRule)
   ctx.uiConversation.userText.register(folderReferenceRule)
   ctx.slots.inject('conversation.user.text.node', function* () {

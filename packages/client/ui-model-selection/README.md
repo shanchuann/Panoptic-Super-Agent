@@ -27,7 +27,7 @@ The Web GUI lets users switch the model and reasoning effort for an existing ses
 <a id="use-this-package"></a>
 ## Use this package
 
-PCS opens the searchable model list directly. The list scrolls with its scrollbar hidden. Hover a model with reasoning controls to reveal its effort choices in a compact picker alongside the list. Choosing an effort applies the model and the effort together.
+PCS opens the model list without a search field. Hover or focus a model to reveal its effort options alongside that row. Press Right to enter the picker. Scroll or use Up and Down to cycle through the options. Choosing an effort applies both the model and effort.
 
 DeepSeek account and API-key routes appear as separate provider groups, each exposing the same configured model catalog.
 

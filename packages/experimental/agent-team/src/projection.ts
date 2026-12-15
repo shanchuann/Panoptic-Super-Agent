@@ -309,6 +309,7 @@ const teamMemberProjectionSchema = z.object({
   id: sessionIdSchema,
   name: z.string(),
   role: z.enum(['lead', 'teammate']),
+  description: z.string().optional(),
   phase: z.enum(['provisioning', 'active', 'failed']),
   error: z.string().optional(),
 }).strict() as z.ZodType<TeamMemberProjection>
@@ -343,6 +344,7 @@ function buildTeamProjection(state: TeamProjectionState): TeamProjection {
       id: member.id,
       name: member.name,
       role: 'teammate',
+      description: member.description,
       phase: member.phase,
       ...member.error === undefined ? {} : { error: member.error },
     })

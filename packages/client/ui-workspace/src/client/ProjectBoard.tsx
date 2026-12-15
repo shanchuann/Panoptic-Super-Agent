@@ -80,14 +80,18 @@ export function ProjectBoard({ project, model, attentionCount, goal, loading, fe
   const [library, setLibrary] = useState(false)
   const card = selected === undefined ? undefined : model.byTask.get(selected)
   const next = model.columns.ready[0]
-  return <main className={css.board} aria-label={t('board')}>
-    <ProjectToolbar leading={<Button variant="outline" className={toolbar.button} onClick={onBack}>{t('back')}</Button>}
-      trailing={<Button variant="outline" className={toolbar.button} onClick={() => { setLibrary(true) }}>
-        {t('boardFiles', { count: model.artifactCount })}
-      </Button>} />
+  return <main data-project-overview="" className={css.board} aria-label={t('board')}>
+    <ProjectToolbar leading={<>
+      <Button variant="outline" className={toolbar.button} onClick={onBack}>{t('back')}</Button>
+      <h1 className={toolbar.title}>{t('board')}</h1>
+      <span className={toolbar.context}>{project.title}</span>
+    </>}
+    trailing={<Button variant="outline" className={toolbar.button} onClick={() => { setLibrary(true) }}>
+      {t('boardFiles', { count: model.artifactCount })}
+    </Button>} />
     <div className={css.body}>
       <header className={css.heading}>
-        <div><h1>{project.title}</h1>{goal !== undefined && <p>{goal}</p>}</div>
+        {goal !== undefined && <p>{goal}</p>}
         <div className={css.progress}>
           <span>{t('boardProgress', { done: model.done, total: model.total })}</span>
           <progress value={model.done} max={Math.max(1, model.total)} aria-label={t('boardProgress', { done: model.done, total: model.total })} />

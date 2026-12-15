@@ -1,4 +1,5 @@
 /** Owner controls beside the workbench projections. */
+import { ProjectSelect } from './ProjectSelect.tsx'
 import { useEffect, useRef, useState } from 'react'
 import type { SubmitEvent } from 'react'
 import type { ProjectTeamCommand, ProjectTeamCommandResult, WorkspaceProjectGraphTask } from '@deepseek-ai/dsh-api-workspace-controller/types'
@@ -117,20 +118,16 @@ export function ProjectTeamCommands({ execute, members, parents, showAssignment,
             onClick={() => { setName(key); setRole(label) }}>{label}</Button>)}</div>
           <label>{t('workbenchMemberName')}<Input name="name" value={name} onChange={(event) => { setName(event.target.value) }} required pattern="[a-z0-9]+(?:-[a-z0-9]+)*" maxLength={64} /></label>
           <label>{t('workbenchRoleDescription')}<Textarea name="role" value={role} onChange={(event) => { setRole(event.target.value) }} required maxLength={200} /></label>
-          <label>{t('workbenchPermissionPreset')}<select name="preset" defaultValue={defaultPermission}>
-            <option value="workspace-write">{t('workbenchWorkspaceWrite')}</option>
-            <option value="danger-full-access">{t('workbenchFullAccess')}</option>
-          </select></label>
+          <ProjectSelect name="preset" label={t('workbenchPermissionPreset')} initial={defaultPermission} options={[
+            { value: 'workspace-write', label: t('workbenchWorkspaceWrite') },
+            { value: 'danger-full-access', label: t('workbenchFullAccess') },
+          ]} />
         </> : <>
-          <label>{t('workbenchParentTask')}<select name="parent" required>
-            {parents.map(parent => <option key={parent.id} value={parent.id}>{parent.title}</option>)}
-          </select></label>
-          <label>{t('workbenchAssignee')}<select name="member" required>
-            {teammates.map(member => <option key={member.id} value={member.id}>{member.name}</option>)}
-          </select></label>
+          <ProjectSelect name="parent" label={t('workbenchParentTask')} options={parents.map(parent => ({ value: parent.id, label: parent.title }))} />
+          <ProjectSelect name="member" label={t('workbenchAssignee')} options={teammates.map(item => ({ value: item.id, label: item.name }))} />
           <label>{t('workbenchTaskTitle')}<Input name="title" required maxLength={200} /></label>
           <label>{t('workbenchTaskDescription')}<Textarea name="description" required maxLength={16_384} /></label>
-          <label>{t('workbenchTaskAcceptance')}<input name="acceptance" maxLength={600} /></label>
+          <label>{t('workbenchTaskAcceptance')}<Input name="acceptance" maxLength={600} /></label>
         </>}
         {commandError !== undefined && <p role="alert" className={css.notice}>{t(commandError)}</p>}
         <Button type="submit" disabled={pending}>{pending ? t('workbenchCommandPending') : title}</Button>

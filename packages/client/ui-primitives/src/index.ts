@@ -150,6 +150,7 @@ export { Collapsible, CollapsibleContent, CollapsibleIndicator, CollapsibleTrigg
 export { Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbSeparator } from './beui/components/motion/breadcrumb.tsx'
 export { CardFolder } from './beui/components/motion/card-folder.tsx'
 
+export { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from './beui/components/motion/select.tsx'
 export { CommandPalette, CommandPaletteTrigger } from './beui/components/motion/command-palette.tsx'
 export { BouncyAccordion } from './beui/components/motion/bouncy-accordion.tsx'
 export { ProjectFolder } from './beui/components/motion/project-folder.tsx'

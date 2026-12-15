@@ -11,7 +11,7 @@ import css from './ConversationRoot.module.css'
  * @returns the active view area, or null while the Session remains blank.
  */
 export function DefaultConversationViews({
-  view, embeddedTranscript, useSession, useConversation, useConversationViews, inputActions, useStore, actions,
+  view, embeddedTranscript, clockDock, useSession, useConversation, useConversationViews, inputActions, useStore, actions,
   renderSlot, bindDraftPersistence, openView, useInspectCall,
 }: ConversationSessionSlotProps) {
   const tabs = useConversationViews(value => value)
@@ -35,6 +35,7 @@ export function DefaultConversationViews({
     <div className={css.viewArea}>
       {viewId !== undefined && renderSlot('conversation.view', {
         ...embeddedTranscript === undefined ? {} : { embeddedTranscript },
+        ...clockDock === undefined ? {} : { clockDock },
         inspectCall,
         viewRequest,
         openView,

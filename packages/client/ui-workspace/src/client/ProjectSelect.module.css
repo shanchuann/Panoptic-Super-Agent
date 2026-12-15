@@ -1,0 +1,14 @@
+.field { display: grid; gap: 6px; min-width: 0; font-size: 13px; color: var(--dsw-alias-label-secondary); }
+.picker { min-width: 0; }
+.picker:has([aria-expanded='true']) { z-index: 21; }
+.picker [role='combobox'], .picker [role='listbox'] {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+  border: 1px solid var(--dsw-alias-border-l3);
+  font-family: inherit;
+}
+.picker [role='combobox'] { height: 34px; padding-inline: 12px; font-size: 13px; }
+.picker [role='combobox']:focus-visible { outline: 2px solid var(--dsw-alias-state-business-primary); }
+.picker [role='listbox'] { max-height: min(30vh, 250px); min-width: min(170px, 44vw); overflow-y: auto; }
+.picker [role='option'] { color: inherit; font: inherit; overflow-wrap: anywhere; }
+.picker [role='option']:focus-visible, .picker [aria-selected='true'] { background: var(--dsw-alias-interactive-bg-hover); }

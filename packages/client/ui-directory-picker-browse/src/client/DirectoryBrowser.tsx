@@ -722,6 +722,10 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   const typedPrefix = crumbSource === null || pathDraft === null
     ? null
     : readDraft(crumbSource, pathDraft, scanned.current).tail
+  const [drives, setDrives] = useState<DirectoryEntry[]>([])
+  useEffect(() => {
+    if (parent?.drives !== undefined) setDrives(parent.drives)
+  }, [parent])
   const crumbs = crumbSource === null ? [] : displayCrumbs(crumbSource, t('browser.home'))
   const overflowCrumbs = projectHome && crumbs.length > 4 ? crumbs.slice(1, -2) : []
   const visibleCrumbs = overflowCrumbs.length === 0 ? crumbs : [...crumbs.slice(0, 1), ...crumbs.slice(-2)]
@@ -846,6 +850,11 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
       >
         <div className={css.header}>
           <h2 className={css.title}>{t('browser.title')}</h2>
+          {projectHome && drives.length > 0 && <div className={css.drives}>
+            {drives.map(drive => <Button key={drive.path} variant="outline" size="sm" disabled={parentInert}
+              aria-pressed={crumbSource?.crumbs[0]?.path === drive.path}
+              onClick={() => { navigate(drive.path) }}>{drive.name}</Button>)}
+          </div>}
           <div className={css.crumbBar}>
             {pathDraft === null
               ? (

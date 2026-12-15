@@ -93,7 +93,7 @@ export const ReasoningRow = memo(function ReasoningRow({
           <button type="button" className={css.agentTrigger} aria-expanded={expanded}
             aria-controls={detailsId} onClick={toggle}>
             {THINK_ICON}
-            {t('message.think')}
+            <span className={css.title}>{t('message.think')}</span>
             {collapsedContent}
             <IconChevronDownOutlineRegular size={14} aria-hidden="true" />
           </button>
