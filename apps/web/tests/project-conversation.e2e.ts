@@ -1248,8 +1248,10 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
   await page.getByRole('button', { name: 'New workspace', exact: true }).click()
   const directory = page.getByRole('dialog', { name: 'Select Workspace Directory', exact: true })
   if (process.platform === 'win32' && existsSync('D:\\')) {
-    const drive = directory.getByRole('button', { name: 'D:', exact: true })
-    await drive.click()
+    const trail = directory.locator('[data-pcs-breadcrumb]')
+    await trail.getByRole('button', { name: 'Home', exact: true }).waitFor()
+    await trail.getByRole('button', { name: /^[A-Za-z]:/ }).click()
+    await page.getByRole('menuitem', { name: 'D:', exact: true }).click()
     await directory.getByRole('button', { name: 'D:\\', exact: true }).waitFor()
   }
   await directory.getByRole('button', { name: 'Edit path', exact: true }).click()
@@ -1266,6 +1268,25 @@ it('reveals the workspace navigation and saves colors from the appearance dialog
   await parents.click()
   await page.getByRole('menuitem', { name: 'ancestor-three', exact: true }).click()
   await currentFolder.filter({ hasText: /^ancestor-three$/ }).waitFor()
+  await directory.getByRole('button', { name: 'Back', exact: true }).click()
+  await currentFolder.filter({ hasText: /^leaf$/ }).waitFor()
+  await directory.getByRole('button', { name: 'Forward', exact: true }).click()
+  await currentFolder.filter({ hasText: /^ancestor-three$/ }).waitFor()
+  await directory.getByRole('button', { name: 'Up one level' }).click()
+  await currentFolder.filter({ hasText: /^ancestor-two$/ }).waitFor()
+  const filter = directory.getByRole('searchbox')
+  await filter.fill('no-matching-directory')
+  await directory.getByText('No folders found').waitFor()
+  await filter.fill('three')
+  await directory.getByRole('button', { name: 'ancestor-three', exact: true }).click()
+  await directory.getByRole('button', { name: 'ancestor-four', exact: true }).waitFor()
+  await currentFolder.filter({ hasText: /^ancestor-three$/ }).waitFor()
+  await expect.poll(() => filter.inputValue()).toBe('')
+  const shots = process.env.PCS_WORKBENCH_EVIDENCE_PATH
+  if (shots) {
+    await mkdir(shots, { recursive: true })
+    await directory.screenshot({ path: join(shots, 'pcs-directory.png') })
+  }
 }, 90_000)
 
 it('previews a project node, opens its read-only history, and sends a reference from the main composer', async () => {
@@ -1365,6 +1386,9 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await writeFile(join(projectDir, 'workspace-search-test.md'), 'Palette result')
     await page.getByRole('button', { name: 'Search', exact: true }).first().click()
     const search = page.getByRole('dialog', { name: 'Search', exact: true })
+    expect(await search.getByRole('combobox').evaluate(el => getComputedStyle(el).borderWidth)).toBe('0px')
+    expect(await search.getByRole('option').first().evaluate(el => getComputedStyle(el).borderWidth)).toBe('0px')
+    await capture('pcs-search')
     await search.getByPlaceholder('Search workspaces, files or settings').fill('workspace-search-test')
     await search.getByText('workspace-search-test.md', { exact: true }).waitFor()
     await search.getByPlaceholder('Search workspaces, files or settings').fill('settings')
@@ -1431,6 +1455,11 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await effortMenu.getByRole('menuitemradio', { name: 'High', exact: true, checked: true }).waitFor()
     await page.keyboard.press('Escape')
     await modelPane.waitFor({ state: 'hidden' })
+    await modelPicker.click()
+    expect(await modelPane.getByText('Model settings', { exact: true }).count()).toBe(0)
+    await page.keyboard.press('Escape')
+    await modelPane.waitFor({ state: 'hidden' })
+    await promptCard.getByText('Workspace Write', { exact: true }).first().waitFor()
     await panel.locator('[data-beui-prompt-input]').waitFor()
     const mic = panel.getByRole('button', { name: 'Start recording', exact: true })
     const transcribe = panel.getByRole('button', { name: 'Stop and transcribe', exact: true })
@@ -1446,6 +1475,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await transcribe.click()
     const draft = panel.locator('[data-composer-input]')
     await expect.poll(() => draft.textContent()).toContain('Dictation draft')
+    await capture('pcs-prompt')
     expect(recognize).toHaveBeenCalledTimes(1)
     await draft.press('ControlOrMeta+a')
     await draft.press('Backspace')
@@ -1486,7 +1516,15 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await expect.poll(() => details.getAttribute('aria-expanded')).toBe('true')
     await details.click()
     await expect.poll(() => details.getAttribute('aria-expanded')).toBe('false')
-    const context = panel.locator('[data-pcs-context-meter]')
+    const context = promptCard.locator('[data-pcs-context-meter]')
+    const centers = await promptCard.locator('[data-pcs-model-trigger], [data-pcs-context-meter], [data-pcs-voice-note]').evaluateAll(
+      nodes => nodes.map((node) => {
+        const rect = node.getBoundingClientRect()
+        return rect.top + rect.height / 2
+      }),
+    )
+    expect(centers).toHaveLength(3)
+    expect(Math.max(...centers) - Math.min(...centers)).toBeLessThan(2)
     await context.getByRole('button', { name: /% of context used/ }).click()
     await context.getByText('Free', { exact: true }).waitFor()
     await context.getByRole('button', { name: 'Hide context breakdown' }).waitFor()
@@ -1497,6 +1535,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
       return getComputedStyle(surface).transform === 'none' && free !== null && getComputedStyle(free).opacity === '1'
         && box.left >= 0 && box.right <= window.innerWidth && box.width > 250
     })).toBe(true)
+    expect(await context.getByRole('dialog').evaluate(el => getComputedStyle(el).scrollbarWidth)).toBe('none')
     await capture('pcs-context')
     await page.keyboard.press('Escape')
     await context.getByRole('dialog').waitFor({ state: 'hidden' })
@@ -1723,10 +1762,12 @@ it('previews a project node, opens its read-only history, and sends a reference 
     const shelfEntry = navigation.getByRole('button', { name: 'Workspaces', exact: true })
     expect(await shelfEntry.count()).toBe(1)
     const moreEntry = navigation.getByRole('button', { name: 'More', exact: true })
-    const [morePosition, projectPosition] = await Promise.all([moreEntry.boundingBox(), shelfEntry.boundingBox()])
-    if (morePosition === null || projectPosition === null) throw new Error('expected both navigation options to be visible')
-    expect(projectPosition.x).toBeGreaterThan(morePosition.x + morePosition.width)
-    expect(projectPosition.y).toBeCloseTo(morePosition.y)
+    const themeEntry = navigation.getByRole('button', { name: /^Switch to (dark|light) mode$/ })
+    await expect.poll(async () => {
+      const [more, shelf, theme] = await Promise.all([moreEntry.boundingBox(), shelfEntry.boundingBox(), themeEntry.boundingBox()])
+      return more && shelf && theme && shelf.x + shelf.width < theme.x && theme.x + theme.width <= more.x && shelf.y === more.y
+    }).toBe(true)
+    await capture('pcs-toolbar')
     await openShelf()
     const shelf = page.getByRole('main', { name: 'Workspaces', exact: true })
     await expectHeaderAlignment([shelfBack, workspaceHeader.getByRole('button', { name: 'New workspace', exact: true })])

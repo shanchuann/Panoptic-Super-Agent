@@ -386,3 +386,21 @@
   height: 12px;
   color: var(--dsw-alias-menu-icon);
 }
+
+.trigger[data-pcs-model-trigger] {
+  max-width: min(360px, 100%);
+  padding-inline: 6px;
+  height: 36px;
+  gap: 7px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--pcs-prompt-ink) 70%, transparent);
+  font-size: 14px;
+}
+
+.trigger[data-pcs-model-trigger] .triggerIcon {
+  display: block;
+  color: var(--pcs-prompt-ink);
+}
+
+.trigger[data-pcs-model-trigger] .triggerLabel { display: block; }
+.trigger[data-pcs-model-trigger] .chevron { color: inherit; }

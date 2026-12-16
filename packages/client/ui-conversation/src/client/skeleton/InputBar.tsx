@@ -17,7 +17,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
-  Button, IconPaperclipOutlineRegular, IconPlusOutlineMedium, IconWarningOutlineRegular, isMobileDevice, Toast, Tooltip,
+  Button, IconPlusOutlineMedium, IconWarningOutlineRegular, isMobileDevice, Toast, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
@@ -394,6 +394,26 @@ export const InputBar = memo(function InputBar({
         ? t('placeholder.steerQueue')
         : planActive ? t('placeholder.plan') : t('placeholder.default'))
 
+  const renderModel = () => sessionId === undefined ? null : renderSlot('conversation.input.model', {
+    locked: modelSeatLocked,
+  })
+  const renderControls = () => (
+    <>
+      <div className={css.modes}>
+        {sessionId === undefined ? null : renderSlot('conversation.input.permission', { locked })}
+        {sessionId === undefined ? null : renderSlot('conversation.input.plan', { locked })}
+      </div>
+      {input === undefined || sessionId === undefined ? null : renderSlot('conversation.input.left', {})}
+    </>
+  )
+  const renderExtras = () => input === undefined || sessionId === undefined ? null : renderSlot('conversation.input.right', {})
+  const renderUsage = () => variant === 'composer' && input !== undefined && sessionId !== undefined
+    ? renderSlot('conversation.composer.dock', {})
+    : null
+  const meter = activity ? null : (
+    <ContextMeter useProjection={useProjection} t={t}>{projectHome && renderUsage()}</ContextMeter>
+  )
+
   return (
     <div className={clsx(css.root, variant === 'hero' && css.hero)}>
       {toast !== null && (
@@ -476,7 +496,7 @@ export const InputBar = memo(function InputBar({
                 onMouseDown={keepFocus}
                 onClick={onToggleCommandMenu}
               >
-                <IconPlusOutlineMedium size={14} />
+                <IconPlusOutlineMedium size={projectHome ? 18 : 14} />
               </Button>
             </Tooltip>
             <input
@@ -487,24 +507,13 @@ export const InputBar = memo(function InputBar({
               hidden
               onChange={onPickFiles}
             />
-            {projectHome && canAcceptDrop && subagent === null && <Tooltip label={t('input.upload')} side="top">
-              <Button type="button" className={css.add} aria-label={t('input.upload')}
-                onClick={() => { fileInputRef.current?.click() }}><IconPaperclipOutlineRegular size={15} /></Button>
-            </Tooltip>}
-            <div className={css.modes}>
-              {sessionId === undefined ? null : renderSlot('conversation.input.permission', { locked })}
-              {sessionId === undefined ? null : renderSlot('conversation.input.plan', { locked })}
-            </div>
-            {input === undefined || sessionId === undefined
-              ? null
-              : renderSlot('conversation.input.left', {})}
+            {projectHome && renderModel()}
+            {renderControls()}
           </div>
           <div className={clsx(css.trailing, activity && css.trailingActive)}>
             <div className={css.standardControls} hidden={activity}>
-              {input === undefined || sessionId === undefined
-                ? null
-                : renderSlot('conversation.input.right', {})}
-              {sessionId === undefined ? null : renderSlot('conversation.input.model', { locked: modelSeatLocked })}
+              {renderExtras()}
+              {projectHome ? meter : renderModel()}
             </div>
             {input === undefined || sessionId === undefined ? null : <div className={activity ? css.activityExpanded : css.activity}>
               {renderSlot('conversation.input.activity', { locked, onActiveChange: setActivity })}
@@ -527,7 +536,7 @@ export const InputBar = memo(function InputBar({
                 </Button>
               </Tooltip>
             )}
-            {(primaryStops ? cancelDenied : promptDenied) ? null : (
+            {(projectHome && activity && !primaryStops) || (primaryStops ? cancelDenied : promptDenied) ? null : (
               <Tooltip label={primaryStops ? t('input.stop') : primaryLabel} shortcutKeys={primaryStops ? stopKeys : undefined} side="top" delayMs={500} disabled={primaryDisabled}>
                 <Button
                   type="button"
@@ -552,12 +561,9 @@ export const InputBar = memo(function InputBar({
           </div>
         </div>
       </PromptFrame>
-      <div className={css.dock} data-composer-dock>
-        {variant === 'composer' && input !== undefined && sessionId !== undefined
-          ? renderSlot('conversation.composer.dock', {})
-          : null}
-        {activity ? null : <ContextMeter useProjection={useProjection} t={t} />}
-      </div>
+      {!projectHome && (
+        <div className={css.dock} data-composer-dock>{renderUsage()}{meter}</div>
+      )}
     </div>
   )
 })

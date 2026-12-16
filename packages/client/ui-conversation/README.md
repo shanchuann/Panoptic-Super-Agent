@@ -28,7 +28,7 @@ Desktop product events use the optional [product analytics service](../product-a
 <a id="conversation-assembly"></a>
 ## Conversation assembly
 
-PCS uses BeUI Prompt Input. Drag the upper-left grip to resize around the fixed bottom-right corner up to the original width. The paperclip uploads files. Dictation inserts text for review before sending. Once usage and capacity are available, click the percentage below the composer for an estimated breakdown and free space.
+PCS uses BeUI Prompt Input. Drag the upper-left corner to resize. The plus menu includes attachments. The model picker and permissions sit on the left. Dictation inserts a draft. Open the context ring to inspect usage and remaining space when the model reports capacity.
 
 `UiConversation.events` is the single registry for event Definitions, and `UiConversation.views` is the single registry for target snapshot builders. Both registries reject duplicate keys, preserve registration order, return idempotent disposers, and rebuild existing bindings when their contribution roster changes. `UiConversation.binding(bindingOrSessionId)` returns one identity-stable Conversation binding for the current Session Controller binding. It does not open another event source. A View Definition may declare `toolCallFocus` to translate a tool-call id into its focus identity. Conversation supplies an Inspect callback only while such a target has a visible View entry; Chat consumes this callback without selecting a target.
 

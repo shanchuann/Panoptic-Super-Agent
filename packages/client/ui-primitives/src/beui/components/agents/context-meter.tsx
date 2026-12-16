@@ -48,6 +48,8 @@ export interface ContextSegment {
 
 export interface ContextMeterProps
   extends Omit<ComponentProps<"div">, "children" | "onChange"> {
+  /** Optional usage details rendered after the token breakdown. */
+  details?: import("react").ReactNode;
   /** What fills the context window, in display order. The meter shows their sum. */
   segments: ContextSegment[];
   /** Size of the context window in tokens. */
@@ -224,6 +226,7 @@ function MeterBar({ segments, ends, fill, springIn }: MeterBarProps) {
  */
 export function ContextMeter({
   segments,
+  details,
   limit,
   warnAt = 0.8,
   dangerAt = 0.95,
@@ -519,6 +522,7 @@ export function ContextMeter({
                       </motion.p>
                     )}
 
+                    {details && <div className="flex flex-wrap items-center gap-2">{details}</div>}
                   </motion.div>
                   </motion.div>
                 </div>

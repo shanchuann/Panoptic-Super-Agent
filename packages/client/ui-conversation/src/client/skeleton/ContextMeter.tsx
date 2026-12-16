@@ -48,12 +48,14 @@ function formatTokens(value: number, t: ComposerBarProps['t']): string {
 }
 
 export interface ContextMeterProps {
+  /** Session usage details shown inside the expanded PCS meter. */
+  children?: import('react').ReactNode
   useProjection: UseProjection
   /** The owning bar's locale seat, passed down as a plain prop. */
   t: ComposerBarProps['t']
 }
 
-export function ContextMeter({ useProjection, t }: ContextMeterProps) {
+export function ContextMeter({ useProjection, t, children }: ContextMeterProps) {
   const pressure = useProjection('contextPressure')
   const breakdown = useProjection('contextBreakdown')
   const [open, setOpen] = useState(false)
@@ -119,7 +121,7 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
       })
     const trigger = t('context.aria', { percent: reading })
     return <BeUiContextMeter data-pcs-context-meter="" segments={usage} limit={context.contextWindow}
-      align="end" side="top" formatTokens={value => formatTokens(value, t)}
+      details={children} align="end" side="top" formatTokens={value => formatTokens(value, t)}
       labels={{ trigger, warningReached: trigger, free: t('context.free'), collapse: t('context.collapse'),
         tokens: '/ {limit}', warning: t('context.warning'), danger: t('context.danger') }} />
   }
