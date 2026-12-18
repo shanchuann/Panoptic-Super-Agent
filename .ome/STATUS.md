@@ -6,7 +6,7 @@
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
-- **设计 v2.0**（2026-12-18）：常规模式采用 Super Agent 双层架构（PCS 是 Router，Worker 是受控执行体）；多智能体协作是显式模式；新增[自动代码评审](design/code-review.md)（可选 Claude Code 本地 `/code-review` 引擎，DEC-46）与收件箱“待判断”。CNB、GitHub 工作流、飞书等端侧接入、外部触发与存算分离暂缓。新增 [ADR-0013](../docs/adr/ADR-0013-super-agent-architecture.zh.md)、DEC-41 至 DEC-46；新任务卡 [A-001](tasks/A-001.md)、[Q-001](tasks/Q-001.md)、[U-005](tasks/U-005.md)、[C-003](tasks/C-003.md) 已建，均为草案，未开工。本轮未修改产品代码。当前实现盘查见 [PCS 当前能力盘查](evidence/design-v2/pcs-capability-audit-2026-12-18.md)。
+- **设计 v2.0**（2026-12-18）：常规模式采用 Super Agent 双层架构（PCS 是 Router，Worker 是受控执行体）；多智能体协作是显式模式；新增[自动代码评审](design/code-review.md)（参照 Claude Code 团队公开的 Find、Verify、Rank、Report 方案，用 PCS 自有 Worker 集成，DEC-47）与收件箱“待判断”。CNB、GitHub 工作流、飞书等端侧接入、外部触发与存算分离暂缓。新增 [ADR-0013](../docs/adr/ADR-0013-super-agent-architecture.zh.md)、DEC-41 至 DEC-47（DEC-46 已撤销）；新任务卡 [A-001](tasks/A-001.md)、[Q-001](tasks/Q-001.md)、[U-005](tasks/U-005.md)、[C-003](tasks/C-003.md) 已建，均为草案，未开工。本轮未修改产品代码。当前实现盘查见 [PCS 当前能力盘查](evidence/design-v2/pcs-capability-audit-2026-12-18.md)。
 
 ## 2026-12-09 协作工作台 M4 与 C-002c（已合入 main）
 

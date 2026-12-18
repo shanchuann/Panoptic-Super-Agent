@@ -3,13 +3,13 @@
 > 状态：设计已确认，2026-12-18 更新至 v2.0（DEC-41 至 DEC-45）
 > 上级：[BRIEF.md](BRIEF.md)（立项）、[SCOPE.md](SCOPE.md)（范围）、[ADR-0002](../docs/adr/ADR-0002-fork-refactor-and-product-roadmap.md)（二次开发方式）
 > 本文件说明这个超级智能体由哪些部分组成、每部分负责什么、彼此如何协作、先做什么。
-> v2.0 变更：常规模式改为 Super Agent 双层架构（PCS Router 与 Worker）；多智能体协作成为显式模式；新增自动代码评审（可选 Claude Code 本地 `/code-review` 引擎）与收件箱“待判断”；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
+> v2.0 变更：常规模式改为 Super Agent 双层架构（PCS Router 与 Worker）；多智能体协作成为显式模式；新增自动代码评审（参照 Claude Code 团队公开的 Find、Verify、Rank、Report 方法，用 PCS 自有 Router 与 Worker 集成）与收件箱“待判断”；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
 
 ## 0. 阅读顺序
 
 1. 本文件第 1 至 4 节：产品定义、设计原则、总体架构、模块清单。
 2. [design/super-agent.md](design/super-agent.md)：常规模式的超级智能体架构（Router 与 Worker）。
-3. [design/code-review.md](design/code-review.md)：自动代码评审（PCS 原生或 Claude Code 本地 `/code-review`）。
+3. [design/code-review.md](design/code-review.md)：自动代码评审（多 Reviewer 并行、独立验证、去重定级、本地报告）。
 4. [design/lifecycle.md](design/lifecycle.md)：四阶段生命周期与门禁。
 5. [design/task-paradigms.md](design/task-paradigms.md)：任务范式与技能。
 6. [design/runtime.md](design/runtime.md)：超级智能体运行时（内部事件、全双工、Watchdog）。
@@ -135,7 +135,7 @@ PCS Router（系统能力）：接收、分诊、路由、派发、监管、汇�
 | 存算分离 | 暂缓 | 本机优先；保留远程适配接口，不排期 |
 | Watchdog | 采纳，先进程内 | 步数与时长上限、死循环与无进展；独立服务后置 |
 
-自动代码评审：任何带文件写入的任务在验证前，由独立的只读 Reviewer 自动评审变更集，评审引擎可选 PCS 原生 Reviewer 或本机 Claude Code 的 `/code-review`（无头、报告模式，不传 `--fix`、`--comment`、`--post`）；发现结构化，作者修复后复评；拿不准的进收件箱。见 [code-review.md](design/code-review.md)。
+自动代码评审：任何带文件写入的任务在验证前，由 PCS 自己的 Router 触发多智能体评审。Find 阶段多个只读 Reviewer 并行检查变更集，Verify 独立对照代码过滤误报，Rank 去重并按严重度排序，Report 写入任务详情与事件流；作者修复后复评，拿不准的进收件箱。不调用 Claude Code 的命令或服务。见 [code-review.md](design/code-review.md)。
 
 ### 3.2 三个运行循环
 
@@ -170,7 +170,7 @@ PCS Router（系统能力）：接收、分诊、路由、派发、监管、汇�
 | Router（超级智能体路由） | 接收、分诊、路由、派发、监管、汇总、验证、升级；拿不准进收件箱 | 具体执行与业务状态 | [super-agent.md](design/super-agent.md) | session-controller 与工作台路由 | 部分已有（DEC-40），按 v2.0 扩展 |
 | Worker 池 | 受控执行体：subagent、团队成员、本地 peer；独立上下文包、写域、上限与 Run | 最终验收 | [super-agent.md](design/super-agent.md) | subagent、agent-team、peer 适配 | 已有 |
 | 多智能体协作模式 | 协作室、群聊、点名与私聊、线程、角色、任务板、文件、通知、搜索、审批与审计 | 状态权威 | [workbench.md](design/workbench.md) | 工作台与团队域 | 部分（M4 已交付） |
-| 自动代码评审（Code Review） | 改动完成后独立只读 Reviewer 评审变更集；可选 PCS 原生或 Claude Code 本地 `/code-review` 引擎；发现、修复轮次、拿不准进收件箱 | 自动提交或自动验收 | [code-review.md](design/code-review.md) | 评审角色、项目域评审记录、收件箱 | 待建（Q-001） |
+| 自动代码评审（Code Review） | 改动完成后多 Reviewer 并行 Find、独立 Verify、去重 Rank、本地 Report；发现、修复轮次、拿不准进收件箱 | 自动提交或自动验收 | [code-review.md](design/code-review.md) | 评审角色、项目域评审记录、收件箱 | 待建（Q-001） |
 | 模型网关（Gateway） | 路由、降级、多模态、用量记录、BYOK 配置 | Agent 策略 | [ADR-0004](../docs/adr/ADR-0004-model-gateway.md) | `llm/*`/`attachment/*`/`settings/*`/`credentials/*` | 待重构（R-002） |
 | 会话（Session） | 事件日志、投影、回放、恢复 | 项目状态 | [ADR-0003](../docs/adr/ADR-0003-session-project-state.md) | `session/*`/`session-query/*` | 复用，目标驱动扩展（R-003） |
 | 交付（Deliverables） | 产物版本、预览、回滚、溯源 | 产物内容生成 | projects.md §7 | `deliverables/*` | 复用 |
@@ -241,7 +241,7 @@ PCS Router（系统能力）：接收、分诊、路由、派发、监管、汇�
 | D26 | CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓；保留接口，不排期 | 已定（DEC-43） | 用户 2026-12-18 确认 |
 | D27 | 自动代码评审：任务改动完成后由独立只读 Reviewer 评审；作者修复后复评；结论、证据与修复存入项目域 | 已定（DEC-44） | 用户 2026-12-18 确认 |
 | D28 | Router 或评审拿不准时，不猜、不自动派发，生成收件箱“待判断”项，由用户审核判断并写入项目决定 | 已定（DEC-45） | 用户 2026-12-18 确认 |
-| D29 | 自动代码评审可选 Claude Code 本地 `/code-review` 引擎：无头、只读报告，不传 `--fix`、`--comment`、`--post`；原始发现映射进 PCS 结构并记录引擎版本；托管 GitHub Code Review 随 GitHub 接入暂缓 | 已定（DEC-46） | 用户 2026-12-18 确认 |
+| D29 | 自动代码评审参照 Claude Code 团队公开的 Code Review 方案，集成进 PCS 自有 Router 与 Worker：多 Reviewer 并行 Find、独立 Verify、去重 Rank、本地 Report；按改动规模选 Quick、Standard、Deep；评审规则与项目指令进入上下文；不调用 Claude Code 的命令或服务 | 已定（DEC-47，取代已撤销的 DEC-46） | 用户 2026-12-18 确认 |
 
 ## 8. 演进路线
 
@@ -281,7 +281,7 @@ v2.0 的常规模式 Router 与 Worker、自动代码评审和协作模式基线
 - 落地任务的写域与判据更新到 [.ome/PLAN.md](PLAN.md)（R-001…R-004 细化，新增 P-001 项目插件、M-001 记忆插件等）；
 - 基座落点与不可改动项以 [.ome/research/06-repo-seams.md](research/06-repo-seams.md) 为准：记忆=`storageDomain` 独立域 + `agent/pre-step` 注入；项目=新 storage 域 + Host service，不碰 `SessionHeader` 与会话 JSONL；
 - 已落 ADR：ADR-0003（会话/项目状态）、ADR-0004（模型网关）、ADR-0005（记忆权重与遗忘）、ADR-0006（协作模型），均为 Accepted。
-- v2.0 新增设计：[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)；协作模式见 [workbench.md](design/workbench.md)；决策见 DECISIONS.md 的 DEC-41 至 DEC-46；ADR 见 [ADR-0013](../docs/adr/ADR-0013-super-agent-architecture.md)。
+- v2.0 新增设计：[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)；协作模式见 [workbench.md](design/workbench.md)；决策见 DECISIONS.md 的 DEC-41 至 DEC-47（DEC-46 已撤销）；ADR 见 [ADR-0013](../docs/adr/ADR-0013-super-agent-architecture.md)。
 
 ## 12. 参考
 

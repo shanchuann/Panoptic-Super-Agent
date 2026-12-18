@@ -38,7 +38,7 @@
 | M20 | 可观测性 | OpenTelemetry 追踪项目、任务、上下文、模型、工具、验证与记忆整合；敏感信息默认不记录 | 同一项目链路可串联；日志不含密钥与敏感原文 | P1（O-001） |
 | M21 | 旁路智能体 | 共享主会话快照的只读侧通道；侧栏提问不进入主线；显式带入主线；线程归档与删除 | 旁路不改变主线未读与顺序；主 Agent 上下文不含旁路消息；带入需确认带来源 | P1（S-001） |
 | M22 | 超级智能体常规模式 | PCS 作为 Router：接收、分诊、路由、派发、监管、汇总、验证、升级；Worker 是受控执行体，带角色、工具白名单、上下文包、写域、上限与 Run；规则优先、单次交接、全双工、进程内 Watchdog | 分诊准确率与误升级率达标；拿不准进收件箱；Worker 越权 100% 拒绝 | P1.5（R-001） |
-| M23 | 自动代码评审 | 带写入的任务在验证前由独立只读 Reviewer 自动评审变更集；评审引擎可选 PCS 原生或 Claude Code 本地 `/code-review`（无头、只读报告）；结构化发现、修复复评；不确定进收件箱；结论与证据进项目域 | 埋入缺陷可被发现；干净改动 pass；Reviewer 只读；开关关闭零额外调用；Claude Code 引擎不传 `--fix`、`--comment` | P1.5（Q-001） |
+| M23 | 自动代码评审 | 参照 Claude Code 团队公开的 Code Review 方案，在 PCS 内以自有 Router 与 Worker 执行四阶段：多 Reviewer 并行 Find、独立 Verify 过滤误报、去重 Rank、本地 Report（任务详情与事件流）；结构化发现、修复复评；不确定进收件箱；结论与证据进项目域 | 埋入缺陷可被发现；误报被 Verify 过滤；重复发现被合并；Reviewer 只读；开关关闭零额外调用 | P1.5（Q-001） |
 | M24 | 协作平台基线功能 | 在协作模式中补齐线程、未读与提醒、房间搜索、角色与成员管理、模板与室内文件共享；保留已有群聊、任务板、审批与审计 | 基线功能可用；状态不只靠颜色；权限与审计一致 | P1.5 |
 | M25 | 收件箱待判断 | Router 或评审拿不准时不猜测、不自动派发；收件箱新增“待判断”第六类，记录问题、选项、证据与用户决定 | 用户答复前任务等待；决定可审计并恢复任务 | P1.5 |
 
@@ -46,7 +46,7 @@
 
 - 常规模式采用 Super Agent 双层架构：PCS 是 Router，Worker 是受控执行体。见 [super-agent.md](design/super-agent.md)。
 - 多智能体协作是显式模式；协作平台基线功能与拓扑见 [workbench.md](design/workbench.md)。
-- 自动代码评审（可选 Claude Code 本地 `/code-review` 引擎）与收件箱“待判断”见 [code-review.md](design/code-review.md)。
+- 自动代码评审（Find、Verify、Rank、Report 四阶段，PCS 自有 Worker）与收件箱“待判断”见 [code-review.md](design/code-review.md)。
 - CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓，保留接口不排期；外部触发器不进入本轮验收。
 
 **模块与设计的对应**：[DESIGN.md §4](DESIGN.md) 模块表、[projects.md](design/projects.md)、[memory.md](design/memory.md)、[context.md](design/context.md)、[tools.md](design/tools.md)、[interaction.md](design/interaction.md)。
