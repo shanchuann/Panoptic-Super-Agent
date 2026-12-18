@@ -386,6 +386,31 @@ describe('project tasks and runs', () => {
     return { ...host, workspace, projects, primary }
   }
 
+  it('binds a read-only grant and a single external result to the owning task without fabricating a primary event', async () => {
+    const { projects, workspace, primary } = await open('peer-ledger')
+    const id = workspace.id
+    const grant = { group: 'request', author: 'codex', reviewer: 'claude', title: 'Check the notes' }
+    const run = await projects.startPeerReview(id, grant)
+    await expect(projects.startPeerReview(id, grant)).rejects.toMatchObject({ reason: 'duplicate-review' })
+    await projects.interruptRuns(id, primary)
+    expect(projects.pendingPeerReviews(id)).toEqual([run])
+    const result = { actor: 'peer:codex', eventId: 'response', seq: 4, sha256: 'a'.repeat(64) }
+    await expect(projects.finishPeerReview(id, run, { ...result, actor: 'peer:claude' }))
+      .rejects.toMatchObject({ reason: 'invalid-reference' })
+    await projects.finishPeerReview(id, run, result)
+    await projects.finishPeerReview(id, run, result)
+    const record = projects.readProject(id)!
+    expect(record.tasks).toMatchObject([{ status: 'verifying', runId: run.id, evidence: [{
+      sessionId: 'peer:request', seq: 4, sha256: result.sha256,
+    }] }])
+    expect(record.audit.filter(entry => entry.action === 'peer.review_received')).toHaveLength(1)
+    expect(record.operations).toEqual([])
+    const next = await projects.startPeerReview(id, { ...grant, group: 'aborted' })
+    await projects.finishPeerReview(id, next, { actor: 'pcs', failure: 'review-not-dispatched' })
+    expect(projects.pendingPeerReviews(id)).toEqual([])
+    expect(projects.readProject(id)?.runs.at(-1)).toMatchObject({ status: 'failed', reason: 'review-not-dispatched' })
+  })
+
   it('keeps a member result on its own Run and requires child closure before changing the parent', async () => {
     const { projects, workspace, primary } = await open('member-ledger')
     const id = workspace.id

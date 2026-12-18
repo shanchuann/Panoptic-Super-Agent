@@ -198,7 +198,7 @@ export class WorkspaceRegistry extends Service {
   /** Durable project conversations attached to Workspace identities. */
   readonly projects: ProjectRegistry
   /** Local-only independent adapters. No child Sessions or project execution rights. */
-  readonly peers: LocalPeers = new LocalPeers()
+  readonly peers: LocalPeers
   private readonly peerRecoveryIntervalMs: number
 
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
@@ -232,6 +232,7 @@ export class WorkspaceRegistry extends Service {
     const { peerRecoveryIntervalMs, ...limits } = projectLimits.parse(config)
     this.peerRecoveryIntervalMs = peerRecoveryIntervalMs
     this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), limits, now)
+    this.peers = new LocalPeers(undefined, this.projects)
   }
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */

@@ -1,6 +1,6 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
-- **本机智能体协作**在 `codex/pcs-beui-composer` 完成[单次授权评审与断线恢复验证](evidence/C-002c/pcs-peer-review.md)。浏览器使用独立的测试进程，未调用真实模型，M5 仍为 0/18。
+- **本机智能体协作**已用 Codex 和 Claude Code 完成[真实只读评审与项目归属验证](evidence/C-002c/pcs-peer-review-next.md)。外部写入与命令的统一审批、沙箱和执行账本接入仍待完成。M5 为 0/18。
 - **端侧主线**已完成 P-005 运行守卫。P-002 先交付[问询和计划审阅交互](evidence/P-002/README.md)，确认与执行的绑定仍待验收。
 - **协作工作台对话与审批**随 PR #134 合入 main。DEC-40 将协作接入 PCS Web，参见[路由验证](evidence/C-001/pcs-router.md)。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 - 日期：2026-12-18

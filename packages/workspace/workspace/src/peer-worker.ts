@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { PeerBus, digest } from './peer-bus.ts'
-import { discover, invoke } from './peer-adapters.ts'
+import { discover, invoke, reviewCapable } from './peer-adapters.ts'
 
 import { handleReview } from './peer-review.ts'
 import { endpoint, openTool } from './peer-mcp.ts'
@@ -31,18 +31,17 @@ async function serve({ database, id, token, tool, executable }: z.infer<typeof s
     } catch {
       controller.abort()
     }
-  }, 2000)
+  }, 5000)
   try {
     bus.transact(() => {
       bus.authorize(token)
       bus.db.prepare('UPDATE peers SET port=? WHERE id=? AND secret=?').run(address.port, id, digest(token))
-      if (!connection) bus.db.prepare('INSERT OR IGNORE INTO review_clients VALUES(?)').run(id)
+      if (!connection && reviewCapable(id)) bus.db.prepare('INSERT OR IGNORE INTO readonly_clients VALUES(?)').run(id)
     })
     process.send?.('ready')
     while (!controller.signal.aborted) {
       const authorized = bus.db.prepare('SELECT id FROM peers WHERE secret=? AND active=1').get(digest(token))
       if (!authorized) break
-      bus.forward(token)
       const message = bus.take(id, token)
       if (!message) {
         await sleep(300)

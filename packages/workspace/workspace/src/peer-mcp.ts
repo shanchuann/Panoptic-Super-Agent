@@ -15,7 +15,10 @@ export const endpoint = z.object({
  * @param config - Explicit loopback endpoint and allowed tool.
  * @returns One text operation and a teardown operation.
  */
-export async function openTool(config: z.infer<typeof endpoint>) {
+export async function openTool(config: z.infer<typeof endpoint>): Promise<{
+  invoke(input: string, signal: AbortSignal): Promise<{ text: string; handle: undefined }>
+  close(): Promise<void>
+}> {
   const client = new Client({ name: 'pcs-workbench', version: '1' }, { capabilities: {}, versionNegotiation: { mode: 'auto' } })
   try {
     await client.connect(new StreamableHTTPClientTransport(new URL(config.url), { requestInit: { redirect: 'error' } }))

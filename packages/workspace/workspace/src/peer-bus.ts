@@ -1,6 +1,6 @@
 /** Workspace-local durable routing. Bodies never enter the audit index or the PCS Session. */
 import { createHash, randomUUID } from 'node:crypto'
-import { DatabaseSync } from 'node:sqlite'
+import { DatabaseSync, type SQLOutputValue } from 'node:sqlite'
 import { createServer } from 'node:http'
 
 /** Authorization for a single address.
@@ -13,6 +13,7 @@ export function digest(secret: string): string {
 
 /** Persistent mailboxes shared by the local adapters and the owner. */
 export class PeerBus {
+  /** Local mailbox connection shared by synchronous routing transactions. */
   readonly db: DatabaseSync
 
   constructor(file: string) {
@@ -27,7 +28,7 @@ export class PeerBus {
       CREATE TABLE IF NOT EXISTS mail(id TEXT, agent TEXT, state TEXT, PRIMARY KEY(id,agent));
       CREATE TABLE IF NOT EXISTS forwards(source TEXT, target TEXT, state TEXT, PRIMARY KEY(source,target));
       CREATE TABLE IF NOT EXISTS supervision(id TEXT PRIMARY KEY, executable TEXT NOT NULL, attempted INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS review_clients(id TEXT PRIMARY KEY);
+      CREATE TABLE IF NOT EXISTS readonly_clients(id TEXT PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS reviews(
         correlation TEXT PRIMARY KEY, author TEXT NOT NULL, reviewer TEXT NOT NULL,
         request TEXT NOT NULL, question TEXT, answer TEXT, finished INTEGER NOT NULL DEFAULT 0
@@ -74,7 +75,7 @@ export class PeerBus {
         + 'secret=excluded.secret,seen=excluded.seen,active=1,port=NULL WHERE active=0 OR seen<?')
         .run(id, digest(token), Date.now(), Date.now() - 15000)
       if (!lease.changes) throw new Error('already-connected')
-      this.db.prepare('DELETE FROM review_clients WHERE id=?').run(id)
+      this.db.prepare('DELETE FROM readonly_clients WHERE id=?').run(id)
       const lost = this.db.prepare('SELECT id,sender,correlation,kind FROM mail JOIN events USING(id) WHERE agent=? '
         + "AND state='running'").all(id)
       for (const row of lost) {
@@ -97,7 +98,7 @@ export class PeerBus {
    * @param correlation - Unique owner request.
    * @returns Approved participants, delivery IDs and completion flag.
    */
-  review(correlation: string) {
+  review(correlation: string): Record<string, SQLOutputValue> | undefined {
     return this.db.prepare('SELECT * FROM reviews WHERE correlation=?').get(correlation)
   }
 
@@ -159,42 +160,18 @@ export class PeerBus {
     }
   }
 
-  /** Deliver the owner's requested handoff from the source adapter.
-   * @param token - Lease for the actual producer.
-   */
-  forward(token: string): void {
-    const source = this.db.prepare('SELECT id FROM peers WHERE secret=? AND active=1').get(digest(token))
-    if (!source) throw new Error('revoked')
-    const next = this.db.prepare('SELECT source,target,correlation,payload FROM forwards JOIN events ON source=events.id '
-      + "JOIN bodies USING(id) WHERE sender=? AND state='queued' ORDER BY forwards.rowid LIMIT 1").get(String(source.id))
-    if (!next) return
-    const parent = String(next.correlation)
-    const group = this.review(parent) ? 'once-' + String(next.source) : parent
-    this.db.exec('BEGIN IMMEDIATE')
-    try {
-      const updated = this.db.prepare("UPDATE forwards SET state='sent' WHERE source=? AND target=? AND state='queued'")
-        .run(String(next.source), String(next.target))
-      if (updated.changes) {
-        this.send(this.authorize(token), String(next.target), 'query', String(next.payload), group)
-      }
-      this.db.exec('COMMIT')
-    } catch {
-      this.db.exec('ROLLBACK')
-      this.db.prepare("UPDATE forwards SET state='failed' WHERE source=? AND target=?").run(String(next.source), String(next.target))
-      this.send(this.authorize(token), 'owner', 'error', 'handoff-failed', group)
-    }
-  }
-
   /** Claim once. Unknown outcomes on crash must not silently execute twice.
    * @param agent - Authenticated mailbox owner.
    * @param token - When supplied, bind the claim to the worker's current registration.
+   * @param external - HTTP consumers cannot claim an owner-managed delivery.
    * @returns Oldest queued delivery or null.
    */
-  take(agent: string, token?: string) {
+  take(agent: string, token?: string, external = false): Record<string, SQLOutputValue> | null | undefined {
     const row = this.db.prepare("UPDATE mail SET state='running' WHERE rowid=(SELECT rowid FROM mail "
-      + "WHERE agent=? AND state='queued' ORDER BY rowid LIMIT 1) "
+      + "WHERE agent=? AND state='queued' AND (?=0 OR NOT EXISTS (SELECT 1 FROM events JOIN reviews USING(correlation) "
+      + 'WHERE events.id=mail.id)) ORDER BY rowid LIMIT 1) '
       + 'AND (? IS NULL OR EXISTS(SELECT 1 FROM peers WHERE id=? AND active=1 AND secret=?)) RETURNING id')
-      .get(agent, token === undefined ? null : 1, agent, token ? digest(token) : null)
+      .get(agent, Number(external), token === undefined ? null : 1, agent, token ? digest(token) : null)
     if (!row) return null
     return this.db.prepare('SELECT id,sender AS "from",recipient AS "to",kind AS type,correlation AS correlationId,at,payload '
       + 'FROM events JOIN bodies USING(id) WHERE id=?').get(String(row.id))
@@ -212,7 +189,7 @@ export class PeerBus {
   /** Listen only on loopback. A bearer identifies the sender.
    * @returns A listening HTTP server owned by the adapter.
    */
-  async listen() {
+  async listen(): Promise<ReturnType<typeof createServer>> {
     const server = createServer(async (request, response) => {
       response.setHeader('Content-Type', 'application/json')
       try {
@@ -221,9 +198,13 @@ export class PeerBus {
         }
         const agent = this.authorize(request.headers.authorization.slice(7))
         const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-        if (url.pathname === '/take') return response.end(JSON.stringify(this.take(agent, request.headers.authorization.slice(7))))
+        if (url.pathname === '/take') return response.end(JSON.stringify(this.take(agent, request.headers.authorization.slice(7), true)))
         if (url.pathname === '/ack') {
-          this.finish(agent, url.searchParams.get('id') ?? '')
+          const message = url.searchParams.get('id') ?? ''
+          if (this.db.prepare('SELECT 1 FROM events JOIN reviews USING(correlation) WHERE events.id=?').get(message)) {
+            throw new Error('managed-review')
+          }
+          this.finish(agent, message)
           return response.end('{}')
         }
         if (url.pathname === '/health') return response.end('{}')

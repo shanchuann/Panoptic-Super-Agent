@@ -1171,7 +1171,7 @@ it('completes an authorized peer review through the shared composer and two sepa
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   })
   const author = join(root, 'node_modules/@openai/codex/bin')
-  const reviewer = join(root, 'node_modules/@deepseek-ai/dsh/lib')
+  const reviewer = join(root, 'node_modules/@anthropic-ai/claude-code')
   await mkdir(author, { recursive: true })
   await mkdir(reviewer, { recursive: true })
   await writeFile(join(author, 'codex.js'), [
@@ -1183,11 +1183,11 @@ it('completes an authorized peer review through the shared composer and two sepa
     "  console.log(JSON.stringify({item:{type:'agent_message',text}}))",
     '})',
   ].join('\n'))
-  await writeFile(join(reviewer, 'bin.js'), [
+  await writeFile(join(reviewer, 'cli.js'), [
     "let input = ''",
     "process.stdin.setEncoding('utf8').on('data', s => { input += s }).on('end', () => {",
-    "  const text = input.endsWith('Review the draft') ? 'Add tests' : 'Unexpected input'",
-    "  console.log(JSON.stringify({type:'final',sessionId:'review-session',text}))",
+    "  const text = input.endsWith('Review the draft') ? 'Add tests' : input.endsWith('Plan with tests') ? 'Checked final' : 'Unexpected input'",
+    "  console.log(JSON.stringify({session_id:'review-session',result:text}))",
     '})',
   ].join('\n'))
   vi.stubEnv('PCS_HOME', root)
@@ -1204,13 +1204,13 @@ it('completes an authorized peer review through the shared composer and two sepa
   await page.goto(host.authenticatedUrl)
   await page.getByRole('button', { name: 'Workbench', exact: true }).click()
   const codex = page.locator('[data-peer="codex"]')
-  const dsh = page.locator('[data-peer="dsh"]')
-  for (const row of [codex, dsh]) {
+  const claude = page.locator('[data-peer="claude"]')
+  for (const row of [codex, claude]) {
     await row.getByRole('button', { name: 'Register', exact: true }).click()
     await row.getByRole('button', { name: 'Disconnect' }).waitFor()
   }
   await codex.getByRole('button', { name: 'Collaborate' }).click()
-  await codex.getByRole('button', { name: 'Allow review by DeepSeek Harness' }).click()
+  await codex.getByRole('button', { name: 'Allow review by Claude Code' }).click()
   await page.getByText('Codex can share one draft', { exact: false }).waitFor()
   const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
   await composer.pressSequentially('Check the plan')
@@ -1220,6 +1220,15 @@ it('completes an authorized peer review through the shared composer and two sepa
   }
   expect(host.ctx.workspaceRegistry.peers.read(workspace.id)?.messages.map(item => item.type))
     .toEqual(['task', 'query', 'result', 'result'])
+  const read = () => host.ctx.workspaceRegistry.projects.readProject(workspace.id)
+  await expect.poll(() => read()?.runs[0]?.status, { timeout: 15000 }).toBe('succeeded')
+  const project = read()!
+  const group = host.ctx.workspaceRegistry.peers.read(workspace.id)?.messages[0]?.correlationId
+  expect(project.tasks).toMatchObject([{ projectId: workspace.id, correlationId: group, status: 'verifying' }])
+  expect(project.runs).toMatchObject([{ taskId: project.tasks[0]!.id, executor: 'peer:codex', correlationId: group }])
+  expect(project.audit.filter(entry => entry.action.startsWith('peer.')).map(entry => entry.actor))
+    .toEqual(['local-owner', 'peer:claude', 'peer:codex'])
+  expect(project.operations).toEqual([])
   if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
     await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-review.png'), animations: 'disabled' })
   }
@@ -1229,4 +1238,13 @@ it('completes an authorized peer review through the shared composer and two sepa
   if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
     await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-review-mobile.png'), animations: 'disabled' })
   }
+  const final = host.ctx.workspaceRegistry.peers.read(workspace.id)!.messages.at(-1)!
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'forward-peer', peer: 'claude', messageId: final.id,
+  } }, AbortSignal.timeout(5000))).resolves.toEqual({ kind: 'message-accepted' })
+  await expect.poll(() => read()?.runs[1]?.status, { timeout: 15000 }).toBe('succeeded')
+  expect(read()?.runs[1]?.executor).toBe('peer:claude')
+  expect(read()?.tasks).toHaveLength(2)
+  expect(read()?.audit.filter(entry => entry.action === 'peer.review_received')).toHaveLength(2)
+  await page.getByText('Checked final', { exact: true }).waitFor()
 }, 90000)

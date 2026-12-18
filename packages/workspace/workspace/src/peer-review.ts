@@ -22,6 +22,7 @@ export async function handleReview(bus: PeerBus, token: string, group: string, t
   const reviewer = String(grant.reviewer)
   const first = grant.request === task && id === author
   const checking = grant.question === task && id === reviewer
+  const manual = checking && grant.request === grant.question
   const final = grant.answer === task && id === author
   if (grant.finished || !first && !checking && !final) {
     bus.finish(id, task)
@@ -52,6 +53,7 @@ export async function handleReview(bus: PeerBus, token: string, group: string, t
   try {
     if (final && typeof context !== 'string') throw new Error('missing-context')
     const output = await run(prompt, typeof context === 'string' ? context : undefined, signal)
+    if (final && output.handle !== context) throw new Error('wrong-context')
     if (!output.text.trim() || Buffer.byteLength(output.text) > 262144) throw new Error('invalid-response')
     reply = output
   } catch (error) {
@@ -60,14 +62,15 @@ export async function handleReview(bus: PeerBus, token: string, group: string, t
 
   bus.transact(() => {
     bus.authorize(token)
+    if (bus.review(group)?.finished) return
     const text = reply?.text ?? ''
     const request = first && /^PCS_REVIEW\r?\n/.test(text)
     const question = text.slice(text.indexOf('\n') + 1)
-    const unavailable = request && !bus.db.prepare('SELECT 1 FROM peers JOIN review_clients USING(id) '
+    const unavailable = request && !bus.db.prepare('SELECT 1 FROM peers JOIN readonly_clients USING(id) '
       + 'WHERE id=? AND active=1 AND seen>=?')
       .get(reviewer, Date.now() - 15000)
     const invalid = !reply || request && (!reply.handle || !question.trim())
-      || (first || final) && !request && /^PCS_REVIEW(?:\r?\n|$)/.test(text)
+      || (first || final || manual) && !request && /^PCS_REVIEW(?:\r?\n|$)/.test(text)
     const failed = invalid || unavailable
     bus.db.prepare('UPDATE review_io SET output=? WHERE event=?').run(reply?.text ?? null, task)
     bus.db.prepare('UPDATE sessions SET state=?,context=?,updated=? WHERE id=?')
@@ -77,6 +80,9 @@ export async function handleReview(bus: PeerBus, token: string, group: string, t
     } else if (request) {
       const sent = bus.send(author, reviewer, 'query', question, group)
       bus.db.prepare('UPDATE reviews SET question=? WHERE correlation=?').run(sent, group)
+    } else if (manual) {
+      bus.send(reviewer, author, 'result', text, group)
+      bus.db.prepare('UPDATE reviews SET finished=1 WHERE correlation=?').run(group)
     } else if (checking) {
       const sent = bus.send(reviewer, author, 'result', text, group)
       bus.db.prepare('UPDATE reviews SET answer=? WHERE correlation=?').run(sent, group)

@@ -5,7 +5,10 @@ import { randomUUID } from 'node:crypto'
 import { endpoint } from './peer-mcp.ts'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { discover } from './peer-adapters.ts'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ProjectRegistry } from './projects.ts'
+import type { WorkspaceId } from './types.ts'
+import { discover, reviewCapable } from './peer-adapters.ts'
 import { PeerBus, digest } from './peer-bus.ts'
 import type { PeerCommand, PeerSnapshot, ProjectTeamCommandResult } from './types.ts'
 
@@ -17,6 +20,11 @@ function launch(database: string, cwd: string, id: string, token: string, signal
     'path', 'home', 'userprofile', 'appdata', 'localappdata', 'systemroot', 'windir', 'temp', 'tmp',
     'lang', 'username', 'pathext', 'comspec', 'programfiles', 'systemdrive',
   ])
+  if (id === 'claude' && process.platform === 'win32' && process.env.USERPROFILE
+    && executable === join(process.env.USERPROFILE, '.local', 'bin', 'claude.exe') && !tool) {
+    allowed.add('anthropic_auth_token')
+    allowed.add('anthropic_base_url')
+  }
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.has(key.toLowerCase())))
   const child = spawn(process.execPath, [fileURLToPath(new URL(source ? './peer-worker.ts' : built, import.meta.url))], {
     stdio: ['ignore', 'ignore', 'ignore', 'ipc'], detached: true, windowsHide: true, cwd, env,
@@ -49,13 +57,15 @@ function launch(database: string, cwd: string, id: string, token: string, signal
 
 /** The UI may select installed adapters by ID only. */
 export class LocalPeers {
+  private readonly reserving = new Set<string>()
   private readonly opened = new Map<string, PeerBus>()
   private readonly clients: readonly { id: string; name: string; file?: string }[]
   private readonly tools: readonly (typeof endpoint._output)[]
   private readonly home: string | undefined
 
   constructor(home = process.env.PANOPTIC_STANDALONE === '1' && process.env.PCS_COLLABORATION !== '0'
-    ? process.env.PCS_HOME : undefined) {
+    ? process.env.PCS_HOME : undefined,
+  private readonly projects?: Pick<ProjectRegistry, 'startPeerReview' | 'finishPeerReview' | 'pendingPeerReviews'>) {
     this.home = home
     const path = home && join(home, 'peers', 'mcp.json')
     this.tools = path && existsSync(path) ? endpoint.array().parse(JSON.parse(readFileSync(path, 'utf8'))) : []
@@ -104,6 +114,47 @@ export class LocalPeers {
     }
   }
 
+  private async reconcile(workspace: string): Promise<void> {
+    if (!this.projects || !this.home) return
+    const id = brandString<WorkspaceId>(workspace)
+    for (const run of this.projects.pendingPeerReviews(id)) {
+      const group = run.correlationId
+      if (this.reserving.has(group)) continue
+      const bus = this.open(workspace)?.bus
+      if (!bus) return
+      const grant = bus.review(group)
+      if (!grant) {
+        await this.projects.finishPeerReview(id, run, { actor: 'pcs', failure: 'review-not-dispatched' })
+        continue
+      }
+      if (!grant.finished) {
+        const inactive = bus.db.prepare('SELECT peers.id FROM peers LEFT JOIN supervision USING(id) '
+          + 'WHERE id IN (?,?) AND (active=0 OR (seen<? AND attempted=1)) LIMIT 1')
+          .get(String(grant.author), String(grant.reviewer), Date.now() - 15000)
+        if (!inactive) continue
+        bus.transact(() => {
+          const changed = bus.db.prepare('UPDATE reviews SET finished=1 WHERE correlation=? AND finished=0').run(group)
+          if (!changed.changes) return
+          bus.db.prepare("UPDATE mail SET state='interrupted' WHERE id IN (SELECT id FROM events WHERE correlation=?) "
+            + "AND state IN ('running','queued')").run(group)
+          bus.db.prepare("UPDATE sessions SET state='interrupted',updated=? WHERE (id=? OR id=?) AND state IN ('waiting','running')")
+            .run(Date.now(), group, String(grant.question))
+          bus.send('owner', 'owner', 'error', 'interrupted', group)
+        })
+      }
+      const event = bus.db.prepare('SELECT events.id,events.rowid AS seq,sender,kind,payload FROM events JOIN bodies USING(id) '
+        + "WHERE correlation=? AND ((recipient=? AND kind='result') OR (recipient='owner' AND kind='error')) "
+        + 'ORDER BY events.rowid DESC LIMIT 1')
+        .get(group, grant.request === grant.question ? String(grant.author) : 'owner')
+      if (!event) throw new Error('missing-review-receipt')
+      const actor = event.sender === 'owner' ? 'pcs' : 'peer:' + String(event.sender)
+      await this.projects.finishPeerReview(id, run, event.kind === 'result'
+        ? { actor, eventId: String(event.id), seq: Number(event.seq), sha256: digest(String(event.payload)),
+          ...grant.answer ? { feedback: { actor: 'peer:' + String(grant.reviewer), id: String(grant.answer) } } : {} }
+        : { actor, failure: String(event.payload) })
+    }
+  }
+
   /** Poll only previously opened PCS databases while this Host is alive.
    * @param workspaces - Current Host-owned IDs and directories.
    * @param interval - Time in milliseconds between scans.
@@ -120,6 +171,7 @@ export class LocalPeers {
         if (controller.signal.aborted) return
         try {
           await this.recover(id, workspace.path, controller.signal)
+          if (!controller.signal.aborted) await this.reconcile(id)
         } catch (error) {
           report(error)
         }
@@ -161,8 +213,8 @@ export class LocalPeers {
         + 'UNION ALL SELECT 1 FROM reviews WHERE (author=? OR reviewer=?) AND finished=0 LIMIT 1').get(id, id, id)
       const status = !row || !row.active ? 'available' : Number(row.seen) < Date.now() - 15000 ? 'offline'
         : !row.port || pending ? 'busy' : 'idle'
-      const ready = db.prepare('SELECT 1 FROM review_clients WHERE id=?').get(id)
-      return { id, name, status, ...ready && status === 'idle' ? { canReview: true } : {} }
+      const ready = db.prepare('SELECT 1 FROM readonly_clients WHERE id=?').get(id)
+      return { id, name, status, ...ready && reviewCapable(id) && status === 'idle' ? { canReview: true } : {} }
     })
   }
 
@@ -195,28 +247,52 @@ export class LocalPeers {
       }
     } else {
       if (agent.status !== 'idle') return { kind: 'rejected', reason: 'peer-not-ready' }
-      if (command.kind === 'review-peer') {
-        const reviewer = command.reviewer
-        if (id.startsWith('mcp-') || reviewer === id || reviewer.startsWith('mcp-')
-          || !this.clients.some(client => client.id === reviewer) || !command.text.trim() || Buffer.byteLength(command.text) > 262144) {
+      if (command.kind === 'review-peer' || command.kind === 'forward-peer') {
+        const source = command.kind === 'forward-peer' ? bus.db.prepare('SELECT events.id,sender,payload FROM events '
+          + "JOIN bodies USING(id) JOIN peers ON sender=peers.id WHERE events.id=? AND sender<>? AND kind='result' "
+          + "AND recipient='owner' AND active=1 AND seen>=? AND NOT EXISTS "
+          + '(SELECT 1 FROM forwards WHERE source=events.id AND target=?)').get(command.messageId, id, Date.now() - 15000, id)
+          : undefined
+        if (command.kind === 'forward-peer' && !source) return { kind: 'rejected', reason: 'invalid-handoff' }
+        const author = source ? String(source.sender) : id
+        const reviewer = command.kind === 'review-peer' ? command.reviewer : id
+        const text = command.kind === 'review-peer' ? command.text : String(source?.payload)
+        if (reviewer === author || !reviewCapable(reviewer) || !this.clients.some(client => client.id === reviewer)
+          || !text.trim() || Buffer.byteLength(text) > 262144) {
           return { kind: 'rejected', reason: 'invalid-review' }
         }
-        let accepted = false
-        bus.transact(() => {
-          const available = this.roster(bus.db).filter(client => client.status === 'idle')
-          if (!available.some(client => client.id === reviewer && client.canReview)
-            || !available.some(client => client.id === id && client.canReview)) return
-          const group = randomUUID()
-          const task = bus.send('owner', id, 'task', command.text, group)
-          bus.db.prepare('INSERT INTO reviews(correlation,author,reviewer,request) VALUES(?,?,?,?)').run(group, id, reviewer, task)
-          accepted = true
-        })
-        if (!accepted) return { kind: 'rejected', reason: 'peer-not-ready' }
-      } else if (command.kind === 'forward-peer') {
-        const row = bus.db.prepare("INSERT OR IGNORE INTO forwards SELECT events.id,?,'queued' FROM events "
-          + "JOIN peers ON sender=peers.id WHERE events.id=? AND sender<>? AND kind='result' AND recipient='owner' "
-          + 'AND active=1 AND seen>=?').run(id, command.messageId, id, Date.now() - 15000)
-        if (!row.changes) return { kind: 'rejected', reason: 'invalid-handoff' }
+        const ready = () => {
+          const available = this.roster(bus.db).filter(client => client.canReview)
+          return available.some(client => client.id === reviewer)
+            && (source !== undefined || available.some(client => client.id === author))
+        }
+        if (!this.projects || !ready()) return { kind: 'rejected', reason: 'peer-not-ready' }
+        const group = source ? 'once-' + String(source.id) + '-' + reviewer : randomUUID()
+        const project = brandString<WorkspaceId>(workspace)
+        this.reserving.add(group)
+        try {
+          const run = await this.projects.startPeerReview(project, {
+            author, reviewer, group, title: text, manual: !!source,
+          })
+          let accepted = false
+          try {
+            signal.throwIfAborted()
+            bus.transact(() => {
+              if (!ready()) return
+              if (source && !bus.db.prepare("INSERT OR IGNORE INTO forwards VALUES(?,?,'sent')")
+                .run(String(source.id), reviewer).changes) return
+              const task = source ? bus.send(author, reviewer, 'query', text, group) : bus.send('owner', author, 'task', text, group)
+              bus.db.prepare('INSERT INTO reviews(correlation,author,reviewer,request,question) VALUES(?,?,?,?,?)')
+                .run(group, author, reviewer, task, source ? task : null)
+              accepted = true
+            })
+          } finally {
+            if (!accepted) await this.projects.finishPeerReview(project, run, { actor: 'pcs', failure: 'review-not-dispatched' })
+          }
+          if (!accepted) return { kind: 'rejected', reason: 'peer-not-ready' }
+        } finally {
+          this.reserving.delete(group)
+        }
       } else if (command.kind === 'disconnect-peer') {
         let released = false
         bus.transact(() => {

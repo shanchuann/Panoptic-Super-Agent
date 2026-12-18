@@ -503,8 +503,8 @@ export function ProjectWorkbench({
                   {own ? <UserMessageBubble className={css.messageText}>{item.summary}</UserMessageBubble>
                     : <div className={css.messageText}>{item.summary}</div>}
                   {result && peers?.agents.some(peer => peer.id === result.from && peer.status === 'idle')
-                    && peers.agents.filter(peer => peer.id !== result.from && peer.status === 'idle'
-                      && !handoffs.has((result.reviewer ? 'once-' + result.id : result.correlationId) + '/' + peer.id)).map(peer =>
+                    && peers.agents.filter(peer => peer.id !== result.from && peer.canReview && peer.status === 'idle'
+                      && !handoffs.has('once-' + result.id + '-' + peer.id + '/' + peer.id)).map(peer =>
                       <Button key={peer.id} variant="ghost" size="sm" disabled={pending}
                         onClick={() => { void sendControl({ kind: 'forward-peer', peer: peer.id, messageId: result.id }) }}>
                         {t('peerForward', { name: peer.name })}

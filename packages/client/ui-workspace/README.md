@@ -5,9 +5,9 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-workspace
 
-In the standalone PCS workbench, register a local agent, then choose a one-time task or a continued conversation. Type `@` to address an idle agent from the shared composer. Click its name to see its messages. Tasks and activity pairs recent requests and replies by sender, recipient and request ID. You can forward a reply verbatim to another connected agent for review. Unaddressed prompts go to PCS. See [local clients and MCP tools](../../workspace/workspace/README.md) for setup and access limits.
+In the standalone PCS workbench, register a local agent, then choose a one-time task or a continued conversation. Type `@` to address an idle agent from the shared composer. Click its name to see its messages. Tasks and activity pairs recent requests and replies by sender, recipient and request ID. You can forward a reply verbatim to a connected read-only reviewer. Unaddressed prompts go to PCS. See [local clients and MCP tools](../../workspace/workspace/README.md) for setup and access limits.
 
-To start a collaboration, register two CLI agents. Choose Collaborate on the author, select a reviewer and send the task. This permits one review in fresh sessions. The author may answer directly. Follow the draft, feedback and final answer in Team chat or track progress under Tasks and activity. Reconnect older adapters to enable this option.
+To start a collaboration, register Codex and Claude Code. Send the text to review in the task. Neither client works in your project directory. Choose Collaborate on the author, select a reviewer and send the task. This permits one review in fresh sessions. The author may answer directly. Follow the draft, feedback and final answer in Team chat or track progress under Tasks and activity. Reconnect older adapters to enable this option.
 
 The settings overview keeps token usage, its privacy switch and account forms inside the content column.
 
