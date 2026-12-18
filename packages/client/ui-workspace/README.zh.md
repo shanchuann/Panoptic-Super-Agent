@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-workspace
 
+设置首页的用量卡片、显隐开关与账户表单随内容栏宽度调整。
+
 [English](README.md) | 中文
 
 桌面端产品事件使用可选的[产品埋点服务](../product-analytics/README.zh.md)，不包含普通 Web 交互。

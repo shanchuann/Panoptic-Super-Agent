@@ -1767,6 +1767,10 @@ it('previews a project node, opens its read-only history, and sends a reference 
       const [more, shelf, theme] = await Promise.all([moreEntry.boundingBox(), shelfEntry.boundingBox(), themeEntry.boundingBox()])
       return more && shelf && theme && shelf.x + shelf.width < theme.x && theme.x + theme.width <= more.x && shelf.y === more.y
     }).toBe(true)
+    await navigation.evaluate(async (element) => {
+      await Promise.allSettled(element.getAnimations({ subtree: true }).filter(animation =>
+        animation.effect?.getComputedTiming().iterations !== Infinity).map(animation => animation.finished))
+    })
     await capture('pcs-toolbar')
     await openShelf()
     const shelf = page.getByRole('main', { name: 'Workspaces', exact: true })
@@ -1879,3 +1883,49 @@ it('previews a project node, opens its read-only history, and sends a reference 
     await browser.close()
   }
 }, 150_000)
+
+it('keeps PCS settings labels and the usage card inside the dialog at desktop and phone widths', async () => {
+  const host = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => host.close())
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1040, height: 760 } })
+  page.setDefaultTimeout(15000)
+  await page.goto(host.authenticatedUrl)
+  const toolbar = page.locator('[data-pcs-toolbar]')
+  await toolbar.hover()
+  await toolbar.getByRole('button', { name: '设置', exact: true }).click()
+  const dialog = page.locator('[data-pcs-settings-panel]')
+  const toggle = dialog.getByRole('button', { name: '隐藏用量' })
+  await toggle.waitFor()
+  const nav = dialog.locator('nav button[aria-expanded]')
+  expect(await nav.count()).toBeGreaterThan(1)
+  await expect.poll(() => nav.evaluateAll(rows => rows.every(row => getComputedStyle(row).borderWidth === '0px'
+    && [...row.querySelectorAll('span')].every(span => span.scrollWidth <= span.clientWidth + 1)))).toBe(true)
+  expect(await toggle.evaluate(button => getComputedStyle(button).borderWidth)).toBe('0px')
+  await toggle.click()
+  await dialog.getByRole('button', { name: '显示用量' }).click()
+  const content = dialog.locator('[data-settings-content]')
+  for (const width of [1040, 390]) {
+    await page.setViewportSize({ width, height: 760 })
+    await expect.poll(() => content.evaluate((area) => {
+      const card = area.querySelector('section')?.getBoundingClientRect()
+      const bounds = area.getBoundingClientRect()
+      return card && card.left >= bounds.left + 14 && card.right <= bounds.right - 14 && area.scrollWidth <= area.clientWidth
+    })).toBe(true)
+    const dir = process.env.PCS_WORKBENCH_EVIDENCE_PATH
+    if (dir) {
+      await mkdir(dir, { recursive: true })
+      await dialog.screenshot({ path: join(dir, 'pcs-settings-' + width + '.png'), animations: 'disabled' })
+    }
+    await dialog.getByRole('button', { name: '添加账户', exact: true }).click()
+    await dialog.getByRole('textbox', { name: '账户名称' }).waitFor()
+    expect(await content.evaluate(area => area.scrollWidth <= area.clientWidth)).toBe(true)
+    await dialog.getByRole('button', { name: '取消', exact: true }).click()
+    const balances = dialog.getByRole('button', { name: '账户余额', exact: true })
+    await balances.click()
+    await expect.poll(() => balances.getAttribute('aria-expanded')).toBe('true')
+    await dialog.locator('nav button[aria-controls][aria-expanded=true]').press('Enter')
+    await expect.poll(() => balances.getAttribute('aria-expanded')).toBe('false')
+  }
+}, 90000)
