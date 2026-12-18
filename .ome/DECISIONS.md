@@ -61,6 +61,11 @@
 | DEC-38 | Workspace 插件默认允许每个 Run 64 个获准模型步骤、30 分钟墙钟和同一任务 3 次总尝试。任务可覆盖每项默认值。首次启动计为一次尝试，暂停后恢复同一 Run 沿用计数。步骤或时长超限时，先原子写入 `limit_stopped`、任务失败及审计，再以 `project-limit` 取消。回合结束保留已写入的终态 | 已确认 | 2026-12-04 | [运行守卫](contracts/agent-runtime.md#项目运行守卫) | [P-005](tasks/P-005.md) |
 | DEC-39 | Web UI 将实体「项目 / Project」统一显示为「工作区 / Workspace」。用户操作的是工作区，项目状态挂在工作区上。领域模型继续使用 project，保留 `project.*` locale key、project-state 与 project-conversation 契约及 ProjectGraph 等代码标识 | 已确认 | 2026-12-05 | [验收记录](evidence/U-004/README.md) | DESIGN、SPEC、项目契约 |
 | DEC-40 | PCS 的 web 主入口加载协作工作台。用户选择自动分发或点名时才进行一次交接。其他配置和 M5 试验条件保持原样 | 已确认 | 2026-12-12 | [ADR-0012](../docs/adr/ADR-0012-collaboration-workbench.zh.md) | [路由验证](evidence/C-001/pcs-router.md) |
+| DEC-41 | 常规模式采用 Super Agent 双层架构：PCS 是 Router，Worker 是受控执行体。规则优先，模型只在边界带；默认单次交接；全双工与进程内 Watchdog 保留；事件驱动只保留内部事件 | 已确认 | 2026-12-18 | [super-agent.md](design/super-agent.md)、[DESIGN.md](DESIGN.md) v2.0 | A-001 |
+| DEC-42 | 多智能体协作模式是显式模式，必须具备协作平台基线功能；PCS 仍是唯一入口 Router，协作室里的 Lead 是主持席位；默认拓扑为 PCS Router 加团队室，成员可点对点；黑板、流水线、层级按 D9 证据开启 | 已确认 | 2026-12-18 | [workbench.md](design/workbench.md) §16 | C-003 |
+| DEC-43 | CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓；保留接口，不排期；W-001 只保留内部事件运行时 | 已确认 | 2026-12-18 | [runtime.md](design/runtime.md)、[DESIGN.md](DESIGN.md) §3.1 | W-001 |
+| DEC-44 | 自动代码评审：带文件写入的任务在验证前，由独立只读 Reviewer 对变更集自动评审；发现结构化，含严重度、文件行号、证据与建议；作者修复后复评，最多 R 轮；结论、证据与用户决定存项目域 | 已确认 | 2026-12-18 | [code-review.md](design/code-review.md) | Q-001 |
+| DEC-45 | Router 分诊或评审拿不准、证据冲突或权限不清时，不猜、不自动派发；在系统收件箱生成“待判断”条目，含问题、选项、证据与建议；用户回复后写项目决定并恢复；答复前任务等待输入。收件箱新增第六类 | 已确认 | 2026-12-18 | [super-agent.md](design/super-agent.md) §4、[interaction.md](design/interaction.md) §3.3.1 | U-005 |
 
 决策人：用户。备注：用户指示收尾本功能（DEC-39）。
 

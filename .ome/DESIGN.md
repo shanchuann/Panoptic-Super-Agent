@@ -1,27 +1,31 @@
-# Panoptic Super 超级智能体设计文档（v1.2）
+# Panoptic Super 超级智能体设计文档（v2.0）
 
-> 状态：设计已确认，2026-11-08 更新至 v1.2
+> 状态：设计已确认，2026-12-18 更新至 v2.0（DEC-41 至 DEC-45）
 > 上级：[BRIEF.md](BRIEF.md)（立项）、[SCOPE.md](SCOPE.md)（范围）、[ADR-0002](../docs/adr/ADR-0002-fork-refactor-and-product-roadmap.md)（二次开发方式）
 > 本文件说明这个超级智能体由哪些部分组成、每部分负责什么、彼此如何协作、先做什么。
+> v2.0 变更：常规模式改为 Super Agent 双层架构（PCS Router 与 Worker）；多智能体协作成为显式模式；新增自动代码评审与收件箱“待判断”；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
 
 ## 0. 阅读顺序
 
 1. 本文件第 1 至 4 节：产品定义、设计原则、总体架构、模块清单。
-2. [design/lifecycle.md](design/lifecycle.md)：四阶段生命周期与门禁。
-3. [design/task-paradigms.md](design/task-paradigms.md)：任务范式与技能。
-4. [design/runtime.md](design/runtime.md)：事件驱动运行时。
-5. [design/interaction.md](design/interaction.md)：图优先的交互。
-6. [design/projects.md](design/projects.md)：项目域与数据模型。
-7. [design/context.md](design/context.md)：上下文装配与压缩。
-8. [design/memory.md](design/memory.md)：分层记忆、作用域与有效性。
-9. [design/tools.md](design/tools.md)：工具执行与能力授权。
-10. [design/extensibility.md](design/extensibility.md)：可演进契约与升级。
-11. [design/p1-release.md](design/p1-release.md)：P1 完整度与发布。
-12. [.ome/contracts/](contracts/README.md)：五份可执行契约。
-13. [ADR-0010](../docs/adr/ADR-0010-runtime-loops-and-execution-ledger.md)：三循环、执行账本与能力授权。
-14. [design/side-agent.md](design/side-agent.md)：旁路智能体。
-15. 调研依据：[.ome/research/](research/)。
-16. [design/frontend-upgrade.md](design/frontend-upgrade.md)：桌面端前端升级范围、BeUI 组件映射与验收。
+2. [design/super-agent.md](design/super-agent.md)：常规模式的超级智能体架构（Router 与 Worker）。
+3. [design/code-review.md](design/code-review.md)：自动代码评审。
+4. [design/lifecycle.md](design/lifecycle.md)：四阶段生命周期与门禁。
+5. [design/task-paradigms.md](design/task-paradigms.md)：任务范式与技能。
+6. [design/runtime.md](design/runtime.md)：超级智能体运行时（内部事件、全双工、Watchdog）。
+7. [design/interaction.md](design/interaction.md)：图优先的交互。
+8. [design/projects.md](design/projects.md)：项目域与数据模型。
+9. [design/context.md](design/context.md)：上下文装配与压缩。
+10. [design/memory.md](design/memory.md)：分层记忆、作用域与有效性。
+11. [design/tools.md](design/tools.md)：工具执行与能力授权。
+12. [design/extensibility.md](design/extensibility.md)：可演进契约与升级。
+13. [design/p1-release.md](design/p1-release.md)：P1 完整度与发布。
+14. [.ome/contracts/](contracts/README.md)：五份可执行契约。
+15. [ADR-0010](../docs/adr/ADR-0010-runtime-loops-and-execution-ledger.md)：三循环、执行账本与能力授权。
+16. [design/side-agent.md](design/side-agent.md)：旁路智能体。
+17. 调研依据：[.ome/research/](research/)。
+18. [design/frontend-upgrade.md](design/frontend-upgrade.md)：桌面端前端升级范围、BeUI 组件映射与验收。
+19. [design/workbench.md](design/workbench.md)：多智能体协作模式与工作台。
 
 ## 1. 产品定义
 
@@ -30,6 +34,8 @@
 **产品形态**：开源（MIT）、个人自用、自带 API 密钥（BYOK）；无多租户、无计费、无云端账号，所有状态与数据在本机。
 
 **每个项目有一个主对话。** 问答、改动、确认和接续都从这个入口发起。任务图展示进度、依赖、阻塞与产物，节点详情承载对应的验证证据和执行记录。见 [交互设计](design/interaction.md)。
+
+**两种运行模式。** 常规模式是 Super Agent 双层架构：PCS 作为 Router 负责接收、分诊、派发、汇总与验证，Worker 是受控执行体；用户只面对一个入口。多智能体协作模式是显式打开的协作室，包含协作平台基线功能和可选的协作拓扑，PCS 仍是唯一入口的 Router。两种模式共用同一套工作区、项目状态、审批与审计。见 [super-agent.md](design/super-agent.md) 与 [workbench.md](design/workbench.md)。
 
 与聊天机器人的分界：
 - 有项目容器与结构化状态（不是一次性对话）；
@@ -97,7 +103,41 @@
 
 v1.2 在状态层加入执行账本，在能力层加入能力网关，在保障层加入可观测性。执行账本保存副作用记录与检查点，能力网关统一授权与审批，可观测性追踪项目到工具的完整链路。
 
-### 3.1 三个运行循环
+### 3.1 双层架构与两种模式（v2.0）
+
+```text
+用户（一个入口：工作区主对话，可选 CLI）
+  |
+  v
+PCS Router（系统能力）：接收、分诊、路由、派发、监管、汇总、验证、升级
+  |   规则优先；模型只在边界带；默认单次交接；全双工
+  +--> Worker（角色、工具白名单、上下文包、写域、预算、Run）
+  +--> Worker
+  +--> 无合适 Worker：Router 直接答、问人，或在收件箱留下待判断
+  |
+  v
+共享状态：工作区与项目域、任务板、Run、产物、证据、审批、审计、收件箱
+支撑层：上下文装配、记忆、工具与沙箱、能力授权、模型网关、治理、可观测性
+```
+
+常规模式默认只走这一条：用户只面对一个入口，Router 是 PCS 的系统能力，Worker 在后台执行。Worker 不能建成员、改名册或审批；写入过项目账本与能力授权。路由拿不准时，不猜，进收件箱“待判断”。
+
+多智能体协作模式是显式模式：同一个 Router 作为入口，协作室里有一个 Lead 主持席位与团队成员，成员可以点名与互相发消息；具备协作平台基线功能。默认拓扑是 PCS Router 加团队室；黑板等拓扑按 D9 证据开启。详见 [workbench.md](design/workbench.md) 与 [super-agent.md](design/super-agent.md)。
+
+**Super-agent 六特性的采纳状态**
+
+| 特性 | 状态 | 落点 |
+|---|---|---|
+| 双层架构（Router 与 Worker） | 采纳，常规模式默认 | PCS Router 与 Worker 池 |
+| 事件驱动 | 部分采纳 | 内部项目与审批事件；CNB、GitHub 工作流、飞书等外部触发暂缓 |
+| 订阅与直通 | 内部保留，外部暂缓 | 任务内订阅；渠道订阅随外部接入搁置 |
+| 全双工 | 采纳 | 异步 Run、收件箱、打断、暂停、恢复 |
+| 存算分离 | 暂缓 | 本机优先；保留远程适配接口，不排期 |
+| Watchdog | 采纳，先进程内 | 步数与时长上限、死循环与无进展；独立服务后置 |
+
+自动代码评审：任何带文件写入的任务在验证前，由独立的只读 Reviewer 自动评审变更集；发现结构化，作者修复后复评；拿不准的进收件箱。见 [code-review.md](design/code-review.md)。
+
+### 3.2 三个运行循环
 
 系统内部有三个生命周期独立的循环，共享项目状态。
 
@@ -125,8 +165,12 @@ v1.2 在状态层加入执行账本，在能力层加入能力网关，在保障
 | 扩展契约（Extensibility） | 契约分级、版本兼容、升级演练、provider 替换 | 业务功能 | [extensibility.md](design/extensibility.md)、[ADR-0007](../docs/adr/ADR-0007-evolvability-contract.md) | 跨包契约测试 + scripts | 待建（X-001） |
 | 生命周期（Lifecycle） | 问询/任务/交付/迭代、变更控制、继承与加速 | 具体执行 | [lifecycle.md](design/lifecycle.md)、[ADR-0008](../docs/adr/ADR-0008-lifecycle-and-paradigms.md) | project 域 + client + prompts | 待建（Y-001） |
 | 任务范式（Paradigms） | 类型注册表、playbook、技能包、路由审计 | 拓扑选择 | [task-paradigms.md](design/task-paradigms.md) | 新 paradigm 包 + skill 包 | 待建（Z-001） |
-| 事件运行时（Runtime） | 触发器、分诊、订阅直通、全双工、Watchdog | 具体执行 | [runtime.md](design/runtime.md)、[ADR-0009](../docs/adr/ADR-0009-event-driven-runtime.md) | 新 runtime 包 | 待建（W-001） |
+| 事件运行时（Runtime） | 内部事件分诊、全双工、Watchdog；外部触发器（CNB、GitHub 工作流、飞书等）与存算分离暂缓 | 具体执行 | [runtime.md](design/runtime.md)、[ADR-0009](../docs/adr/ADR-0009-event-driven-runtime.md) | 新 runtime 包 | 内部部分待建（W-001 缩小） |
 | 编排（Orchestration） | 循环、规划、Todo、子智能体、停止条件 | 项目业务状态 | projects.md §4 | `agent-loop`/`goal`/`plan`/`todo`/`subagent` | 复用+扩展 |
+| Router（超级智能体路由） | 接收、分诊、路由、派发、监管、汇总、验证、升级；拿不准进收件箱 | 具体执行与业务状态 | [super-agent.md](design/super-agent.md) | session-controller 与工作台路由 | 部分已有（DEC-40），按 v2.0 扩展 |
+| Worker 池 | 受控执行体：subagent、团队成员、本地 peer；独立上下文包、写域、上限与 Run | 最终验收 | [super-agent.md](design/super-agent.md) | subagent、agent-team、peer 适配 | 已有 |
+| 多智能体协作模式 | 协作室、群聊、点名与私聊、线程、角色、任务板、文件、通知、搜索、审批与审计 | 状态权威 | [workbench.md](design/workbench.md) | 工作台与团队域 | 部分（M4 已交付） |
+| 自动代码评审（Code Review） | 改动完成后独立只读 Reviewer 评审变更集；发现、修复轮次、拿不准进收件箱 | 自动提交或自动验收 | [code-review.md](design/code-review.md) | 评审角色、项目域评审记录、收件箱 | 待建（Q-001） |
 | 模型网关（Gateway） | 路由、降级、多模态、用量记录、BYOK 配置 | Agent 策略 | [ADR-0004](../docs/adr/ADR-0004-model-gateway.md) | `llm/*`/`attachment/*`/`settings/*`/`credentials/*` | 待重构（R-002） |
 | 会话（Session） | 事件日志、投影、回放、恢复 | 项目状态 | [ADR-0003](../docs/adr/ADR-0003-session-project-state.md) | `session/*`/`session-query/*` | 复用，目标驱动扩展（R-003） |
 | 交付（Deliverables） | 产物版本、预览、回滚、溯源 | 产物内容生成 | projects.md §7 | `deliverables/*` | 复用 |
@@ -192,6 +236,11 @@ v1.2 在状态层加入执行账本，在能力层加入能力网关，在保障
 | D21 | 三循环分离（交互、执行、学习）；执行账本、检查点与恢复；发布门槛含崩溃恢复演示（ADR-0010） | 已定 | 2026-11-08 评审采纳 |
 | D22 | 能力授权模型与 OpenTelemetry 可观测性；本地优先存储，PostgreSQL 延后（ADR-0010） | 已定 | 2026-11-08 评审采纳 |
 | D23 | 旁路智能体：独立旁路线程与记录，快照上下文，默认只读，显式带入主线（ADR-0011） | 已定 | 用户 2026-11-08 提出 |
+| D24 | 常规模式采用 Super Agent 双层架构：PCS 是 Router，Worker 是受控执行体；规则优先，默认单次交接，全双工与进程内 Watchdog 保留 | 已定（DEC-41） | 用户 2026-12-18 确认 |
+| D25 | 多智能体协作是显式模式，具备协作平台基线功能；默认拓扑为 PCS Router 加团队室，黑板等按 D9 证据 | 已定（DEC-42） | 用户 2026-12-18 确认 |
+| D26 | CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓；保留接口，不排期 | 已定（DEC-43） | 用户 2026-12-18 确认 |
+| D27 | 自动代码评审：任务改动完成后由独立只读 Reviewer 评审；作者修复后复评；结论、证据与修复存入项目域 | 已定（DEC-44） | 用户 2026-12-18 确认 |
+| D28 | Router 或评审拿不准时，不猜、不自动派发，生成收件箱“待判断”项，由用户审核判断并写入项目决定 | 已定（DEC-45） | 用户 2026-12-18 确认 |
 
 ## 8. 演进路线
 
@@ -202,6 +251,8 @@ v1.2 在状态层加入执行账本，在能力层加入能力网关，在保障
 | P3 移动 | App 远程控制桌面（单独立项，安全 ADR） | 配对鉴权、断线重连、操作审计 |
 
 记忆子系统内部里程碑（MM1–MM4）见 [memory.md §14](design/memory.md#14-里程碑)。
+
+v2.0 的常规模式 Router 与 Worker、自动代码评审和协作模式基线按 PLAN 的新任务卡推进。它们不改变 P1 发布定义中 M0 与 M1 的范围。常规模式即 PCS 的默认模式。
 
 ## 9. 验收与评测
 
@@ -229,6 +280,7 @@ v1.2 在状态层加入执行账本，在能力层加入能力网关，在保障
 - 落地任务的写域与判据更新到 [.ome/PLAN.md](PLAN.md)（R-001…R-004 细化，新增 P-001 项目插件、M-001 记忆插件等）；
 - 基座落点与不可改动项以 [.ome/research/06-repo-seams.md](research/06-repo-seams.md) 为准：记忆=`storageDomain` 独立域 + `agent/pre-step` 注入；项目=新 storage 域 + Host service，不碰 `SessionHeader` 与会话 JSONL；
 - 已落 ADR：ADR-0003（会话/项目状态）、ADR-0004（模型网关）、ADR-0005（记忆权重与遗忘）、ADR-0006（协作模型），均为 Accepted。
+- v2.0 新增设计：[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)；协作模式见 [workbench.md](design/workbench.md)；决策见 DECISIONS.md 的 DEC-41 至 DEC-45；ADR 见 [ADR-0013](../docs/adr/ADR-0013-super-agent-architecture.md)。
 
 ## 12. 参考
 

@@ -118,5 +118,13 @@ P1 前的基线形态是"单 Lead + 受控 subagent"（ADR-0006 已确认演进�
 - 决策：[ADR-0006](../../docs/adr/ADR-0006-collaboration-model.md)；
 - 交互契约：[projects.md §4.3–§4.4](projects.md)；
 - 上下文包：[context.md](context.md)；
+- v2.0 对齐：[super-agent.md](super-agent.md)、[workbench.md](workbench.md)。
+
+## 10. v2.0 对齐（2026-12-18）
+
+- 常规模式（默认）采用 Super Agent 双层架构：PCS 是 Router，Worker 是受控执行体；默认 M0 或 M1。见 [super-agent.md](super-agent.md)。
+- 多智能体协作模式是显式模式：默认 T2（PCS Router 加团队室），成员可以点对点；M2 黑板、M3 流水线、M4 层级按 D9 证据与项目设置开启；M5 辩论只做离线复核；M6 人工门强制。
+- 事件驱动与订阅保留内部部分；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓；A2A 仍为 P3。
+- 黑板的 D9 门槛不变；未达证据前，协作模式默认不启用 M2 及以上拓扑。
 - 任务卡：[C-001](../tasks/C-001.md)（协调策略层 MVP）、P-001、U-001；
 - 范围：[SCOPE.md](../SCOPE.md) M13。

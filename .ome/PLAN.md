@@ -61,6 +61,21 @@ B-005 验收的是现有 DSH 基座的构建和启动。**本项目第一张后�
 
 多智能体协作工作台按 [C-002c](tasks/C-002c.md) 推进：M2、M3、M4 的本地实现与验收均已完成；C-002c 八项判据和已提交证据的交叉表见 [最终验收](evidence/C-002c/final-acceptance.md)。M4 PR #126 已合入 main。M5 已获批准执行 18 次配对评测，每轮限时 30 分钟，token 用量纳入统计。逐字任务提示词、命令与随机顺序见 [预注册](evidence/C-002a/M5-preregistration.md)；隔离 Host 预检和零请求 dry run 已通过，每轮独立重建；正式试验尚未启动，剩余前置与证据见 [M5 启动前检查](evidence/C-002a/m5-preflight-2026-12-10.md)。设计与依赖见 [workbench.md](design/workbench.md)。
 
+## v2.0 超级智能体架构（设计更新，2026-12-18）
+
+设计已更新，尚未开工。见 [DESIGN.md](DESIGN.md) v2.0、[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)、[workbench.md](design/workbench.md) §16，决策 DEC-41 至 DEC-45。常规模式成为默认架构；多智能体协作是显式模式；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
+
+| 任务 | 依赖 | 验收范围 | 状态 |
+|---|---|---|---|
+| A-001 常规模式 Router 与 Worker | DESIGN v2.0、现有 session-controller 与工作台路由 | 规则优先的分诊、单次交接、Worker 的上下文包与上限；拿不准进收件箱；全双工与 Watchdog。见 super-agent.md §7 | 待建卡，不开发 |
+| Q-001 自动代码评审 | A-001、任务验证入口 | 变更集自动评审、独立只读 Reviewer、结构化发现、修复复评、证据落项目域。见 code-review.md §8 | 待建卡，不开发 |
+| U-005 收件箱待判断 | A-001、Q-001 | 收件箱第六类：问题、选项、证据、建议；用户答复前等待，答复后写项目决定并恢复 | 待建卡，不开发 |
+| C-003 协作平台基线功能 | 工作台、M5 证据 | 线程、未读与点名提醒、房间搜索、角色与成员管理、模板、室内文件共享 | 待建卡，不开发 |
+
+- W-001 缩小为内部事件运行时：外部触发器与存算分离暂缓，保留接口，不排期。
+- 黑板的 D9 门槛不变；协作模式默认 T2（PCS Router 加团队室），M2 以上拓扑按证据开启。
+- P1 发布定义不变；常规模式即 M0 与 M1。
+
 ## 验证记录与历史编号
 
 - 开发卡保存命令、提交、预期和实测结果到 `.ome/evidence/<编号>/`。用未完成的真实结果更新 [状态](STATUS.md) 与 [交接](HANDOFF.md)。

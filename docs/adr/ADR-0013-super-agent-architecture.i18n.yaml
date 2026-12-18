@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for ADR-0013-super-agent-architecture.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0013-super-agent-architecture.md
+/adr-0013-super-agent-regular-mode-and-collaboration-modes:
+  en: 139d9e0e322e962e
+  zh: 2abb544d8aecc324
+/adr-0013-super-agent-regular-mode-and-collaboration-modes/context:
+  en: 364fc0359920d7af
+  zh: 8c7e49cf1d38c092
+/adr-0013-super-agent-regular-mode-and-collaboration-modes/decision:
+  en: 4c1d55a51088c65b
+  zh: bfcc1008d989cc2a
+/adr-0013-super-agent-regular-mode-and-collaboration-modes/consequences:
+  en: ef07e48b6149bb1d
+  zh: c93d86db00710369
