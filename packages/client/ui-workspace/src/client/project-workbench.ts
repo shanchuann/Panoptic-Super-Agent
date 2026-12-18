@@ -82,6 +82,17 @@ export interface WorkbenchSource {
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
+     * Refresh the shared composer's local recipients from an owner-authorized read.
+     * @param workspaceId - Workspace being displayed.
+     * @param agents - Current local address list, or undefined for legacy teams.
+     * @mode emit
+     */
+    'workspace/peer-roster'(workspaceId: WorkspaceId, agents: readonly {
+      id: string
+      name: string
+      status: string
+    }[] | undefined): void
+    /**
      * Reveal a successful owner handoff in the current project's chat.
      * @param workspaceId - Workspace that accepted the message.
      * @mode emit

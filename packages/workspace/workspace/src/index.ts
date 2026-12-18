@@ -5,6 +5,7 @@
  * @module @deepseek-ai/dsh-workspace
  */
 
+import { LocalPeers } from './peers.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, stat } from 'node:fs/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -193,6 +194,8 @@ export class WorkspaceRegistry extends Service {
 
   /** Durable project conversations attached to Workspace identities. */
   readonly projects: ProjectRegistry
+  /** Local-only independent adapters. No child Sessions or project execution rights. */
+  readonly peers: LocalPeers = new LocalPeers()
 
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
@@ -227,6 +230,7 @@ export class WorkspaceRegistry extends Service {
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
   protected async [Service.init](): Promise<void> {
+    this.ctx.effect(() => () => { this.peers.close() }, 'workspace.closePeerReaders')
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
     this.ctx.effect(() => () => domain.close(), 'workspace.domainClose')
     this.table = domain.table('workspaces')
@@ -648,6 +652,7 @@ export class WorkspaceRegistry extends Service {
     }
     // The Workspace row is gone. Retain the durable delete marker until the project is gone too.
     try {
+      this.peers.revoke(id)
       await this.projects.deleteProject(id)
     } catch (error) {
       throw new Error(`workspace '${id}' deletion is pending project cleanup`, { cause: error })
@@ -681,7 +686,10 @@ export class WorkspaceRegistry extends Service {
       )
     }
     await this.requireTable().delete(pending.workspaceId)
-    if (pending.operation === 'delete') await this.projects.deleteProject(pending.workspaceId)
+    if (pending.operation === 'delete') {
+      this.peers.revoke(pending.workspaceId)
+      await this.projects.deleteProject(pending.workspaceId)
+    }
     await this.setState({ ...state, pendingMutation: undefined })
   }
 

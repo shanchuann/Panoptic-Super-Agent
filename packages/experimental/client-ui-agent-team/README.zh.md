@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-experimental-client-ui-agent-team
 
+在本机智能体下选择“继续对话”或“单次任务”，即可在共用输入框中指定对象。宿主将文本投递到该智能体的收件箱，无需调用项目模型。
+
 [English](README.md) | 中文
 
 ## 概述

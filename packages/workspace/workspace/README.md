@@ -5,6 +5,10 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-workspace
 
+For a local MCP text tool, create `PCS_HOME/peers/mcp.json` before startup. Example `[{"id":"mcp-review","name":"Review","url":"http://127.0.0.1:8000/mcp","tool":"review","argument":"text"}]`. Only loopback Streamable HTTP and one-time calls are supported.
+
+In standalone PCS, Workbench detects Codex, Claude Code, dsh, Gemini and Cursor Agent on PATH. Register starts a detached adapter. Each request runs its CLI with a local login and restricted options. Continuing a conversation resumes its native handle per workspace and sender. Disconnect stops the idle adapter. After 15 seconds without a heartbeat, reconnect manually. Never replay interrupted calls automatically. The local SQLite file under PCS_HOME/peers retains message bodies separately from the routing index. Only share data with trusted tools. Project approval presets do not govern external clients.
+
 The `workspace` plugin owns the deployment defaults for project execution. Set `maxStepsPerRun` (64), `maxRunDurationMs` (1,800,000), or `maxRetriesPerTask` (3) in its Cordis config. Task `limits.steps`, `limits.durationMs`, and `limits.attempts` override the corresponding defaults. Attempts include the initial Run and are counted by task ID. A replacement plan creates new task IDs. The project audit binds team permission selections and exact file grants to the local primary session. A file grant expires with its Run. Import retains historical audit rows and assigns a new primary identity with workspace write defaults.
 
 English | [中文](README.zh.md)

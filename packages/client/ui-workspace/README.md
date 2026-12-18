@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-workspace
 
+In the standalone PCS workbench, register a local agent, then choose a one-time task or a continued conversation. Type `@` to address an idle agent from the shared composer. Click its name to see its messages. Tasks and activity pairs recent requests and replies by sender, recipient and request ID. You can forward a reply verbatim to another connected agent for review. Unaddressed prompts go to PCS. See [local clients and MCP tools](../../workspace/workspace/README.md) for setup and access limits.
+
 The settings overview keeps token usage, its privacy switch and account forms inside the content column.
 
 English | [中文](README.zh.md)

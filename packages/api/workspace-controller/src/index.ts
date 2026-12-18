@@ -194,6 +194,13 @@ export class WorkspaceController extends TypertRemoteService {
     }
     if (principal !== undefined) return await deny('owner-required')
     if (identity === undefined || lookup === undefined) return await deny('workbench-unavailable')
+    if (command.kind === 'forward-peer' || command.kind === 'register-peer'
+      || command.kind === 'message-peer' || command.kind === 'disconnect-peer') {
+      const registry = this.ctx.workspaceRegistry
+      const workspace = registry.get(workspaceId)
+      if (!workspace) return await deny('project-unavailable')
+      return await registry.peers.execute(workspaceId, workspace.path, command, signal)
+    }
     await lookup.resolve(leadId)
     signal.throwIfAborted()
     if (this.ctx.get('projectTeamIdentity') !== identity) return await deny('workbench-unavailable')

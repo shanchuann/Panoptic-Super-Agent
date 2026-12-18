@@ -280,13 +280,14 @@ export class SessionController extends TypertRemoteService {
     if (record === undefined) return null
     const members = new Set(record.audit.flatMap(row => row.action === 'team-permission.selected'
       && row.sessionId === record.sessionId && row.target !== record.sessionId ? [row.target] : []))
-    return workbenchRecords(record, {
+    const peers = principal === undefined ? this.ctx.workspaceRegistry.peers?.read(workspaceId) : undefined
+    return { ...peers === undefined ? {} : { peers }, ...workbenchRecords(record, {
       defaultPermission: projects.teamPermission(workspaceId),
       memberPermissions: Object.fromEntries([...members].map(member => [
         member, projects.teamPermission(workspaceId, brandString<SessionId>(member)),
       ])),
       limits: identity.limits,
-    })
+    }) }
   }
   /**
    * Change a Team preset after authenticating the project owner.

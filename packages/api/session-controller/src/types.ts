@@ -12,7 +12,7 @@ import type { SessionId, SessionSeqCursor } from '@deepseek-ai/dsh-session/types
 import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type { PeerSnapshot, ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
@@ -57,6 +57,7 @@ export interface SessionWorkbenchWriteGrantRequest {
 
 /** Recorded project events and member checks, available to the project owner. */
 export interface SessionWorkbenchRecords {
+  readonly peers?: PeerSnapshot
   readonly limits: { readonly maxMembers: number; readonly maxTasks: number }
   readonly lead: SessionId
   readonly defaultPermission: ProjectTeamPermission

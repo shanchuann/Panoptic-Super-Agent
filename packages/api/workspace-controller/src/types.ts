@@ -8,13 +8,13 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, SessionActivity, WorkspaceId,
-  ProjectTeamCommand, WorkspaceProjectRecovery,
+  PeerCommand, ProjectTeamCommand, WorkspaceProjectRecovery,
 } from '@deepseek-ai/dsh-workspace/types'
 
 /** Wire request for a collaboration command in one project. */
 export interface WorkspaceTeamCommandRequest {
   readonly workspaceId: WorkspaceId
-  readonly command: ProjectTeamCommand
+  readonly command: ProjectTeamCommand | PeerCommand
 }
 
 export type { ProjectTeamCommand, ProjectTeamCommandResult, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
