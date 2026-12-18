@@ -78,6 +78,16 @@ describe('team member addressing source', () => {
     }, expect.any(AbortSignal))
   })
 
+  it('keeps a single authorized reviewer on the composer claim', async () => {
+    const f = await fixture()
+    const claim = await f.source().matchClaim?.({ sessionId: LEAD }, '@review:codex:dsh', AbortSignal.timeout(1000))
+    expect(claim?.token).toBe('@review:codex:dsh ')
+    await expect(claim?.submit('Plan', new Context(), [])).resolves.toEqual({ kind: 'success' })
+    expect(f.teamCommand).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE, command: { kind: 'review-peer', peer: 'codex', reviewer: 'dsh', text: 'Plan' },
+    }, expect.any(AbortSignal))
+  })
+
   it('offers only online peers in the current workspace and drops disconnected addresses', async () => {
     const f = await fixture()
     const choices = () => f.source().candidates({ sessionId: LEAD }, {

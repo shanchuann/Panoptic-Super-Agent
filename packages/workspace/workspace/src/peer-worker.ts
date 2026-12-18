@@ -4,12 +4,15 @@ import { setTimeout as sleep } from 'node:timers/promises'
 import { PeerBus, digest } from './peer-bus.ts'
 import { discover, invoke } from './peer-adapters.ts'
 
+import { handleReview } from './peer-review.ts'
 import { endpoint, openTool } from './peer-mcp.ts'
 
-const setup = z.object({ database: z.string(), id: z.string(), token: z.string(), tool: endpoint.optional() })
+const setup = z.object({
+  database: z.string(), id: z.string(), token: z.string(), tool: endpoint.optional(), executable: z.string().optional(),
+})
 
-async function serve({ database, id, token, tool }: z.infer<typeof setup>) {
-  const client = discover().find(item => item.id === id)
+async function serve({ database, id, token, tool, executable }: z.infer<typeof setup>) {
+  const client = discover().find(item => item.id === id && item.file === executable)
   const connection = tool ? await openTool(tool) : undefined
   const run = (text: string, context: string | undefined, signal: AbortSignal) => {
     if (connection) return connection.invoke(text, signal)
@@ -30,14 +33,17 @@ async function serve({ database, id, token, tool }: z.infer<typeof setup>) {
     }
   }, 2000)
   try {
-    bus.authorize(token)
-    bus.db.prepare('UPDATE peers SET port=? WHERE id=? AND secret=?').run(address.port, id, digest(token))
+    bus.transact(() => {
+      bus.authorize(token)
+      bus.db.prepare('UPDATE peers SET port=? WHERE id=? AND secret=?').run(address.port, id, digest(token))
+      if (!connection) bus.db.prepare('INSERT OR IGNORE INTO review_clients VALUES(?)').run(id)
+    })
     process.send?.('ready')
     while (!controller.signal.aborted) {
       const authorized = bus.db.prepare('SELECT id FROM peers WHERE secret=? AND active=1').get(digest(token))
       if (!authorized) break
       bus.forward(token)
-      const message = bus.take(id)
+      const message = bus.take(id, token)
       if (!message) {
         await sleep(300)
         continue
@@ -45,6 +51,7 @@ async function serve({ database, id, token, tool }: z.infer<typeof setup>) {
       const sender = String(message.from)
       const correlation = String(message.correlationId)
       const task = String(message.id)
+      if (await handleReview(bus, token, correlation, task, String(message.payload), run, controller.signal)) continue
       if (['task', 'query', 'broadcast'].includes(String(message.type))) {
         const persistent = !connection && !correlation.startsWith('once-')
         const key = persistent ? id + '/' + sender : task

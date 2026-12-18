@@ -42,6 +42,7 @@ export interface PeerSnapshot {
   readonly agents: readonly {
     readonly id: string
     readonly name: string
+    readonly canReview?: boolean
     readonly status: 'available' | 'idle' | 'busy' | 'offline'
   }[]
   readonly messages: readonly {
@@ -52,11 +53,13 @@ export interface PeerSnapshot {
     readonly at: number
     readonly text: string
     readonly correlationId: string
+    readonly reviewer?: string
   }[]
 }
 
 /** Only the owner can register installed adapters or submit a task. */
 export type PeerCommand =
+  | { readonly kind: 'review-peer'; readonly peer: string; readonly reviewer: string; readonly text: string }
   | { readonly kind: 'forward-peer'; readonly peer: string; readonly messageId: string }
   | { readonly kind: 'register-peer'; readonly peer: string }
   | { readonly kind: 'disconnect-peer'; readonly peer: string }

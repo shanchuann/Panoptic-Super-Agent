@@ -89,7 +89,9 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
     async matchClaim(session, token) {
       const match = /^@([^\s]+)$/.exec(token)
       if (match === null || project(session.sessionId) === undefined) return undefined
-      if (/^@(peer|once):[a-z0-9-]+$/.test(token)) return claimFor(ctx, remote, session, undefined, token.slice(1))
+      if (/^@(?:(peer|once):[a-z0-9-]+|review:[a-z0-9-]+:[a-z0-9-]+)$/.test(token)) {
+        return claimFor(ctx, remote, session, undefined, token.slice(1))
+      }
       if (match[1] === router) return claimFor(ctx, remote, session, undefined, router)
       const target = targets(session).find(item => item.name.toLocaleLowerCase() === match[1]?.toLocaleLowerCase())
       if (target === undefined || target.role === 'lead') return undefined
@@ -115,11 +117,13 @@ function claimFor(ctx: Context, remote: WorkspaceRemote, session: ClientSessionC
       if (found?.workspaceId === undefined || found.enabled !== true) {
         return { kind: 'error', text: 'The collaboration workbench is unavailable. Your draft is still here.' }
       }
+      const review = memberId === undefined ? /^review:([a-z0-9-]+):([a-z0-9-]+)$/.exec(name) : null
       const request: WorkspaceTeamCommandRequest = {
         workspaceId: found.workspaceId,
-        command: memberId === undefined && /^(peer|once):/.test(name)
-          ? { kind: 'message-peer', peer: name.slice(5), persistent: name.startsWith('peer:'), text }
-          : memberId === undefined ? { kind: 'route-message', text } : { kind: 'send-message', memberId, text },
+        command: review?.[1] && review[2] ? { kind: 'review-peer', peer: review[1], reviewer: review[2], text }
+          : memberId === undefined && /^(peer|once):/.test(name)
+            ? { kind: 'message-peer', peer: name.slice(5), persistent: name.startsWith('peer:'), text }
+            : memberId === undefined ? { kind: 'route-message', text } : { kind: 'send-message', memberId, text },
       }
       const result = await remote.teamCommand(request, AbortSignal.timeout(30_000))
       if (!result.ok) return { kind: 'error', text: result.error.message }

@@ -9,7 +9,7 @@ import { discover } from './peer-adapters.ts'
 import { PeerBus, digest } from './peer-bus.ts'
 import type { PeerCommand, PeerSnapshot, ProjectTeamCommandResult } from './types.ts'
 
-function launch(database: string, cwd: string, id: string, token: string, signal: AbortSignal,
+function launch(database: string, cwd: string, id: string, token: string, signal: AbortSignal, executable?: string,
   tool?: typeof endpoint._output): Promise<void> {
   const source = import.meta.url.endsWith('.ts')
   const built = import.meta.url.endsWith('/types/peers.js') ? './peer-worker.js' : './types/peer-worker.js'
@@ -23,30 +23,34 @@ function launch(database: string, cwd: string, id: string, token: string, signal
   })
   return new Promise<void>((resolve, reject) => {
     const timeout = AbortSignal.any([signal, AbortSignal.timeout(10000)])
+    let stopped = false
     function failed() {
-      child.kill()
+      if (stopped) return
+      stopped = true
       timeout.removeEventListener('abort', failed)
-      reject(new Error('adapter-not-ready'))
+      child.once('close', () => { reject(new Error('adapter-not-ready')) })
+      child.kill()
     }
     timeout.addEventListener('abort', failed, { once: true })
     child.once('error', failed)
     child.once('exit', failed)
     child.once('message', (ready) => {
-      if (ready !== 'ready') return failed()
+      if (stopped || ready !== 'ready') return failed()
+      stopped = true
       timeout.removeEventListener('abort', failed)
       child.off('exit', failed)
       child.disconnect()
       child.unref()
       resolve()
     })
-    child.send({ database, id, token, tool })
+    child.send({ database, id, token, tool, executable }, (error) => { if (error) failed() })
   })
 }
 
 /** The UI may select installed adapters by ID only. */
 export class LocalPeers {
   private readonly opened = new Map<string, PeerBus>()
-  private readonly clients: readonly { id: string; name: string }[]
+  private readonly clients: readonly { id: string; name: string; file?: string }[]
   private readonly tools: readonly (typeof endpoint._output)[]
   private readonly home: string | undefined
 
@@ -72,6 +76,66 @@ export class LocalPeers {
     return { bus, database }
   }
 
+  /** Restart each previously registered CLI at most once, never after an explicit disconnect.
+   * @param workspace - Stored workspace identity.
+   * @param cwd - Canonical directory from the Host registry.
+   * @param signal - Host disposal.
+   */
+  async recover(workspace: string, cwd: string, signal: AbortSignal): Promise<void> {
+    if (!this.home || !existsSync(join(this.home, 'peers', digest(workspace), 'bus.sqlite'))) return
+    const opened = this.open(workspace)
+    if (!opened) return
+    const { bus, database } = opened
+    const stale = bus.db.prepare('SELECT peers.id, executable FROM supervision JOIN peers USING(id) '
+      + 'WHERE active=1 AND attempted=0 AND seen<?').all(Date.now() - 15000)
+    for (const row of stale) {
+      if (signal.aborted || this.opened.get(database) !== bus) return
+      const client = this.clients.find(item => item.id === row.id && item.file === row.executable)
+      if (!client?.file || !existsSync(client.file)) continue
+      const token = randomUUID()
+      try {
+        bus.register(client.id, token, client.file, true)
+        await launch(database, cwd, client.id, token, signal, client.file)
+      } catch (error) {
+        if (this.opened.get(database) !== bus) return
+        bus.db.prepare('UPDATE peers SET seen=0 WHERE secret=?').run(digest(token))
+        if (!signal.aborted) throw error
+      }
+    }
+  }
+
+  /** Poll only previously opened PCS databases while this Host is alive.
+   * @param workspaces - Current Host-owned IDs and directories.
+   * @param interval - Time in milliseconds between scans.
+   * @param report - Report a failed automatic recovery.
+   * @returns Async disposer that drains any registration in progress.
+   */
+  supervise(workspaces: () => Iterable<[string, { path: string }]>, interval: number,
+    report: (error: unknown) => void): () => Promise<void> {
+    if (!this.home) return async () => undefined
+    const controller = new AbortController()
+    let running: Promise<void> | undefined
+    const scan = async () => {
+      for (const [id, workspace] of workspaces()) {
+        if (controller.signal.aborted) return
+        try {
+          await this.recover(id, workspace.path, controller.signal)
+        } catch (error) {
+          report(error)
+        }
+      }
+    }
+    const timer = setInterval(() => {
+      if (!running) running = scan().finally(() => { running = undefined })
+    }, interval)
+    timer.unref()
+    return async () => {
+      clearInterval(timer)
+      controller.abort()
+      await running
+    }
+  }
+
   /** Read visible messages and current adapter liveness.
    * @param workspace - Authorized workspace.
    * @returns Local roster and latest 200 messages when enabled.
@@ -79,19 +143,27 @@ export class LocalPeers {
   read(workspace: string): PeerSnapshot | undefined {
     const db = this.open(workspace)?.bus.db
     if (!db) return undefined
-    const agents = this.clients.map(({ id, name }): PeerSnapshot['agents'][number] => {
-      const row = db.prepare('SELECT seen,active,port FROM peers WHERE id=?').get(id)
-      const pending = db.prepare("SELECT 1 FROM mail WHERE agent=? AND state IN ('queued','running') LIMIT 1").get(id)
-      const status = !row || !row.active ? 'available' : Number(row.seen) < Date.now() - 15000 ? 'offline'
-        : !row.port || pending ? 'busy' : 'idle'
-      return { id, name, status }
-    })
-    const messages = db.prepare('SELECT events.*,payload FROM events JOIN bodies USING(id) ORDER BY events.rowid DESC LIMIT 200')
+    const agents = this.roster(db)
+    const messages = db.prepare('SELECT events.*,payload,reviewer FROM events JOIN bodies USING(id) '
+      + 'LEFT JOIN reviews USING(correlation) ORDER BY events.rowid DESC LIMIT 200')
       .all().reverse().map(row => ({
+        ...typeof row.reviewer === 'string' ? { reviewer: row.reviewer } : {},
         id: String(row.id), from: String(row.sender), to: String(row.recipient), at: Number(row.at),
         type: String(row.kind), correlationId: String(row.correlation), text: String(row.payload),
       }))
     return { agents, messages }
+  }
+
+  private roster(db: PeerBus['db']) {
+    return this.clients.map(({ id, name }): PeerSnapshot['agents'][number] => {
+      const row = db.prepare('SELECT seen,active,port FROM peers WHERE id=?').get(id)
+      const pending = db.prepare("SELECT 1 FROM mail WHERE agent=? AND state IN ('queued','running') "
+        + 'UNION ALL SELECT 1 FROM reviews WHERE (author=? OR reviewer=?) AND finished=0 LIMIT 1').get(id, id, id)
+      const status = !row || !row.active ? 'available' : Number(row.seen) < Date.now() - 15000 ? 'offline'
+        : !row.port || pending ? 'busy' : 'idle'
+      const ready = db.prepare('SELECT 1 FROM review_clients WHERE id=?').get(id)
+      return { id, name, status, ...ready && status === 'idle' ? { canReview: true } : {} }
+    })
   }
 
   /** Register, release or address a peer on behalf of the local project owner.
@@ -105,28 +177,55 @@ export class LocalPeers {
     signal.throwIfAborted()
     const opened = this.open(workspace)
     const id = command.peer
-    const agent = this.read(workspace)?.agents.find(client => client.id === id)
+    const agent = opened && this.roster(opened.bus.db).find(client => client.id === id)
     if (!opened || !agent) return { kind: 'rejected', reason: 'unavailable-peer' }
     const { bus, database } = opened
     if (command.kind === 'register-peer') {
       if (agent.status !== 'available' && agent.status !== 'offline') return { kind: 'rejected', reason: 'already-connected' }
       const token = randomUUID()
       try {
-        bus.register(id, token)
-        await launch(database, cwd, id, token, signal, this.tools.find(tool => tool.id === id))
+        const executable = this.clients.find(item => item.id === id)?.file
+        bus.register(id, token, executable)
+        await launch(database, cwd, id, token, signal, executable, this.tools.find(tool => tool.id === id))
       } catch {
-        bus.db.prepare('UPDATE peers SET active=0 WHERE id=? AND secret=?').run(id, digest(token))
+        if (this.opened.get(database) === bus) {
+          bus.db.prepare('UPDATE peers SET active=0 WHERE id=? AND secret=?').run(id, digest(token))
+        }
         return { kind: 'rejected', reason: 'registration-failed' }
       }
     } else {
       if (agent.status !== 'idle') return { kind: 'rejected', reason: 'peer-not-ready' }
-      if (command.kind === 'forward-peer') {
+      if (command.kind === 'review-peer') {
+        const reviewer = command.reviewer
+        if (id.startsWith('mcp-') || reviewer === id || reviewer.startsWith('mcp-')
+          || !this.clients.some(client => client.id === reviewer) || !command.text.trim() || Buffer.byteLength(command.text) > 262144) {
+          return { kind: 'rejected', reason: 'invalid-review' }
+        }
+        let accepted = false
+        bus.transact(() => {
+          const available = this.roster(bus.db).filter(client => client.status === 'idle')
+          if (!available.some(client => client.id === reviewer && client.canReview)
+            || !available.some(client => client.id === id && client.canReview)) return
+          const group = randomUUID()
+          const task = bus.send('owner', id, 'task', command.text, group)
+          bus.db.prepare('INSERT INTO reviews(correlation,author,reviewer,request) VALUES(?,?,?,?)').run(group, id, reviewer, task)
+          accepted = true
+        })
+        if (!accepted) return { kind: 'rejected', reason: 'peer-not-ready' }
+      } else if (command.kind === 'forward-peer') {
         const row = bus.db.prepare("INSERT OR IGNORE INTO forwards SELECT events.id,?,'queued' FROM events "
           + "JOIN peers ON sender=peers.id WHERE events.id=? AND sender<>? AND kind='result' AND recipient='owner' "
           + 'AND active=1 AND seen>=?').run(id, command.messageId, id, Date.now() - 15000)
         if (!row.changes) return { kind: 'rejected', reason: 'invalid-handoff' }
       } else if (command.kind === 'disconnect-peer') {
-        bus.db.prepare('UPDATE peers SET active=0 WHERE id=?').run(id)
+        let released = false
+        bus.transact(() => {
+          if (this.roster(bus.db).find(client => client.id === id)?.status !== 'idle') return
+          bus.db.prepare('UPDATE peers SET active=0 WHERE id=?').run(id)
+          bus.db.prepare('DELETE FROM supervision WHERE id=?').run(id)
+          released = true
+        })
+        if (!released) return { kind: 'rejected', reason: 'peer-not-ready' }
       } else {
         if ((id.startsWith('mcp-') && command.persistent) || !command.text.trim() || Buffer.byteLength(command.text) > 262144) {
           return { kind: 'rejected', reason: 'invalid-message' }

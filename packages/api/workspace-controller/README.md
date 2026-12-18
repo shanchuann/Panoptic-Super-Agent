@@ -4,7 +4,7 @@ kind: "package-reference"
 ---
 # Workspace Controller
 
-Only the local project owner can register or disconnect a local adapter, send it text or forward a previous response for review. The browser supplies an address or message ID and cannot choose an executable.
+Only the local project owner can register or disconnect a local adapter, send it text, authorize a review between two idle CLI agents or forward a previous response for review. The browser supplies an address or message ID and cannot choose an executable.
 
 English | [中文](README.zh.md)
 

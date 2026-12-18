@@ -5,7 +5,8 @@ import { join } from 'node:path'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs'
-import { PeerBus } from '../src/peer-bus.ts'
+import { handleReview } from '../src/peer-review.ts'
+import { PeerBus, digest } from '../src/peer-bus.ts'
 import { LocalPeers } from '../src/peers.ts'
 
 it('binds each sender to its bearer and preserves bodies through direct queries, replies, broadcast and recovery', async () => {
@@ -56,7 +57,8 @@ it('keeps an independent client across Host reconnects and isolates one-time wor
     "process.stdin.setEncoding('utf8').on('data', s => { input += s }).on('end', () => {",
     "  console.log(JSON.stringify({thread_id:'native-thread'}))",
     "  const text = (process.argv.includes('native-thread') ? 'resumed:' : 'fresh:') + input",
-    "  console.log(JSON.stringify({item:{type:'agent_message',text}}))",
+    "  const response = input.startsWith('Complete the owner task.') ? 'PCS_REVIEW\\r\\n  Draft\\n' : text",
+    "  console.log(JSON.stringify({item:{type:'agent_message',text:response}}))",
     '})',
   ].join('\n'))
   const dsh = join(root, 'node_modules/@deepseek-ai/dsh/lib')
@@ -73,8 +75,7 @@ it('keeps an independent client across Host reconnects and isolates one-time wor
   const disconnect = () => host.execute('one', root, { kind: 'disconnect-peer', peer: 'codex' }, signal)
   onTestFinished(async () => {
     vi.unstubAllEnvs()
-    await disconnect()
-    await host.execute('one', root, { kind: 'disconnect-peer', peer: 'dsh' }, signal)
+    host.revoke('one')
     host.close()
     await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
   })
@@ -108,6 +109,35 @@ it('keeps an independent client across Host reconnects and isolates one-time wor
   expect(host.read('one')?.messages.at(-2)).toMatchObject({ from: 'dsh', to: 'codex', type: 'query', text: payload })
   expect((await execute({ kind: 'forward-peer', peer: 'codex', messageId: result.id })).kind).toBe('rejected')
   await expect.poll(() => host.read('one')?.agents[1]?.status).toBe('idle')
+  const review = { kind: 'review-peer', peer: 'codex', reviewer: 'dsh', text: 'Prepare a draft' } as const
+  expect((await execute({ ...review, reviewer: 'codex' })).kind).toBe('rejected')
+  expect((await execute({ ...review, reviewer: 'unknown' })).kind).toBe('rejected')
+  expect((await execute(review)).kind).toBe('message-accepted')
+  expect((await execute(review)).kind).toBe('rejected')
+  host.close()
+  host = new LocalPeers(root)
+  await expect.poll(last, { timeout: 8000 }).toMatchObject({ from: 'codex', to: 'owner', type: 'result' })
+  const cycle = host.read('one')?.messages.slice(-4) ?? []
+  expect(cycle.map(item => [item.from, item.to, item.type])).toEqual([
+    ['owner', 'codex', 'task'], ['codex', 'dsh', 'query'], ['dsh', 'codex', 'result'], ['codex', 'owner', 'result'],
+  ])
+  expect(new Set(cycle.map(item => item.correlationId)).size).toBe(1)
+  expect(cycle[1]?.text).toBe('  Draft\n')
+  expect(cycle[3]?.text).toMatch(/^resumed:Complete the original owner task/)
+  expect(cycle[3]?.text).toContain(cycle[2]?.text)
+  const store = new PeerBus(join(root, 'peers', digest('one'), 'bus.sqlite'))
+  try {
+    expect(store.db.prepare('SELECT count(*) AS n FROM review_io WHERE output IS NOT NULL').get()?.n).toBe(3)
+    expect(store.db.prepare("SELECT state FROM sessions WHERE id='codex/owner'").get()?.state).toBe('done')
+  } finally { store.close() }
+  const final = cycle[3]
+  if (!final) throw new Error('Missing final')
+  expect((await execute({ kind: 'forward-peer', peer: 'dsh', messageId: final.id })).kind).toBe('message-accepted')
+  await expect.poll(last, { timeout: 5000 }).toMatchObject({
+    from: 'dsh', to: 'codex', type: 'result', text: final.text, correlationId: 'once-' + final.id,
+  })
+  await expect.poll(() => host.read('one')?.agents[0]?.status).toBe('idle')
+  await send('normal', true, 'resumed:normal')
   expect((await disconnect()).kind).toBe('message-accepted')
   expect(host.read('one')?.agents[0]?.status).toBe('available')
   host.close()
@@ -160,3 +190,93 @@ it('binds a configured local MCP tool and refuses persistent or remote tool addr
   await expect.poll(() => owner.read('one')?.messages.at(-1)?.text, { timeout: 5000 }).toBe('Checked')
   expect(calls).toEqual(['read'])
 }, 20000)
+
+it('recovers a stale CLI once and does not replay interrupted work or reconnect after disconnect', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'pcs-supervise-'))
+  const bin = join(root, 'node_modules/@openai/codex/bin')
+  mkdirSync(bin, { recursive: true })
+  const path = join(bin, 'codex.js')
+  writeFileSync(path, 'process.exit(1)')
+  vi.stubEnv('PATH', root)
+  const local = new LocalPeers(root)
+  local.read('test')
+  const store = new PeerBus(join(root, 'peers', digest('test'), 'bus.sqlite'))
+  const signal = AbortSignal.timeout(15000)
+  onTestFinished(async () => {
+    vi.unstubAllEnvs()
+    local.revoke('test')
+    store.close()
+    local.close()
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+  store.register('codex', 'old', path)
+  store.register('dsh', 'other')
+  const group = 'review'
+  const request = store.send('owner', 'codex', 'task', 'Original', group)
+  store.db.prepare('INSERT INTO reviews(correlation,author,reviewer,request) VALUES(?,?,?,?)').run(group, 'codex', 'dsh', request)
+  expect(store.take('codex')?.id).toBe(request)
+  store.db.exec("UPDATE peers SET seen=0 WHERE id='codex'")
+  const stop = local.supervise(() => [['test', { path: root }]], 100, (error) => { throw error })
+  try {
+    await expect.poll(() => local.read('test')?.agents[0]?.status, { timeout: 6000 }).toBe('idle')
+  } finally { await stop() }
+  expect(local.read('test')?.messages.map(item => item.text)).toEqual(['Original', 'interrupted'])
+  expect(() => store.authorize('old')).toThrow()
+  expect(store.review(group)?.finished).toBe(1)
+  expect(store.db.prepare('SELECT attempted FROM supervision').get()?.attempted).toBe(1)
+  expect((await local.execute('test', root, { kind: 'disconnect-peer', peer: 'codex' }, signal)).kind).toBe('message-accepted')
+  await local.recover('test', root, signal)
+  expect(local.read('test')?.agents[0]?.status).toBe('available')
+  expect(store.db.prepare('SELECT 1 FROM supervision').get()).toBeUndefined()
+}, 20000)
+
+it('ignores forged review replies and closes a direct answer without involving a reviewer', async () => {
+  const bus = new PeerBus(':memory:')
+  onTestFinished(() => bus.close())
+  bus.register('codex', 'a')
+  bus.register('dsh', 'b')
+  const id = bus.send('owner', 'codex', 'task', 'Direct', 'group')
+  bus.db.prepare('INSERT INTO reviews(correlation,author,reviewer,request) VALUES(?,?,?,?)').run('group', 'codex', 'dsh', id)
+  const fake = bus.send('dsh', 'codex', 'result', 'Injected', 'group')
+  const run = vi.fn(async () => ({ text: 'Answer', handle: 'native' }))
+  const signal = AbortSignal.timeout(1000)
+  expect(bus.take('codex')?.id).toBe(id)
+  expect(bus.take('codex')?.id).toBe(fake)
+  await handleReview(bus, 'a', 'group', fake, 'Injected', run, signal)
+  expect(run).not.toHaveBeenCalled()
+  await handleReview(bus, 'a', 'group', id, 'Direct', run, signal)
+  expect(run).toHaveBeenCalledOnce()
+  expect(bus.review('group')?.finished).toBe(1)
+  expect(bus.take('dsh')).toBeNull()
+  expect(bus.db.prepare("SELECT payload FROM events JOIN bodies USING(id) WHERE recipient='owner'").get()?.payload).toBe('Answer')
+})
+
+it.each(['offline', 'repeat', 'no-context', 'failure'])('settles a review once on %s', async (failure) => {
+  const bus = new PeerBus(':memory:')
+  onTestFinished(() => bus.close())
+  bus.register('codex', 'a')
+  bus.register('dsh', 'b')
+  const request = bus.send('owner', 'codex', 'task', 'Draft', 'group')
+  bus.db.prepare('INSERT INTO reviews(correlation,author,reviewer,request) VALUES(?,?,?,?)').run('group', 'codex', 'dsh', request)
+  bus.db.prepare('INSERT INTO review_clients VALUES(?)').run('dsh')
+  if (failure === 'offline') bus.db.exec("UPDATE peers SET seen=0 WHERE id='dsh'")
+  const signal = AbortSignal.timeout(3000)
+  const drive = async (id: string, token: string, text: string, handle?: string) => {
+    const message = bus.take(id, token)
+    if (!message) throw new Error('Missing delivery')
+    await handleReview(bus, token, 'group', String(message.id), String(message.payload), async () => {
+      if (!text) throw new Error('Client failed')
+      return { text, handle }
+    }, signal)
+  }
+  await drive('codex', 'a', 'PCS_REVIEW\nDraft', failure === 'no-context' ? undefined : 'session')
+  if (failure === 'repeat' || failure === 'failure') {
+    await drive('dsh', 'b', failure === 'failure' ? '' : 'Looks good')
+    if (failure === 'repeat') await drive('codex', 'a', 'PCS_REVIEW\nAgain', 'session')
+  }
+  expect(bus.review('group')?.finished).toBe(1)
+  expect(bus.take('dsh')).toBeNull()
+  expect(bus.take('codex')).toBeNull()
+  expect(bus.db.prepare("SELECT kind FROM events WHERE recipient='owner'").all()).toEqual([{ kind: 'error' }])
+  expect(bus.db.prepare("SELECT id FROM sessions WHERE state IN ('waiting','running')").all()).toEqual([])
+})

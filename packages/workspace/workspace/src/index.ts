@@ -173,9 +173,12 @@ export interface Config {
   readonly maxRunDurationMs?: number
   /** Total attempts per task ID, including the first. Defaults to 3. */
   readonly maxRetriesPerTask?: number
+  /** Scan registered PCS adapters for expired leases every 5 seconds by default. */
+  readonly peerRecoveryIntervalMs?: number
 }
 
 const projectLimits = z.object({
+  peerRecoveryIntervalMs: z.int().min(1000).max(3600000).default(5000).describe('Milliseconds between PCS adapter health scans.'),
   maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
   maxRetriesPerTask: z.int().positive().default(3).describe('Total Run attempts per task ID, including the first.'),
@@ -196,6 +199,7 @@ export class WorkspaceRegistry extends Service {
   readonly projects: ProjectRegistry
   /** Local-only independent adapters. No child Sessions or project execution rights. */
   readonly peers: LocalPeers = new LocalPeers()
+  private readonly peerRecoveryIntervalMs: number
 
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
@@ -225,7 +229,9 @@ export class WorkspaceRegistry extends Service {
    */
   constructor(ctx: Context, config: Config = {}, now: () => number = Date.now) {
     super(ctx, 'workspaceRegistry')
-    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), projectLimits.parse(config), now)
+    const { peerRecoveryIntervalMs, ...limits } = projectLimits.parse(config)
+    this.peerRecoveryIntervalMs = peerRecoveryIntervalMs
+    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), limits, now)
   }
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
@@ -252,6 +258,9 @@ export class WorkspaceRegistry extends Service {
     this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
+    this.ctx.effect(() => this.peers.supervise(() => this.entities, this.peerRecoveryIntervalMs, (error) => {
+      this.ctx.logger.warn('Local adapter recovery failed: ' + String(error))
+    }), 'workspace.supervisePeers')
   }
 
   /**

@@ -516,7 +516,7 @@ describe('project tasks and runs', () => {
 
   it('defaults to 64 admitted steps, a thirty-minute duration, and three total attempts', () => {
     expect(WorkspaceRegistry.Config.parse(undefined)).toEqual({
-      maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRetriesPerTask: 3,
+      maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRetriesPerTask: 3, peerRecoveryIntervalMs: 5000,
     })
     expect(WorkspaceRegistry.Config.safeParse({ maxRetriesPerTask: 0 }).success).toBe(false)
   })

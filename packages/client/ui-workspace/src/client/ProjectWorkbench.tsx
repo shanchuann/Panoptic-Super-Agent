@@ -165,6 +165,9 @@ export function ProjectWorkbench({
 } & PropsLocale<'projectGraph'>) {
   const peers = projectRecords?.peers
   const [detailId, setDetailId] = useState<string>()
+  const [choosing, setChoosing] = useState<string>()
+  const grant = /^@review:([a-z0-9-]+):([a-z0-9-]+)$/.exec(draftTarget ?? '')
+  const reviewers = peers?.agents.filter(agent => agent.canReview) ?? []
   const [peerFailed, setPeerFailed] = useState(false)
   const [pending, setPending] = useState(false)
   const registering = useRef<AbortController | undefined>(undefined)
@@ -196,6 +199,8 @@ export function ProjectWorkbench({
     address.current = controller
     setAddressFailed(false)
     setView('team')
+    setChoosing(undefined)
+    setShowMembers(false)
     try {
       if (!await addressMember(name, controller.signal) && !controller.signal.aborted) setAddressFailed(true)
     } catch (error: unknown) {
@@ -266,10 +271,12 @@ export function ProjectWorkbench({
   const localTasks = (peers?.messages ?? []).filter(item => item.type === 'task' || item.type === 'query').reverse()
   const replies = new Map(peers?.messages.filter(item => item.type === 'result' || item.type === 'error')
     .map(item => [item.correlationId + '/' + item.from + '/' + item.to, item]))
+  const reviewErrors = new Set(peers?.messages.filter(item => item.reviewer && item.type === 'error').map(item => item.correlationId))
   const peerMessages: WorkbenchEvent[] = (peers?.messages ?? []).map(message => ({
     ...message, kind: 'message', recordedAt: message.at, title: message.from,
     summary: message.type === 'error' && message.text === 'interrupted' ? t('peerInterrupted')
-      : message.type === 'error' ? t('peerFailed') : message.text,
+      : message.type === 'error' && message.text === 'review-unavailable' ? t('peerUnavailable')
+        : message.type === 'error' ? t('peerFailed') : message.text,
   }))
   const feed = workbenchFeed({ ...projection, projectEvents: [
     ...peerMessages,
@@ -398,6 +405,10 @@ export function ProjectWorkbench({
                   {!item.id.startsWith('mcp-') && <Button variant="outline" size="sm"
                     onClick={() => { void composeTo('peer:' + item.id) }}>{t('peerResume')}</Button>}
                   <Button variant="outline" size="sm" onClick={() => { void composeTo('once:' + item.id) }}>{t('peerOnce')}</Button>
+                  {item.canReview && reviewers.some(peer => peer.id !== item.id) && <Button variant="outline" size="sm"
+                    aria-expanded={choosing === item.id} onClick={() => { setChoosing(choosing === item.id ? undefined : item.id) }}>
+                    {t('peerCollaboration')}
+                  </Button>}
                 </>}
                 {item.status !== 'busy' && <Button variant="outline" size="sm" disabled={pending || !execute}
                   onClick={() => { void sendControl({
@@ -406,6 +417,13 @@ export function ProjectWorkbench({
                   {t(item.status === 'idle' ? 'peerDisconnect' : item.status === 'offline' ? 'peerRetry' : 'peerRegister')}
                 </Button>}
               </div>
+              {item.canReview && choosing === item.id && <div className={css.peerActions}>
+                <small>{t('peerSelect')}</small>
+                {reviewers.filter(peer => peer.id !== item.id).map(peer => <Button key={peer.id} variant="outline" size="sm"
+                  onClick={() => { void composeTo('review:' + item.id + ':' + peer.id) }}>
+                  {t('peerWith', { name: peer.name })}
+                </Button>)}
+              </div>}
             </li>)}
             {teammates.map((item) => {
               const session = item.session
@@ -449,7 +467,9 @@ export function ProjectWorkbench({
           {history === undefined && <p className={css.notice} aria-live="polite">
             {addressMember !== undefined && view === 'team' && teammates.length > 0 && <Button variant="outline" size="sm"
               onClick={() => { void composeTo('auto:team') }}>{t('workbenchRoute')}</Button>}
-            {draftTarget?.match(/^@(peer|once):/) ? t('workbenchRecipient', { name: members.get(draftTarget.slice(6)) ?? draftTarget })
+            {grant?.[1] && grant[2] ? t('peerGrant', {
+              author: members.get(grant[1]) ?? grant[1], reviewer: members.get(grant[2]) ?? grant[2],
+            }) : draftTarget?.match(/^@(peer|once):/) ? t('workbenchRecipient', { name: members.get(draftTarget.slice(6)) ?? draftTarget })
               : peers && !draftTarget ? t('peerHint') : draftTarget === '@auto:team' ? t('workbenchRouting') : recipient !== undefined
                 ? t('workbenchRecipient', { name: recipient.name })
                 : t(view === 'team' ? 'workbenchTeamRecipient' : 'workbenchDefaultRecipient')}</p>}
@@ -484,7 +504,7 @@ export function ProjectWorkbench({
                     : <div className={css.messageText}>{item.summary}</div>}
                   {result && peers?.agents.some(peer => peer.id === result.from && peer.status === 'idle')
                     && peers.agents.filter(peer => peer.id !== result.from && peer.status === 'idle'
-                      && !handoffs.has(result.correlationId + '/' + peer.id)).map(peer =>
+                      && !handoffs.has((result.reviewer ? 'once-' + result.id : result.correlationId) + '/' + peer.id)).map(peer =>
                       <Button key={peer.id} variant="ghost" size="sm" disabled={pending}
                         onClick={() => { void sendControl({ kind: 'forward-peer', peer: peer.id, messageId: result.id }) }}>
                         {t('peerForward', { name: peer.name })}
@@ -533,8 +553,12 @@ export function ProjectWorkbench({
           {peers && <ul>{localTasks.map((task) => {
             const answer = replies.get(task.correlationId + '/' + task.to + '/' + task.from)
             const target = peers.agents.find(agent => agent.id === task.to)
-            const state = answer ? answer.type === 'result' ? 'taskStatus.done' : 'taskStatus.failed'
-              : target?.status === 'busy' ? 'taskStatus.running' : 'peerPending'
+            const reviewing = task.reviewer && task.type === 'task' && handoffs.has(task.correlationId + '/' + task.reviewer)
+            const revised = replies.has(task.correlationId + '/' + task.reviewer + '/' + task.to)
+            const state = reviewErrors.has(task.correlationId) ? 'taskStatus.failed'
+              : answer ? answer.type === 'result' ? 'taskStatus.done' : 'taskStatus.failed'
+                : reviewing ? revised ? 'peerRevising' : 'peerReviewing'
+                  : target?.status === 'busy' ? 'taskStatus.running' : 'peerPending'
             return <li key={task.id} className={css.row}>
               <small>{target?.name ?? task.to} · {t(state)}</small>
               <button type="button" data-record-link="" disabled={!target} onClick={() => {

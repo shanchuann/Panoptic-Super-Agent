@@ -4,7 +4,7 @@ import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/t
 import { errorChain, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
@@ -1162,4 +1162,71 @@ it('delivers a local peer task through the shared composer without creating a me
   await page.getByRole('heading', { name: 'Conversation history with Codex' }).waitFor()
   await row.getByRole('button', { name: 'Disconnect' }).click()
   await row.getByRole('button', { name: 'Register', exact: true }).waitFor()
+}, 90000)
+
+it('completes an authorized peer review through the shared composer and two separate CLI processes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pcs-review-'))
+  onTestFinished(async () => {
+    vi.unstubAllEnvs()
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+  const author = join(root, 'node_modules/@openai/codex/bin')
+  const reviewer = join(root, 'node_modules/@deepseek-ai/dsh/lib')
+  await mkdir(author, { recursive: true })
+  await mkdir(reviewer, { recursive: true })
+  await writeFile(join(author, 'codex.js'), [
+    "let input = ''",
+    "process.stdin.setEncoding('utf8').on('data', s => { input += s }).on('end', () => {",
+    "  console.log(JSON.stringify({thread_id:'author-session'}))",
+    "  const text = input.endsWith('Check the plan') ? 'PCS_REVIEW\\nReview the draft'",
+    "    : input.endsWith('Add tests') && process.argv.includes('author-session') ? 'Plan with tests' : 'Unexpected input'",
+    "  console.log(JSON.stringify({item:{type:'agent_message',text}}))",
+    '})',
+  ].join('\n'))
+  await writeFile(join(reviewer, 'bin.js'), [
+    "let input = ''",
+    "process.stdin.setEncoding('utf8').on('data', s => { input += s }).on('end', () => {",
+    "  const text = input.endsWith('Review the draft') ? 'Add tests' : 'Unexpected input'",
+    "  console.log(JSON.stringify({type:'final',sessionId:'review-session',text}))",
+    '})',
+  ].join('\n'))
+  vi.stubEnv('PCS_HOME', root)
+  vi.stubEnv('PCS_COLLABORATION', '1')
+  vi.stubEnv('PATH', [root, process.env.PATH].join(delimiter))
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Review')
+  onTestFinished(() => host.ctx.workspaceRegistry.peers.revoke(workspace.id))
+  await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1260)
+  await page.goto(host.authenticatedUrl)
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+  const codex = page.locator('[data-peer="codex"]')
+  const dsh = page.locator('[data-peer="dsh"]')
+  for (const row of [codex, dsh]) {
+    await row.getByRole('button', { name: 'Register', exact: true }).click()
+    await row.getByRole('button', { name: 'Disconnect' }).waitFor()
+  }
+  await codex.getByRole('button', { name: 'Collaborate' }).click()
+  await codex.getByRole('button', { name: 'Allow review by DeepSeek Harness' }).click()
+  await page.getByText('Codex can share one draft', { exact: false }).waitFor()
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await composer.pressSequentially('Check the plan')
+  await composer.press('Enter')
+  for (const text of ['Review the draft', 'Add tests', 'Plan with tests']) {
+    await page.getByText(text, { exact: true }).waitFor()
+  }
+  expect(host.ctx.workspaceRegistry.peers.read(workspace.id)?.messages.map(item => item.type))
+    .toEqual(['task', 'query', 'result', 'result'])
+  if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
+    await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-review.png'), animations: 'disabled' })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByText('Plan with tests', { exact: true }).waitFor()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
+    await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-review-mobile.png'), animations: 'disabled' })
+  }
 }, 90000)
