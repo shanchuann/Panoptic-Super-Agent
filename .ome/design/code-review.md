@@ -1,7 +1,7 @@
 # 自动代码评审（Auto Code Review）
 
-> 状态：设计草案，2026-12-18（v0.2）。上位：[DESIGN.md](../DESIGN.md) v2.0、[super-agent.md](super-agent.md)。对应 DEC-44、DEC-45、DEC-47。
-> 一句话：在 PCS 内用自有的 Router 与 Worker 集成 Claude Code 团队公开的 Code Review 方法：多个 Reviewer 并行发现，独立验证过滤误报，去重排序后在 PCS 本地报告；拿不准的进收件箱。
+> 状态：设计草案，2026-12-18（v0.2）。上位：[DESIGN.md](../DESIGN.md) v2.0、[super-agent.md](super-agent.md)。对应 DEC-44、DEC-45、DEC-47、DEC-48。
+> 一句话：在 PCS 内用自有的 Router 与 Worker 集成 Claude Code 团队公开的 Code Review 方法：多个 Reviewer 并行发现，独立验证过滤误报，去重排序后在 PCS 本地报告；不确定先自行查证，仍不能解决才进收件箱。
 
 ## 0. 参考与边界
 
@@ -47,7 +47,7 @@ PCS 采用这套方法，但用**自己的 Worker 执行**，不调用 Claude Co
 ### 3.2 Verify：独立验证
 
 - 每个候选发现由未参与该发现的独立验证者对照代码确认：必要时读调用点、测试或复现步骤；能运行只读检查或相关测试时先运行。
-- 验证结果分 confirmed、rejected、uncertain，并附证据。明显误报被过滤；无法确认的进入收件箱（DEC-45）。
+- 验证结果分 confirmed、rejected、uncertain，并附证据。明显误报被过滤。uncertain 先按 [super-agent.md](super-agent.md) §4 自行解决：再读代码、运行测试或换一名验证者复核；仍不能确定，才进入收件箱（DEC-45、DEC-48）。
 - 验证者不能直接改代码，也不能审批。
 
 ### 3.3 Rank：去重与排序
@@ -89,7 +89,7 @@ PCS 采用这套方法，但用**自己的 Worker 执行**，不调用 Claude Co
 2. Find：并行 Reviewer 产出候选发现；Verify 过滤误报；Rank 去重定级；Report 写入任务详情与项目域。
 3. needs-fix：把本次引入（introduced）的 blocker 与 major 交给作者修复，最多 R 轮；修复后只重审变化部分。
 4. pass：进入任务验证；minor、nit 与 pre-existing 保留为建议，不阻断。
-5. uncertain，或发现需要产品判断：按 DEC-45 生成收件箱“待判断”项，任务停在等待输入，直到用户回答。
+5. uncertain 先按 DEC-48 自行补证或换验证者复核；仍不能确定，或发现需要产品判断，才按 DEC-45 生成收件箱“待判断”项，任务停在等待输入，直到用户回答。
 6. 每轮评审记录轮次、diff 哈希、级别、视角与 Agent 列表、候选与验证结果、发现、耗时与用量。
 7. 用户可在收件箱接受、忽略、要求再修，或补充判据。
 
@@ -126,6 +126,7 @@ Review
 - 评审报告与用户决定全部审计；不自动推送、不创建 PR，不接入 GitHub 工作流与飞书。
 - 每轮评审受步数、时长与重试上限约束；超限停止并保留结果。
 - 评审不得把密钥、凭证或无关文件放进模型上下文。
+- 自行解决的不确定也要记录证据、结论与置信度；自行查证与升级都受预算与步数上限约束。
 - 评审是建议与证据，不是最终验收；最终验收仍由任务判据决定。
 
 ## 10. 验收判据
@@ -135,7 +136,7 @@ Review
 3. Verify 能过滤一个预置误报（标为 rejected 并附证据），最终报告不把它列为确认问题。
 4. 重复发现由 Rank 合并，发现按严重度排序；origin 正确区分 introduced 与 pre-existing。
 5. 修复后的 diff 重新评审，旧结论不沿用；旧发现标为 fixed 或 dismissed。
-6. 有不确定结论时生成收件箱“待判断”项，用户答复前不自动继续。
+6. 不确定结论先自行补证或更换验证者；仍不能确定时生成收件箱“待判断”项，用户答复前不自动继续；靠只读查证就能解决的不生成收件箱项。
 7. 评审记录可按任务、提交与 diff 哈希查询。
 8. 评审不修改工作区、不向外部发评论；关闭开关后无额外模型调用。
 9. Review level 能改变 Reviewer 数或深度，并在记录中写明级别与理由。

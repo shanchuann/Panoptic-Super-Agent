@@ -65,9 +65,10 @@
 | DEC-42 | 多智能体协作模式是显式模式，必须具备协作平台基线功能；PCS 仍是唯一入口 Router，协作室里的 Lead 是主持席位；默认拓扑为 PCS Router 加团队室，成员可点对点；黑板、流水线、层级按 D9 证据开启 | 已确认 | 2026-12-18 | [workbench.md](design/workbench.md) §16 | C-003 |
 | DEC-43 | CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓；保留接口，不排期；W-001 只保留内部事件运行时 | 已确认 | 2026-12-18 | [runtime.md](design/runtime.md)、[DESIGN.md](DESIGN.md) §3.1 | W-001 |
 | DEC-44 | 自动代码评审：带文件写入的任务在验证前，由独立只读 Reviewer 对变更集自动评审；发现结构化，含严重度、文件行号、证据与建议；作者修复后复评，最多 R 轮；结论、证据与用户决定存项目域 | 已确认 | 2026-12-18 | [code-review.md](design/code-review.md) | Q-001 |
-| DEC-45 | Router 分诊或评审拿不准、证据冲突或权限不清时，不猜、不自动派发；在系统收件箱生成“待判断”条目，含问题、选项、证据与建议；用户回复后写项目决定并恢复；答复前任务等待输入。收件箱新增第六类 | 已确认 | 2026-12-18 | [super-agent.md](design/super-agent.md) §4、[interaction.md](design/interaction.md) §3.3.1 | U-005 |
+| DEC-45 | Router 分诊或评审拿不准、证据冲突或权限不清时，不猜、不自动派发；在系统收件箱生成“待判断”条目，含问题、选项、证据与建议；用户回复后写项目决定并恢复；答复前任务等待输入。收件箱新增第六类 | 已确认（DEC-48 补充：先自行查证） | 2026-12-18 | [super-agent.md](design/super-agent.md) §4、[interaction.md](design/interaction.md) §3.3.1 | U-005 |
 | DEC-46 | 自动代码评审支持 Claude Code 的本地 `/code-review`（别名 `/review`）作为可选评审引擎，与 PCS 原生 Reviewer 并列：无头运行在任务变更快照上，仅取报告，不传 `--fix`、`--comment`、`--post`；Claude Code 的 Important、Pre-existing、Nit 保留原词并映射为 PCS 严重度；版本、模型、目标与原始输出随评审记录；托管 GitHub Code Review 随 GitHub 接入暂缓 | 已撤销（2026-12-18，用户澄清：参考 Claude Code 团队公开方案并集成进 PCS，非复用 Claude Code） | 2026-12-18 | [code-review.md](design/code-review.md) | Q-001 |
 | DEC-47 | 自动代码评审参照 Claude Code 团队公开的 Code Review 方案并在 PCS 内集成：用自有 Router 与 Worker 执行四阶段 Find、Verify、Rank、Report——多个只读 Reviewer 并行发现，独立验证过滤误报，去重并按严重度排序，本地报告进入任务详情与事件流；评审级别 Quick、Standard、Deep 随变更规模选择；评审规则与项目指令带版本进入上下文；不调用 Claude Code 的命令、服务或计费；拿不准进收件箱 | 已确认 | 2026-12-18 | [code-review.md](design/code-review.md) | Q-001 |
+| DEC-48 | 遇到不确定先自行解决：Router 或评审者先重读请求、判据、项目决定与证据，查文档与代码，运行只读检查或测试，必要时派小预算的只读验证或换验证者复核；有足够证据就按证据决定，并把结论、依据、置信度与是否可逆写入项目域，自动决定可回看与撤销。只有需要用户偏好、取舍或授权，权威信息冲突，或有限次查证后仍不能解决时，才生成收件箱“待判断”，条目须列出已尝试的自行解决步骤 | 已确认 | 2026-12-18 | [super-agent.md](design/super-agent.md) §4 | A-001、U-005 |
 
 决策人：用户。备注：用户指示收尾本功能（DEC-39）。
 
