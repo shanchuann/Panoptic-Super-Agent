@@ -63,7 +63,7 @@ B-005 验收的是现有 DSH 基座的构建和启动。**本项目第一张后�
 
 ## v2.1 收敛后的当前计划（2026-12-18 已确认）
 
-以 [DESIGN.md](DESIGN.md) v2.1、[lean-scope.md](design/lean-scope.md)、[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)、[workbench.md](design/workbench.md) §16 为准；决策 DEC-41 至 DEC-51（DEC-46 已撤销）。一个项目域、一个 Router、一份 Worker 契约、一套执行账本与审批、一个收件箱。多智能体协作是显式模式，Lead 是协作室的主持席位，不另设项目管理。
+以 [DESIGN.md](DESIGN.md) v2.1、[lean-scope.md](design/lean-scope.md)、[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)、[workbench.md](design/workbench.md) §16 为准；决策 DEC-41 至 DEC-52（DEC-46 已撤销）。一个项目域、一个 Router、一份 Worker 契约、一套执行账本与审批、一个收件箱。多智能体协作是显式模式，Lead 是协作室的主持席位，不另设项目管理。
 
 当前只推进这一条队列：
 
@@ -76,11 +76,11 @@ B-005 验收的是现有 DSH 基座的构建和启动。**本项目第一张后�
 | 5 | 最小记忆（M-001）、模型网关（G-001）与能力授权（G-002） | 按 P1 判据补齐已有差异；M-001 只做“无衰减、无睡眠”的最小闭环 |
 | 6 | REL-001 发布验收 | 发布定义与证据齐全 |
 
-其余现有卡片：协调策略（C-001）与事件运行时（W-001）并入 Router（A-001）；生命周期（Y-001）并入 P-002；任务范式（Z-001）改为 research、code 两套任务预设；权重衰减与睡眠整合（M-002 至 M-004）、旁路智能体（S-001）、可观测性（O-001）、可演进性契约（X-001）、云执行（CL-001、CL-002）与更多协作拓扑（M2 至 M5）冻结或暂缓；Quick、Deep 评审级别后置；本地 peer 保持实验性、不扩展；外部触发、端侧接入与存算分离继续暂缓。功能取舍详见 [lean-scope.md](design/lean-scope.md) §4。
+其余现有卡片：协调策略（C-001）与事件运行时（W-001）并入 Router（A-001）；生命周期（Y-001）并入 P-002；任务范式（Z-001）改为 research、code 两套任务预设；权重衰减与睡眠整合（M-002 至 M-004）、旁路智能体（S-001）、可观测性（O-001）、可演进性契约（X-001）、云执行（CL-001、CL-002）与更多协作拓扑（M2 至 M5）冻结或暂缓；Quick、Deep 评审级别后置；本地 peer 先纳入 A-001 的 Worker 与权限（下一步收尾）；外部触发、端侧接入与存算分离继续暂缓。功能取舍详见 [lean-scope.md](design/lean-scope.md) §4。
 
 规则：未完成 A-001 前不开新顶层模块；新能力先进已有模块；新建顶层概念必须同时合并或废止一个旧概念；没有验收判据与证据的不进主计划。M5 按预注册继续，不阻塞 A-001。
 
-冻结或暂缓不等于取消：全部后置项已按 [后置路线图](design/roadmap-after-v2.1.md) 排入阶段 II（v2.2）、III（v2.3）、IV（v3），不插队本队列（DEC-52）。当前进度：本机智能体单次授权评审与恢复已在本地提交 `5ede5718` 的模拟进程上验证，证据路径为 `.ome/evidence/C-002c/pcs-peer-review.md`；真实 CLI 联调与统一权限排在后置阶段 II 的最前面。
+冻结或暂缓不等于取消：全部后置项已按 [后置路线图](design/roadmap-after-v2.1.md) 排入阶段 II（v2.2）、III（v2.3）、IV（v3），不插队本队列（DEC-52）。当前进度：本机智能体单次授权评审与恢复已在本地提交 `5ede5718` 的模拟进程上验证，证据路径为 `.ome/evidence/C-002c/pcs-peer-review.md`；下一步先做 A-001 的第一个纵向切片：把本地 peer 评审（5ede5718）用真实 CLI 联调，并接入统一权限；随后按本队列收尾 P-002 和其余项。
 
 ## 验证记录与历史编号
 

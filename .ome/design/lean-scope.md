@@ -1,6 +1,6 @@
 # PCS v2.1 范围收敛：完备，但不臃肿
 
-> 状态：已确认，2026-12-18（DEC-49 至 DEC-51）。上位：[DESIGN.md](../DESIGN.md) v2.1、[super-agent.md](super-agent.md)、[code-review.md](code-review.md)。
+> 状态：已确认，2026-12-18（DEC-49 至 DEC-52）。上位：[DESIGN.md](../DESIGN.md) v2.1、[super-agent.md](super-agent.md)、[code-review.md](code-review.md)。
 > 目标：功能完备，但不冗余、不庞大。完备用“一条主旅程没有断点”衡量，不用模块数量衡量。
 
 ## 1. 根据当前进度，看清“已完成”和“只是设计”

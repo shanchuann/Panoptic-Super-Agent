@@ -100,7 +100,7 @@
 ## 8. 不跟进上游（ADR-0002 D）
 - fork 后自行维护；高危安全漏洞人工评估 cherry-pick；保留上游 commit 与版权声明。
 
-## 9. v2.1 范围收敛（2026-12-18 已确认，DEC-49 至 DEC-51）
+## 9. v2.1 范围收敛（2026-12-18 已确认，DEC-49 至 DEC-52）
 
 范围以 [lean-scope.md](design/lean-scope.md) 为准。
 
