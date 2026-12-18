@@ -1,7 +1,7 @@
 # PCS 当前能力盘查（2026-12-18）
 
-> 依据分支 `codex/design-super-agent-v2`（设计提交 `cdc34427`，代码基线 `c657b4f0`）。方法：读 [DESIGN.md](../../DESIGN.md) v2.0、[STATUS.md](../../STATUS.md)、[HANDOFF.md](../../HANDOFF.md)、任务卡、evidence 与 packages 的源码和 README；未运行产品，未发真实模型请求，未重跑测试。
-> 上一次成功抓取时 `origin/main` 为 `29a93146`（#137）。之后的 f570c649、bdb3ef9c、e8177852、937a521c、8f4ecae4、c657b4f0 六个提交属于本地最新代码，尚未确认已合入 main。
+> 依据分支 `codex/design-super-agent-v2`（基于 `origin/main` `29a93146`）。能力盘查的代码基线是本机最新工作树 `c657b4f0`；它比 `origin/main` 多六个本地提交，未随本设计分支推送。方法：读 [DESIGN.md](../../DESIGN.md) v2.0、[STATUS.md](../../STATUS.md)、[HANDOFF.md](../../HANDOFF.md)、任务卡、evidence 与 packages 的源码和 README；未运行产品，未发真实模型请求，未重跑测试。
+> 代码基线六个本地提交（f570c649、bdb3ef9c、e8177852、937a521c、8f4ecae4、c657b4f0）中，f570c649 属于 PR #143；其余五个尚未见远端分支。`origin/main` 为 `29a93146`（#137）。
 
 ## 一、结论
 
