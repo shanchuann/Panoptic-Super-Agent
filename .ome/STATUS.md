@@ -1,12 +1,13 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
 - **端侧主线**已完成 P-005 运行守卫。P-002 先交付[问询和计划审阅交互](evidence/P-002/README.md)，确认与执行的绑定仍待验收。
+- **本机智能体单次授权评审与恢复**在本地提交 `5ede5718`（`codex/pcs-beui-composer`）完成模拟进程验证，证据路径为 `.ome/evidence/C-002c/pcs-peer-review.md`。未用真实 CLI、未推送，M5 仍为 0/18。
 - **协作工作台对话与审批**随 PR #134 合入 main。DEC-40 将协作接入 PCS Web，参见[路由验证](evidence/C-001/pcs-router.md)。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 - 日期：2026-12-12
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
-- **设计 v2.1**（2026-12-18；DEC-49 至 DEC-51：多智能体协作与 PCS 合并内核、分开界面，Lead 是协作室的主持席位）：常规模式采用 Super Agent 双层架构（PCS 是 Router，Worker 是受控执行体）；多智能体协作是显式模式；新增[自动代码评审](design/code-review.md)（参照 Claude Code 团队公开的 Find、Verify、Rank、Report 方案，用 PCS 自有 Worker 集成，DEC-47）与收件箱“待判断”（不确定先自行查证，仍不能解决才进收件箱；DEC-48）。CNB、GitHub 工作流、飞书等端侧接入、外部触发与存算分离暂缓。新增 [ADR-0013](../docs/adr/ADR-0013-super-agent-architecture.zh.md)、DEC-41 至 DEC-51（DEC-46 已撤销）；新任务卡 [A-001](tasks/A-001.md)、[Q-001](tasks/Q-001.md)、[U-005](tasks/U-005.md)、[C-003](tasks/C-003.md) 已建，均为草案，未开工。本轮未修改产品代码。当前实现盘查见 [PCS 当前能力盘查](evidence/design-v2/pcs-capability-audit-2026-12-18.md)。v2.1 范围收敛已确认，见 [lean-scope.md](design/lean-scope.md)。
+- **设计 v2.1**（2026-12-18；DEC-49 至 DEC-51：多智能体协作与 PCS 合并内核、分开界面，Lead 是协作室的主持席位）：常规模式采用 Super Agent 双层架构（PCS 是 Router，Worker 是受控执行体）；多智能体协作是显式模式；新增[自动代码评审](design/code-review.md)（参照 Claude Code 团队公开的 Find、Verify、Rank、Report 方案，用 PCS 自有 Worker 集成，DEC-47）与收件箱“待判断”（不确定先自行查证，仍不能解决才进收件箱；DEC-48）。CNB、GitHub 工作流、飞书等端侧接入、外部触发与存算分离暂缓。新增 [ADR-0013](../docs/adr/ADR-0013-super-agent-architecture.zh.md)、DEC-41 至 DEC-51（DEC-46 已撤销）；新任务卡 [A-001](tasks/A-001.md)、[Q-001](tasks/Q-001.md)、[U-005](tasks/U-005.md)、[C-003](tasks/C-003.md) 已建，均为草案，未开工。本轮未修改产品代码。当前实现盘查见 [PCS 当前能力盘查](evidence/design-v2/pcs-capability-audit-2026-12-18.md)。v2.1 范围收敛已确认，见 [lean-scope.md](design/lean-scope.md)；冻结或暂缓项按 [后置路线图](design/roadmap-after-v2.1.md) 的阶段 II 至 IV 规划（DEC-52）。
 
 ## 2026-12-09 协作工作台 M4 与 C-002c（已合入 main）
 

@@ -4,7 +4,7 @@
 > 上级：[BRIEF.md](BRIEF.md)（立项）、[SCOPE.md](SCOPE.md)（范围）、[ADR-0002](../docs/adr/ADR-0002-fork-refactor-and-product-roadmap.md)（二次开发方式）
 > 本文件说明这个超级智能体由哪些部分组成、每部分负责什么、彼此如何协作、先做什么。
 > v2.0 变更：常规模式改为 Super Agent 双层架构（PCS Router 与 Worker）；多智能体协作成为显式模式；新增自动代码评审（参照 Claude Code 团队公开的 Find、Verify、Rank、Report 方法，用 PCS 自有 Router 与 Worker 集成）与收件箱“待判断”；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
-> v2.1 范围收敛（2026-12-18 已确认，DEC-49 至 DEC-51）：[design/lean-scope.md](design/lean-scope.md)。目标是一条主旅程无断点，一个概念只有一个家，两种模式共用一个 Router 与一份 Worker 契约；多智能体协作与 PCS **合并内核、分开界面**。
+> v2.1 范围收敛（2026-12-18 已确认，DEC-49 至 DEC-52）：[design/lean-scope.md](design/lean-scope.md)。目标是一条主旅程无断点，一个概念只有一个家，两种模式共用一个 Router 与一份 Worker 契约；多智能体协作与 PCS **合并内核、分开界面**。冻结或暂缓项不是取消，排入 [design/roadmap-after-v2.1.md](design/roadmap-after-v2.1.md) 的阶段 II 至 IV。
 
 ## 0. 阅读顺序
 
@@ -28,6 +28,7 @@
 18. [design/frontend-upgrade.md](design/frontend-upgrade.md)：桌面端前端升级范围、BeUI 组件映射与验收。
 19. [design/workbench.md](design/workbench.md)：多智能体协作模式与工作台。
 20. [design/lean-scope.md](design/lean-scope.md)：v2.1 范围收敛（已确认）。
+21. [design/roadmap-after-v2.1.md](design/roadmap-after-v2.1.md)：后置路线图（冻结或暂缓项的去向）。
 
 ## 1. 产品定义
 
@@ -251,6 +252,7 @@ PCS Router（系统能力）：接收、分诊、路由、派发、监管、汇�
 | D31 | 多智能体协作与 PCS 合并内核、分开界面：只有一个项目域、一个 Router、一份 Worker 契约、一套账本与审批；协作室是显式模式；Lead 是 Router 的主持席位，经项目域命令管理任务，团队任务是项目任务子项与执行视图 | 已定（DEC-49） | 用户 2026-12-18 确认 |
 | D32 | v2.1 范围收敛：保留 Router 与 Worker、自动代码评审、判断收件箱、协作平台四组基线与最小记忆为主线；协调策略与事件运行时并入 Router，生命周期并入 P-002，任务范式改为任务预设；高级记忆、旁路、OTel、可演进契约、云执行与更多拓扑冻结或暂缓 | 已定（DEC-50） | 用户 2026-12-18 确认 |
 | D33 | 范围准入：未完成 A-001 前不开新顶层模块；新能力先进已有模块；新建顶层概念必须同时合并或废止一个旧概念；没有验收判据与证据的不进主计划 | 已定（DEC-51） | 用户 2026-12-18 确认 |
+| D34 | 冻结或暂缓不等于取消：后置项按阶段 II（v2.2）、III（v2.3）、IV（v3）的进入条件回来；阶段 II 做评审 Quick/Deep、协作模板与室内文件共享、记忆进阶、OpenTelemetry、可演进性契约、本机 peer 的真实 CLI 联调与统一权限；阶段 III 做旁路与更多协作拓扑；阶段 IV 做云执行、存算分离与外部触发/端侧接入。不插队 v2.1 主队列 | 已定（DEC-52） | 用户 2026-12-18 确认 |
 
 ## 8. 演进路线
 
