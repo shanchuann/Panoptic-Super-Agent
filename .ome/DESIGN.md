@@ -4,6 +4,7 @@
 > 上级：[BRIEF.md](BRIEF.md)（立项）、[SCOPE.md](SCOPE.md)（范围）、[ADR-0002](../docs/adr/ADR-0002-fork-refactor-and-product-roadmap.md)（二次开发方式）
 > 本文件说明这个超级智能体由哪些部分组成、每部分负责什么、彼此如何协作、先做什么。
 > v2.0 变更：常规模式改为 Super Agent 双层架构（PCS Router 与 Worker）；多智能体协作成为显式模式；新增自动代码评审（参照 Claude Code 团队公开的 Find、Verify、Rank、Report 方法，用 PCS 自有 Router 与 Worker 集成）与收件箱“待判断”；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
+> v2.1 范围收敛草案（2026-12-18，待确认）：[design/lean-scope.md](design/lean-scope.md)。目标是一条主旅程无断点，一个概念只有一个家，两种模式共用一个 Router 与一份 Worker 契约。
 
 ## 0. 阅读顺序
 
@@ -26,6 +27,7 @@
 17. 调研依据：[.ome/research/](research/)。
 18. [design/frontend-upgrade.md](design/frontend-upgrade.md)：桌面端前端升级范围、BeUI 组件映射与验收。
 19. [design/workbench.md](design/workbench.md)：多智能体协作模式与工作台。
+20. [design/lean-scope.md](design/lean-scope.md)：v2.1 范围收敛草案（待确认）。
 
 ## 1. 产品定义
 
@@ -36,6 +38,8 @@
 **每个项目有一个主对话。** 问答、改动、确认和接续都从这个入口发起。任务图展示进度、依赖、阻塞与产物，节点详情承载对应的验证证据和执行记录。见 [交互设计](design/interaction.md)。
 
 **两种运行模式。** 常规模式是 Super Agent 双层架构：PCS 作为 Router 负责接收、分诊、派发、汇总与验证，Worker 是受控执行体；用户只面对一个入口。多智能体协作模式是显式打开的协作室，包含协作平台基线功能和可选的协作拓扑，PCS 仍是唯一入口的 Router。两种模式共用同一套工作区、项目状态、审批与审计。见 [super-agent.md](design/super-agent.md) 与 [workbench.md](design/workbench.md)。
+
+v2.1 的范围收敛草案（待确认）见 [lean-scope.md](design/lean-scope.md)：完备按一条主旅程无断点衡量；同一件事只保留一个入口、一份状态与一个执行契约；未开工的深层模块先进候选池。
 
 与聊天机器人的分界：
 - 有项目容器与结构化状态（不是一次性对话）；

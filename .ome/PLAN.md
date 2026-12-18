@@ -63,11 +63,11 @@ B-005 验收的是现有 DSH 基座的构建和启动。**本项目第一张后�
 
 ## v2.0 超级智能体架构（设计更新，2026-12-18）
 
-设计已更新，尚未开工。见 [DESIGN.md](DESIGN.md) v2.0、[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)、[workbench.md](design/workbench.md) §16，决策 DEC-41 至 DEC-47（DEC-46 已撤销）。常规模式成为默认架构；多智能体协作是显式模式；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
+设计已更新，尚未开工。见 [DESIGN.md](DESIGN.md) v2.0、[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)、[workbench.md](design/workbench.md) §16，决策 DEC-41 至 DEC-48（DEC-46 已撤销）。常规模式成为默认架构；多智能体协作是显式模式；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。范围收敛草案见 [lean-scope.md](design/lean-scope.md)，待维护者确认。
 
 | 任务 | 依赖 | 验收范围 | 状态 |
 |---|---|---|---|
-| [A-001 常规模式 Router 与 Worker](tasks/A-001.md) | DESIGN v2.0、现有 session-controller 与工作台路由 | 规则优先的分诊、单次交接、Worker 的上下文包与上限；拿不准进收件箱；全双工与 Watchdog。见 super-agent.md §7 | 草案，未开工 |
+| [A-001 常规模式 Router 与 Worker](tasks/A-001.md) | DESIGN v2.0、现有 session-controller 与工作台路由 | 规则优先的分诊、单次交接、Worker 的上下文包与上限；不确定先自行查证，仍不能解决才进收件箱；全双工与 Watchdog。见 super-agent.md §7 | 草案，未开工 |
 | [Q-001 自动代码评审](tasks/Q-001.md) | A-001、任务验证入口 | 参照 Claude Code 公开方案：多 Reviewer 并行 Find、独立 Verify 过滤误报、去重 Rank、本地 Report；支持级别、规则与修复复评。见 code-review.md §10 | 草案，未开工 |
 | [U-005 收件箱待判断](tasks/U-005.md) | A-001、Q-001 | 不确定先自行查证，仍不能解决或需用户取舍、授权时才进收件箱：已尝试步骤、问题、选项、证据、建议；用户答复前等待，答复后写项目决定并恢复 | 草案，未开工 |
 | [C-003 协作平台基线功能](tasks/C-003.md) | 工作台、M5 证据 | 线程、未读与点名提醒、房间搜索、角色与成员管理、模板、室内文件共享 | 草案，未开工 |
