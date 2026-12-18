@@ -1,6 +1,6 @@
 # 自动代码评审（Auto Code Review）
 
-> 状态：设计草案，2026-12-18（v0.2）。上位：[DESIGN.md](../DESIGN.md) v2.0、[super-agent.md](super-agent.md)。对应 DEC-44、DEC-45、DEC-47、DEC-48。
+> 状态：设计草案，2026-12-18（v0.2）。上位：[DESIGN.md](../DESIGN.md) v2.1、[super-agent.md](super-agent.md)。对应 DEC-44、DEC-45、DEC-47、DEC-48。
 > 一句话：在 PCS 内用自有的 Router 与 Worker 集成 Claude Code 团队公开的 Code Review 方法：多个 Reviewer 并行发现，独立验证过滤误报，去重排序后在 PCS 本地报告；不确定先自行查证，仍不能解决才进收件箱。
 
 ## 0. 参考与边界

@@ -1,6 +1,6 @@
 # 常规模式：超级智能体 Router 与 Worker
 
-> 状态：设计草案，2026-12-18。上位：[DESIGN.md](../DESIGN.md) v2.0、[runtime.md](runtime.md)。对应 DEC-41 至 DEC-45、DEC-48。
+> 状态：设计草案，2026-12-18。上位：[DESIGN.md](../DESIGN.md) v2.1、[runtime.md](runtime.md)。对应 DEC-41 至 DEC-45、DEC-48、DEC-49。
 > 一句话：PCS 常规模式只有一个用户入口；PCS 自己作为 Router 做分诊、派发与收尾，Worker 在后台执行；拿不准的先自己查证，仍解决不了才进收件箱。
 
 ## 0. 两种运行模式

@@ -1,10 +1,10 @@
-# Panoptic Super 超级智能体设计文档（v2.0）
+# Panoptic Super 超级智能体设计文档（v2.1）
 
-> 状态：设计已确认，2026-12-18 更新至 v2.0（DEC-41 至 DEC-48；DEC-46 已撤销）
+> 状态：设计已确认，2026-12-18 更新至 v2.1（DEC-41 至 DEC-51；DEC-46 已撤销）
 > 上级：[BRIEF.md](BRIEF.md)（立项）、[SCOPE.md](SCOPE.md)（范围）、[ADR-0002](../docs/adr/ADR-0002-fork-refactor-and-product-roadmap.md)（二次开发方式）
 > 本文件说明这个超级智能体由哪些部分组成、每部分负责什么、彼此如何协作、先做什么。
 > v2.0 变更：常规模式改为 Super Agent 双层架构（PCS Router 与 Worker）；多智能体协作成为显式模式；新增自动代码评审（参照 Claude Code 团队公开的 Find、Verify、Rank、Report 方法，用 PCS 自有 Router 与 Worker 集成）与收件箱“待判断”；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
-> v2.1 范围收敛草案（2026-12-18，待确认）：[design/lean-scope.md](design/lean-scope.md)。目标是一条主旅程无断点，一个概念只有一个家，两种模式共用一个 Router 与一份 Worker 契约。
+> v2.1 范围收敛（2026-12-18 已确认，DEC-49 至 DEC-51）：[design/lean-scope.md](design/lean-scope.md)。目标是一条主旅程无断点，一个概念只有一个家，两种模式共用一个 Router 与一份 Worker 契约；多智能体协作与 PCS **合并内核、分开界面**。
 
 ## 0. 阅读顺序
 
@@ -27,7 +27,7 @@
 17. 调研依据：[.ome/research/](research/)。
 18. [design/frontend-upgrade.md](design/frontend-upgrade.md)：桌面端前端升级范围、BeUI 组件映射与验收。
 19. [design/workbench.md](design/workbench.md)：多智能体协作模式与工作台。
-20. [design/lean-scope.md](design/lean-scope.md)：v2.1 范围收敛草案（待确认）。
+20. [design/lean-scope.md](design/lean-scope.md)：v2.1 范围收敛（已确认）。
 
 ## 1. 产品定义
 
@@ -39,7 +39,7 @@
 
 **两种运行模式。** 常规模式是 Super Agent 双层架构：PCS 作为 Router 负责接收、分诊、派发、汇总与验证，Worker 是受控执行体；用户只面对一个入口。多智能体协作模式是显式打开的协作室，包含协作平台基线功能和可选的协作拓扑，PCS 仍是唯一入口的 Router。两种模式共用同一套工作区、项目状态、审批与审计。见 [super-agent.md](design/super-agent.md) 与 [workbench.md](design/workbench.md)。
 
-v2.1 的范围收敛草案（待确认）见 [lean-scope.md](design/lean-scope.md)：完备按一条主旅程无断点衡量；同一件事只保留一个入口、一份状态与一个执行契约；未开工的深层模块先进候选池。
+v2.1 的范围收敛（2026-12-18 已确认，DEC-49 至 DEC-51）见 [lean-scope.md](design/lean-scope.md)：完备按一条主旅程无断点衡量；同一件事只保留一个入口、一份状态与一个执行契约；未开工的深层模块先进候选池。多智能体协作与 PCS 合并内核、分开界面：一个项目域、一个 Router、一份 Worker 契约、一套账本与审批；协作室里的 Lead 只是 Router 的主持席位，不另设项目管理。
 
 与聊天机器人的分界：
 - 有项目容器与结构化状态（不是一次性对话）；
@@ -248,6 +248,9 @@ PCS Router（系统能力）：接收、分诊、路由、派发、监管、汇�
 | D28 | Router 或评审拿不准时，先自行查证；仍不能解决时才生成收件箱“待判断”项，由用户审核判断并写入项目决定 | 已定（DEC-45、DEC-48） | 用户 2026-12-18 确认 |
 | D29 | 自动代码评审参照 Claude Code 团队公开的 Code Review 方案，集成进 PCS 自有 Router 与 Worker：多 Reviewer 并行 Find、独立 Verify、去重 Rank、本地 Report；按改动规模选 Quick、Standard、Deep；评审规则与项目指令进入上下文；不调用 Claude Code 的命令或服务 | 已定（DEC-47，取代已撤销的 DEC-46） | 用户 2026-12-18 确认 |
 | D30 | 不确定先自行解决：查证据、读代码、运行只读检查或测试、必要时补只读验证；有证据就决定并记录依据；仍不能解决或需要用户取舍与授权时才进收件箱“待判断” | 已定（DEC-48） | 用户 2026-12-18 确认 |
+| D31 | 多智能体协作与 PCS 合并内核、分开界面：只有一个项目域、一个 Router、一份 Worker 契约、一套账本与审批；协作室是显式模式；Lead 是 Router 的主持席位，经项目域命令管理任务，团队任务是项目任务子项与执行视图 | 已定（DEC-49） | 用户 2026-12-18 确认 |
+| D32 | v2.1 范围收敛：保留 Router 与 Worker、自动代码评审、判断收件箱、协作平台四组基线与最小记忆为主线；协调策略与事件运行时并入 Router，生命周期并入 P-002，任务范式改为任务预设；高级记忆、旁路、OTel、可演进契约、云执行与更多拓扑冻结或暂缓 | 已定（DEC-50） | 用户 2026-12-18 确认 |
+| D33 | 范围准入：未完成 A-001 前不开新顶层模块；新能力先进已有模块；新建顶层概念必须同时合并或废止一个旧概念；没有验收判据与证据的不进主计划 | 已定（DEC-51） | 用户 2026-12-18 确认 |
 
 ## 8. 演进路线
 

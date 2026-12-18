@@ -61,20 +61,24 @@ B-005 验收的是现有 DSH 基座的构建和启动。**本项目第一张后�
 
 多智能体协作工作台按 [C-002c](tasks/C-002c.md) 推进：M2、M3、M4 的本地实现与验收均已完成；C-002c 八项判据和已提交证据的交叉表见 [最终验收](evidence/C-002c/final-acceptance.md)。M4 PR #126 已合入 main。M5 已获批准执行 18 次配对评测，每轮限时 30 分钟，token 用量纳入统计。逐字任务提示词、命令与随机顺序见 [预注册](evidence/C-002a/M5-preregistration.md)；隔离 Host 预检和零请求 dry run 已通过，每轮独立重建；正式试验尚未启动，剩余前置与证据见 [M5 启动前检查](evidence/C-002a/m5-preflight-2026-12-10.md)。设计与依赖见 [workbench.md](design/workbench.md)。
 
-## v2.0 超级智能体架构（设计更新，2026-12-18）
+## v2.1 收敛后的当前计划（2026-12-18 已确认）
 
-设计已更新，尚未开工。见 [DESIGN.md](DESIGN.md) v2.0、[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)、[workbench.md](design/workbench.md) §16，决策 DEC-41 至 DEC-48（DEC-46 已撤销）。常规模式成为默认架构；多智能体协作是显式模式；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。范围收敛草案见 [lean-scope.md](design/lean-scope.md)，待维护者确认。
+以 [DESIGN.md](DESIGN.md) v2.1、[lean-scope.md](design/lean-scope.md)、[super-agent.md](design/super-agent.md)、[code-review.md](design/code-review.md)、[workbench.md](design/workbench.md) §16 为准；决策 DEC-41 至 DEC-51（DEC-46 已撤销）。一个项目域、一个 Router、一份 Worker 契约、一套执行账本与审批、一个收件箱。多智能体协作是显式模式，Lead 是协作室的主持席位，不另设项目管理。
 
-| 任务 | 依赖 | 验收范围 | 状态 |
-|---|---|---|---|
-| [A-001 常规模式 Router 与 Worker](tasks/A-001.md) | DESIGN v2.0、现有 session-controller 与工作台路由 | 规则优先的分诊、单次交接、Worker 的上下文包与上限；不确定先自行查证，仍不能解决才进收件箱；全双工与 Watchdog。见 super-agent.md §7 | 草案，未开工 |
-| [Q-001 自动代码评审](tasks/Q-001.md) | A-001、任务验证入口 | 参照 Claude Code 公开方案：多 Reviewer 并行 Find、独立 Verify 过滤误报、去重 Rank、本地 Report；支持级别、规则与修复复评。见 code-review.md §10 | 草案，未开工 |
-| [U-005 收件箱待判断](tasks/U-005.md) | A-001、Q-001 | 不确定先自行查证，仍不能解决或需用户取舍、授权时才进收件箱：已尝试步骤、问题、选项、证据、建议；用户答复前等待，答复后写项目决定并恢复 | 草案，未开工 |
-| [C-003 协作平台基线功能](tasks/C-003.md) | 工作台、M5 证据 | 线程、未读与点名提醒、房间搜索、角色与成员管理、模板、室内文件共享 | 草案，未开工 |
+当前只推进这一条队列：
 
-- W-001 缩小为内部事件运行时：外部触发器与存算分离暂缓，保留接口，不排期。
-- 黑板的 D9 门槛不变；协作模式默认 T2（PCS Router 加团队室），M2 以上拓扑按证据开启。
-- P1 发布定义不变；常规模式即 M0 与 M1。
+| 顺序 | 任务 | 验收范围 |
+|---|---|---|
+| 1 | 收尾 P-002：统一计划确认 | 确认绑定、提前写入拦截、过期计划。主旅程最后的已知断点 |
+| 2 | [Router 与 Worker（A-001）](tasks/A-001.md)（并入协调策略 C-001 与事件运行时 W-001 的内部部分）和[判断收件箱（U-005）](tasks/U-005.md) | 规则优先的分诊、单次交接、Worker 的上下文包与上限；不确定先自行查证，仍不能解决才进收件箱；全双工与 Watchdog。两者共用一个出口 |
+| 3 | [自动代码评审（Q-001）](tasks/Q-001.md) | 先用 Standard 级实现完整四阶段：多 Reviewer 并行 Find、独立 Verify 过滤误报、去重 Rank、本地 Report；作者修复后复评 |
+| 4 | [协作平台基线（C-003）](tasks/C-003.md) | 四组：线程、未读与点名提醒、房间搜索、角色与成员管理。模板与室内文件共享后置 |
+| 5 | 最小记忆（M-001）、模型网关（G-001）与能力授权（G-002） | 按 P1 判据补齐已有差异；M-001 只做“无衰减、无睡眠”的最小闭环 |
+| 6 | REL-001 发布验收 | 发布定义与证据齐全 |
+
+其余现有卡片：协调策略（C-001）与事件运行时（W-001）并入 Router（A-001）；生命周期（Y-001）并入 P-002；任务范式（Z-001）改为 research、code 两套任务预设；权重衰减与睡眠整合（M-002 至 M-004）、旁路智能体（S-001）、可观测性（O-001）、可演进性契约（X-001）、云执行（CL-001、CL-002）与更多协作拓扑（M2 至 M5）冻结或暂缓；Quick、Deep 评审级别后置；本地 peer 保持实验性、不扩展；外部触发、端侧接入与存算分离继续暂缓。功能取舍详见 [lean-scope.md](design/lean-scope.md) §4。
+
+规则：未完成 A-001 前不开新顶层模块；新能力先进已有模块；新建顶层概念必须同时合并或废止一个旧概念；没有验收判据与证据的不进主计划。M5 按预注册继续，不阻塞 A-001。
 
 ## 验证记录与历史编号
 

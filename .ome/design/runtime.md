@@ -1,6 +1,6 @@
 # 超级智能体运行时：Router、Worker 与事件
 
-> 状态：设计草案，2026-12-18 更新至 v0.2。上位：[.ome/DESIGN.md](../DESIGN.md) v2.0、[super-agent.md](super-agent.md)、[ADR-0009](../../docs/adr/ADR-0009-event-driven-runtime.md)
+> 状态：设计草案，2026-12-18 更新至 v0.2。上位：[.ome/DESIGN.md](../DESIGN.md) v2.1、[super-agent.md](super-agent.md)、[ADR-0009](../../docs/adr/ADR-0009-event-driven-runtime.md)
 > 一句话：常规模式下 PCS 是 Router，Worker 在后台执行；内部事件、全双工与 Watchdog 保留；CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓。
 
 ## 0. 目标与范围

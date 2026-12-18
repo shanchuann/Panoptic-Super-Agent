@@ -69,6 +69,9 @@
 | DEC-46 | 自动代码评审支持 Claude Code 的本地 `/code-review`（别名 `/review`）作为可选评审引擎，与 PCS 原生 Reviewer 并列：无头运行在任务变更快照上，仅取报告，不传 `--fix`、`--comment`、`--post`；Claude Code 的 Important、Pre-existing、Nit 保留原词并映射为 PCS 严重度；版本、模型、目标与原始输出随评审记录；托管 GitHub Code Review 随 GitHub 接入暂缓 | 已撤销（2026-12-18，用户澄清：参考 Claude Code 团队公开方案并集成进 PCS，非复用 Claude Code） | 2026-12-18 | [code-review.md](design/code-review.md) | Q-001 |
 | DEC-47 | 自动代码评审参照 Claude Code 团队公开的 Code Review 方案并在 PCS 内集成：用自有 Router 与 Worker 执行四阶段 Find、Verify、Rank、Report——多个只读 Reviewer 并行发现，独立验证过滤误报，去重并按严重度排序，本地报告进入任务详情与事件流；评审级别 Quick、Standard、Deep 随变更规模选择；评审规则与项目指令带版本进入上下文；不调用 Claude Code 的命令、服务或计费；拿不准进收件箱 | 已确认 | 2026-12-18 | [code-review.md](design/code-review.md) | Q-001 |
 | DEC-48 | 遇到不确定先自行解决：Router 或评审者先重读请求、判据、项目决定与证据，查文档与代码，运行只读检查或测试，必要时派小预算的只读验证或换验证者复核；有足够证据就按证据决定，并把结论、依据、置信度与是否可逆写入项目域，自动决定可回看与撤销。只有需要用户偏好、取舍或授权，权威信息冲突，或有限次查证后仍不能解决时，才生成收件箱“待判断”，条目须列出已尝试的自行解决步骤 | 已确认 | 2026-12-18 | [super-agent.md](design/super-agent.md) §4 | A-001、U-005 |
+| DEC-49 | 多智能体协作与 PCS 合并内核、分开界面：只有一个项目域、一个 Router、一份 Worker 契约、一套执行账本与审批、一套审计与收件箱。多智能体协作是显式模式，不拥有独立的任务状态、计划、确认、Run 或账本；Lead 是 Router 在协作室的主持席位，经项目域命令管理任务；团队任务是项目任务的子项与执行视图；只有使用方式与界面分开 | 已确认 | 2026-12-18 | [lean-scope.md](design/lean-scope.md) §2.3 | A-001、C-003 |
+| DEC-50 | v2.1 范围收敛：保留 Router 与 Worker、自动代码评审、判断收件箱、协作平台四组基线与最小记忆；协调策略与事件运行时并入 Router，生命周期并入 P-002，任务范式改为 research/code 两套任务预设；自动代码评审先做 Standard 级，协作基线先做线程、未读与点名提醒、房间搜索、角色与成员管理；冻结或暂缓权重衰减与睡眠整合、旁路智能体、OTel、可演进契约、云执行、更多协作拓扑、模板与室内文件共享、Quick/Deep 评审级别；本地 peer 保持实验不扩展；M5 按预注册继续但不阻塞常规模式 | 已确认 | 2026-12-18 | [lean-scope.md](design/lean-scope.md) §4 | A-001、Q-001、U-005、C-003 |
+| DEC-51 | 范围准入规则：未完成 A-001 前不开新顶层模块；新能力先进已有模块；新建顶层概念必须同时合并或废止一个旧概念；没有验收判据与证据的“以后可能有用”不进主计划；能用配置或 preset 解决的不做成模块，能用 DSH 已有能力的不重写 | 已确认 | 2026-12-18 | [lean-scope.md](design/lean-scope.md) §5 | PLAN |
 
 决策人：用户。备注：用户指示收尾本功能（DEC-39）。
 
