@@ -395,7 +395,7 @@ PCS 有两种运行模式，共用同一个内核。常规模式是 Super Agent 
 
 ### 16.4 与 PCS Router 的关系
 
-PCS 是唯一的入口 Router；协作室是显式模式，不改变默认入口。房间里的 Lead 是 Router 的主持席位，成员是 Worker。成员之间可以发消息；状态权威不变：团队任务板与项目域。带文件写入的任务在验证前执行自动代码评审，见 [code-review.md](code-review.md)。
+PCS 是唯一的入口 Router；协作室是显式模式，不改变默认入口。房间里的 Lead 是 Router 的主持席位，成员是 Worker。成员之间可以发消息；状态权威不变：团队任务板与项目域。带文件写入的任务在验证前执行自动代码评审，引擎可选 PCS 原生或 Claude Code 本地 `/code-review`，见 [code-review.md](code-review.md)。
 
 ### 16.5 待判断的收件箱
 

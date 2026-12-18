@@ -33,7 +33,7 @@
 | v2.0 设计 | 当前状态 |
 |---|---|
 | [A-001](../../tasks/A-001.md) 常规模式 Router 与 Worker | 未实现。只已有 DEC-40 的规则路由与自动分发；没有七类分诊、Worker 上下文包与上限契约、通用路由审计，也没有待判断收件箱 |
-| [Q-001](../../tasks/Q-001.md) 自动代码评审 | 未实现。`packages/experimental/auto-review` 是工具调用前的权限自动审核，不是代码评审，且默认不在 PCS 启用 |
+| [Q-001](../../tasks/Q-001.md) 自动代码评审 | 未实现。`packages/experimental/auto-review` 是工具调用前的权限自动审核，不是代码评审，且默认不在 PCS 启用。本机 Claude Code 可注册为 local peer 并收发消息（c657b4f0），但还没有自动调用它的本地 `/code-review` 评审 |
 | [U-005](../../tasks/U-005.md) 收件箱待判断 | 未实现。收件箱现有五类，没有“待判断”第六类 |
 | [C-003](../../tasks/C-003.md) 协作平台基线 | 部分。已有群聊、名册、任务板、事件流和审批；缺线程、未读与点名提醒、房间搜索、角色与成员管理、模板与室内文件共享 |
 | 记忆子系统 | 未见实现或证据；没有记忆存储包 |
@@ -47,7 +47,7 @@
 - **本地 peer 的权限**：外部 CLI（Codex、Claude Code 等）与 MCP 文本工具不受项目审批预设治理。它们与原生成员的权限不是同一套规则；在常规化前需要统一边界或在界面上明确区分。
 - **文档漂移**：根 README 的设计徽章仍标 v1.2；`C-002c/workbench-chat.md` 仍写“项目默认配置继续关闭工作台”，DEC-40 之后 PCS Web 已默认加载协作并可用 `PCS_COLLABORATION=0` 关闭；STATUS 的近期功能记录停在 12 月 12 日。以本盘查与 DECISIONS 为准。
 - **基线漂移**：未合入 main 的 6 个本地提交（BeUI、统一导航、团队聊天、本地 peer 等）使“当前 PCS”随分支不同。本盘查以 `c657b4f0` 为准。
-- **名称相近**：现有 experimental 的 Auto review 是权限自动审核（允许调用即 Full access，或询问用户），不要把它当成 Q-001 的自动代码评审。
+- **名称相近**：现有 experimental 的 Auto review 是权限自动审核（允许调用即 Full access，或询问用户），不要把它当成 Q-001 的自动代码评审。方案已把 Claude Code 本地 `/code-review` 列为可选评审引擎（DEC-46）；实现尚未开始。
 
 ## 五、建议顺序
 

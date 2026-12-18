@@ -66,6 +66,7 @@
 | DEC-43 | CNB、GitHub 工作流、飞书等端侧接入与存算分离暂缓；保留接口，不排期；W-001 只保留内部事件运行时 | 已确认 | 2026-12-18 | [runtime.md](design/runtime.md)、[DESIGN.md](DESIGN.md) §3.1 | W-001 |
 | DEC-44 | 自动代码评审：带文件写入的任务在验证前，由独立只读 Reviewer 对变更集自动评审；发现结构化，含严重度、文件行号、证据与建议；作者修复后复评，最多 R 轮；结论、证据与用户决定存项目域 | 已确认 | 2026-12-18 | [code-review.md](design/code-review.md) | Q-001 |
 | DEC-45 | Router 分诊或评审拿不准、证据冲突或权限不清时，不猜、不自动派发；在系统收件箱生成“待判断”条目，含问题、选项、证据与建议；用户回复后写项目决定并恢复；答复前任务等待输入。收件箱新增第六类 | 已确认 | 2026-12-18 | [super-agent.md](design/super-agent.md) §4、[interaction.md](design/interaction.md) §3.3.1 | U-005 |
+| DEC-46 | 自动代码评审支持 Claude Code 的本地 `/code-review`（别名 `/review`）作为可选评审引擎，与 PCS 原生 Reviewer 并列：无头运行在任务变更快照上，仅取报告，不传 `--fix`、`--comment`、`--post`；Claude Code 的 Important、Pre-existing、Nit 保留原词并映射为 PCS 严重度；版本、模型、目标与原始输出随评审记录；托管 GitHub Code Review 随 GitHub 接入暂缓 | 已确认 | 2026-12-18 | [code-review.md](design/code-review.md) §3.1 | Q-001 |
 
 决策人：用户。备注：用户指示收尾本功能（DEC-39）。
 

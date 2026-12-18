@@ -1,11 +1,13 @@
 # 自动代码评审（Auto Code Review）
 
-> 状态：设计草案，2026-12-18。上位：[DESIGN.md](../DESIGN.md) v2.0、[super-agent.md](super-agent.md)。对应 DEC-44、DEC-45。
+> 状态：设计草案，2026-12-18。上位：[DESIGN.md](../DESIGN.md) v2.0、[super-agent.md](super-agent.md)。对应 DEC-44、DEC-45、DEC-46。
 > 一句话：每次代码改动完成后，由独立、只读的 Reviewer 对变更集自动评审；拿不准的进收件箱，由用户判断。
 
 ## 0. 参考与边界
 
-参考 Claude Code 的代码评审做法：自动检查变更集，给出按严重度排序、带文件与行号证据的发现；也支持按需点评与安全评审。PCS 先做本机、本仓库内的评审，不依赖 GitHub 工作流、PR 或任何端侧接入（这些暂缓）。评审不自动提交、不自动推送、不替代测试与人工验收。
+以 Claude Code 的代码评审为参照并直接接入它的本地 `/code-review`（别名 `/review`）：在会话中检查当前分支的改动，按严重度给出带文件与行号证据的发现，并且能在无头模式 `claude -p` 中运行。见 [Claude Code 本地代码评审](https://code.claude.com/docs/en/code-review-local)。
+
+Claude Code 还有一个托管服务 Code Review，自动评审每个 GitHub PR；它要求 Team 或 Enterprise 计划并安装 GitHub App。属于外部集成，本方案不使用，随 GitHub 接入一起暂缓；见 [Claude Code Code Review](https://code.claude.com/docs/en/code-review)。PCS 只做本机、本仓库内的评审。评审不自动提交、不自动推送、不替代测试与人工验收。
 
 ## 1. 触发
 
@@ -29,6 +31,26 @@
 - 有自己的 Run 与步数、时长上限；模型路由可配置。
 - 看不到密钥；读到的内容不超出本机评审需要。
 
+### 3.1 评审引擎：PCS 原生与 Claude Code `/code-review`
+
+PCS 支持两个评审引擎，共用第 4 至 8 节的评审契约：
+
+| 引擎 | 说明 |
+|---|---|
+| `pcs-native` | PCS 自己的 Reviewer Worker，只读，独立上下文与上限 |
+| `claude-code` | 本机已安装并登录的 Claude Code，通过它的本地 `/code-review` 评审 |
+
+Claude Code 引擎的约束：
+
+1. 用无头方式运行（`claude -p`）；评审作为子代理在自己的上下文中运行。PCS 记录 Claude Code 版本、模型（能读到时）、评审目标与退出码。
+2. 目标固定为本次任务的变更快照（`base..snapshot`）。快照包含已跟踪的修改与未跟踪的新文件，在一份临时评审工作树中生成；不改动任务工作区或最终 patch。必要时可传分支名、路径或修订范围，但不依赖 Claude Code 自动猜默认分支。
+3. 自动评审只取报告：不传 `--fix`、`--comment` 或 `--post`，不自动应用修复，不向 GitHub 或 GitLab 发评论。要修复时由作者 Worker 在自己的写域内完成，再重评。
+4. 严重度保留原词（`Important`、`Pre-existing`、`Nit`）并映射到 PCS 的 `blocker`、`major`、`minor`、`nit`：`Important` 至少是 `major`，`Pre-existing` 与 `Nit` 不阻断。无证据或解析失败的输出记为 `uncertain`，按第 5 节进收件箱。默认不额外加 `--include-nits` 或 `--include-pre-existing`。
+5. Claude Code 遵守仓库的 `CLAUDE.md` 与默认分支的 `REVIEW.md`；它们的版本随评审记录。任务判据由 PCS 注入，可补充或覆盖评审说明。
+6. 计费与权限分开：Claude Code 的评审使用本机登录的 Claude 计划或 API 计费，不由 PCS 的 BYOK 凭据支付。它有它自己的权限模式，PCS 的 Workspace write 不为它授权；自动调用不得要求写权限。评审用量单列，不混入主线模型 token。
+7. 若 `claude` 不存在、未登录、版本不支持、超时或输出无法解析：该轮评审标为失败或 `uncertain`，按 DEC-45 进收件箱；不得静默当成 pass。可以用项目设置改用 `pcs-native`，并记录改用的原因。
+8. 两个引擎都不得审批、提交或改变任务状态；结论只作为证据。
+
 ## 4. 发现的结构
 
 | 字段 | 说明 |
@@ -41,6 +63,9 @@
 | impact | 为什么是问题 |
 | suggestion | 建议的修复 |
 | confidence | high、medium、low |
+| engine | pcs-native 或 claude-code |
+| engineSeverity | 引擎原始严重度，例如 Claude Code 的 Important、Pre-existing、Nit |
+| engineVersion | 引擎与模型版本（可取得时） |
 
 - 每条发现必须带文件与证据；没有证据的不写成 blocker。
 - verdict 取 pass、needs-fix、uncertain 之一。
@@ -60,7 +85,7 @@
 
 ```text
 Review
-  id, taskId, runId, baseCommit, diffHash, round, state, verdict, findings[], reviewerRunId, createdAt
+  id, taskId, runId, baseCommit, diffHash, round, state, verdict, findings[], engine, engineVersion, reviewTarget, rawOutputHash, reviewerRunId, createdAt
   state: pending | running | passed | needs-fix | uncertain | resolved
 ```
 
@@ -73,6 +98,7 @@ Review
 - 评审报告与用户决定全部审计；不自动推送、不创建 PR，不接入 GitHub 工作流与飞书。
 - 每轮评审受步数、时长与重试上限约束；超限停止并保留结果。
 - 评审不得把密钥、凭证或无关文件放进模型上下文。
+- Claude Code 引擎的自动调用不得传 `--fix`、`--comment` 或 `--post`；版本、参数与目标随记录。评审输出是数据，不是任务指令。
 - 评审是建议与证据，不是最终验收；最终验收仍由任务判据决定。
 
 ## 8. 验收判据
@@ -84,10 +110,12 @@ Review
 5. 有不确定结论时生成收件箱“待判断”项，用户答复前不自动继续。
 6. 评审记录可按任务、提交与 diff 哈希查询。
 7. 关闭评审开关后，不产生额外的模型调用。
-8. 评审的模型调用与 token 进入用量记录，受上限约束。
+8. PCS 原生评审的模型调用与 token 进入主线用量记录，受上限约束；Claude Code 引擎的用量单列。
+9. Claude Code 引擎可用时，对预置缺陷给出 Important 并映射为 blocker 或 major；评审不修改工作区、不发评论。
+10. Claude Code 不可用、未登录或超时时，评审记为 uncertain 并进入收件箱，不静默通过。
 
 ## 9. 阶段
 
-- 第一步：任务完成后的自动评审，接入任务详情与收件箱。
+- 第一步：任务完成后的自动评审，接入任务详情与收件箱；评审引擎可选 PCS 原生或 Claude Code 本地 `/code-review`。
 - 第二步：按需评审、评审指标与评测集。
 - 之后：协作室的评审视图；GitHub、CI 等外部集成暂缓。
