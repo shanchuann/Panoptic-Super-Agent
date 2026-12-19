@@ -3,56 +3,45 @@
   min-width: 0;
 }
 
-.menu.pcsMenu { overflow: visible; }
+.menu.pcsMenu {
+  overflow: visible;
+  min-width: min(240px, calc(100vw - 176px));
+  max-width: min(420px, calc(100vw - 176px));
+}
 
-.effortArc {
+.effortMenu {
   position: absolute;
-  inset: 8px auto auto 100%;
-  padding: 5px;
+  left: 100%;
+  z-index: 4;
+  display: grid;
   box-sizing: border-box;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-alias-bg-layer-2);
+  max-height: calc(100dvh - 16px);
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 14px;
+  background: var(--dsw-alias-bg-base);
+  box-shadow: var(--dsw-elevation-soft);
 }
 
-.arcStage {
-  overscroll-behavior: contain;
-  position: relative;
-  height: 96px;
-  overflow: clip;
-  mask-image: linear-gradient(transparent, black 18% 82%, transparent);
-}
-.arcOption {
-  position: absolute;
-  inset: calc(50% - 11px) 1px auto 15px;
-  height: 22px;
-  padding: 0 4px;
-  border: 1px solid transparent;
-  border-radius: var(--dsw-radius-sm);
+.effortMenu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  color: inherit;
   background: transparent;
-  color: var(--dsw-alias-label-secondary);
   font: inherit;
-  font-size: 12px;
+  font-size: var(--dsh-content-font-size-secondary, 13px);
   cursor: pointer;
-  transform: translate(var(--pcs-arc-x), var(--pcs-arc-y)) rotate(var(--pcs-arc-tilt));
 }
-.arcOption[data-centered] {
-  border-inline-color: var(--dsw-alias-brand-primary);
-  color: var(--dsw-alias-brand-primary);
-}
-.arcOption[aria-checked='true'] { font-weight: 500; }
-
-@media (prefers-reduced-motion: no-preference) {
-  .arcOption { transition: transform 210ms cubic-bezier(.22, 1, .36, 1), border-color 140ms; }
+.effortMenu button:is(:hover, :focus-visible, [aria-checked=true]) {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
 
-@media (max-width: 619px) {
-  .effortArc { inset-inline: auto 0; z-index: 4; box-shadow: 0 4px 18px rgb(0 0 0 / 10%); }
-}
-
-/* Figma 313:14108 ToggleButton: 13/20 regular secondary label, 4px gap,
-   12px caption chevron; 28px chip height matches the sibling Plan /
-   Read-only selects in the same tool row. */
 .trigger {
   display: flex;
   align-items: center;
@@ -397,3 +386,21 @@
   height: 12px;
   color: var(--dsw-alias-menu-icon);
 }
+
+.trigger[data-pcs-model-trigger] {
+  max-width: min(360px, 100%);
+  padding-inline: 6px;
+  height: 36px;
+  gap: 7px;
+  border-radius: 999px;
+  color: color-mix(in srgb, var(--pcs-prompt-ink) 70%, transparent);
+  font-size: 14px;
+}
+
+.trigger[data-pcs-model-trigger] .triggerIcon {
+  display: block;
+  color: var(--pcs-prompt-ink);
+}
+
+.trigger[data-pcs-model-trigger] .triggerLabel { display: block; }
+.trigger[data-pcs-model-trigger] .chevron { color: inherit; }

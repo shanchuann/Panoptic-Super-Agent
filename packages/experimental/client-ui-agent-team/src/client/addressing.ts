@@ -22,6 +22,11 @@ interface AddressTarget {
  */
 export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): void {
   const sessions = ctx.sessions
+  const rosters = new Map<WorkspaceId, readonly { id: string; name: string }[]>()
+  ctx.on('workspace/peer-roster', (workspaceId, agents) => {
+    if (!agents) rosters.delete(workspaceId)
+    else rosters.set(workspaceId, agents.filter(agent => agent.status === 'idle'))
+  })
   const project = (sessionId: SessionId): { workspaceId: WorkspaceId; team: TeamProjection } | undefined => {
     const catalog = sessions.list.getSnapshot()
     const row = catalog.byId[sessionId]
@@ -48,7 +53,8 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
     name: 'team-member',
     order: -20,
     candidates(session, request) {
-      if (request.position !== 'leading' || project(session.sessionId) === undefined) return Promise.resolve([])
+      const found = project(session.sessionId)
+      if (request.position !== 'leading' || !found) return Promise.resolve([])
       const query = request.query.trim().toLocaleLowerCase()
       const online = ctx.locale.resolveText({ zh: '运行中', en: 'Running', ja: '実行中', es: 'En ejecución', fr: 'En cours', de: 'Läuft', ru: 'Работает', pt: 'Em execução' })
       const idle = ctx.locale.resolveText({ zh: '空闲', en: 'Idle', ja: '待機中', es: 'Inactivo', fr: 'Inactif', de: 'Inaktiv', ru: 'Не запущен', pt: 'Inativo' })
@@ -58,10 +64,22 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
       const options = targets(session).filter(item => !query || item.name.toLocaleLowerCase().includes(query))
         .map(item => ({ name: item.name, value: item.id, label: item.name,
           section: item.role === 'lead' ? lead : member, description: item.running ? online : idle }))
+      const peers = rosters.get(found.workspaceId)
+      if (peers) {
+        const choices = peers.filter(peer => !query || (peer.id + ' ' + peer.name).toLocaleLowerCase().includes(query))
+          .map((peer) => {
+            const name = (peer.id.startsWith('mcp-') ? 'once:' : 'peer:') + peer.id
+            return { name, value: name, label: peer.name, section: member, description: idle }
+          })
+        return Promise.resolve([...choices, ...options.filter(item => item.value !== session.sessionId)])
+      }
       return Promise.resolve(!query || router.includes(query) || auto.toLocaleLowerCase().includes(query)
         ? [{ name: router, value: router, label: auto, section: member }, ...options] : options)
     },
     onPick(pick): PickOutcome {
+      if (/^(peer|once):[a-z0-9-]+$/.test(pick.candidate.name)) {
+        return { claim: claimFor(ctx, remote, pick.session, undefined, pick.candidate.name) }
+      }
       if (pick.candidate.name === router) return { claim: claimFor(ctx, remote, pick.session, undefined, router) }
       const targetId = targets(pick.session).find(item => item.name === pick.candidate.name)?.id
       if (targetId === undefined) return { text: pick.candidate.name, continue: true }
@@ -71,6 +89,9 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
     async matchClaim(session, token) {
       const match = /^@([^\s]+)$/.exec(token)
       if (match === null || project(session.sessionId) === undefined) return undefined
+      if (/^@(?:(peer|once):[a-z0-9-]+|review:[a-z0-9-]+:[a-z0-9-]+)$/.test(token)) {
+        return claimFor(ctx, remote, session, undefined, token.slice(1))
+      }
       if (match[1] === router) return claimFor(ctx, remote, session, undefined, router)
       const target = targets(session).find(item => item.name.toLocaleLowerCase() === match[1]?.toLocaleLowerCase())
       if (target === undefined || target.role === 'lead') return undefined
@@ -96,9 +117,13 @@ function claimFor(ctx: Context, remote: WorkspaceRemote, session: ClientSessionC
       if (found?.workspaceId === undefined || found.enabled !== true) {
         return { kind: 'error', text: 'The collaboration workbench is unavailable. Your draft is still here.' }
       }
+      const review = memberId === undefined ? /^review:([a-z0-9-]+):([a-z0-9-]+)$/.exec(name) : null
       const request: WorkspaceTeamCommandRequest = {
         workspaceId: found.workspaceId,
-        command: memberId === undefined ? { kind: 'route-message', text } : { kind: 'send-message', memberId, text },
+        command: review?.[1] && review[2] ? { kind: 'review-peer', peer: review[1], reviewer: review[2], text }
+          : memberId === undefined && /^(peer|once):/.test(name)
+            ? { kind: 'message-peer', peer: name.slice(5), persistent: name.startsWith('peer:'), text }
+            : memberId === undefined ? { kind: 'route-message', text } : { kind: 'send-message', memberId, text },
       }
       const result = await remote.teamCommand(request, AbortSignal.timeout(30_000))
       if (!result.ok) return { kind: 'error', text: result.error.message }

@@ -66,6 +66,101 @@ export class ProjectRegistry {
   constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => { title: string } | undefined,
     private readonly limits: RunLimits, private readonly now: () => number) {}
 
+  /** Pending reviews only, without cloning unrelated project history on each heartbeat.
+   * @param id - Owning workspace.
+   * @returns Detached attempts awaiting mailbox settlement.
+   */
+  pendingPeerReviews(id: WorkspaceId): ProjectRun[] {
+    const current = this.visibleRecord(id)
+    if (!current) return []
+    return structuredClone(current.runs.filter(run => run.status === 'running' && run.executor.startsWith('peer:')
+      && current.audit.some(item => item.action === 'peer.review_authorized' && item.target === run.id)))
+  }
+
+  /** Reserve a project task and attempt before any review payload can leave the Host.
+   * @param id - Owner's workspace.
+   * @param grant - Fresh correlation and the two allowed addresses.
+   * @returns The new project attempt.
+   */
+  startPeerReview(id: WorkspaceId, grant: {
+    group: string
+    author: string
+    reviewer: string
+    title: string
+    manual?: boolean
+  }): Promise<ProjectRun> {
+    const command = { actor: 'local-owner', commandId: randomUUID(), correlationId: grant.group }
+    const taskId = brandString<ProjectTaskId>(randomUUID())
+    return this.change(id, command, 'task', taskId, (current) => {
+      if (current.runs.some(item => item.correlationId === grant.group)) {
+        throw new ProjectCommandError('present', 'running', 'duplicate-review')
+      }
+      const at = this.now()
+      const goal = current.goals.find(item => item.status === 'active')
+        ?? current.goals.find(item => item.status === 'draft' && item.description === 'Local peer reviews')
+      let record = current
+      const goalId = goal?.id ?? brandString<ProjectGoalId>(randomUUID())
+      if (!goal) {
+        const draft: ProjectGoal = { ...command, id: goalId, projectId: id, description: 'Local peer reviews', status: 'draft' }
+        record = appendAudit({ ...record, goals: [...record.goals, draft] }, command, 'goal.created', goalId, undefined, 'draft')
+      }
+      const executor = 'peer:' + (grant.manual ? grant.reviewer : grant.author)
+      const task = taskSchema.parse({
+        ...command, id: taskId, projectId: id, goalId, title: grant.title.trim().slice(0, 200),
+        acceptance: [grant.manual ? 'Review the forwarded answer from ' + grant.author
+          : 'Return a read-only answer with at most one review by ' + grant.reviewer],
+        status: 'backlog', role: executor, blockedBy: [], evidence: [], createdAt: at, updatedAt: at,
+      })
+      record = appendAudit({ ...record, tasks: [...record.tasks, task] }, command, 'task.created', taskId, undefined, 'backlog')
+      const ready = moveTask(record, task, { to: 'ready' }, command)
+      const run = runSchema.parse({
+        ...command, id: randomUUID(), taskId, executor, status: 'running', startedAt: at, steps: 0,
+      })
+      record = appendAudit({ ...ready.record, runs: [...ready.record.runs, run] }, command, 'run.created', run.id, undefined, 'running')
+      record = moveTask(record, { ...ready.task, runId: run.id }, { to: 'running' }, command).record
+      return [appendAudit(record, command, 'peer.review_authorized', run.id, 'peer:' + grant.author, 'peer:' + grant.reviewer,
+        grant.manual ? 'read-only-handoff' : 'read-only'), run]
+    })
+  }
+
+  /** Import the terminal mailbox receipt once. A result awaits project verification.
+   * @param id - Owner's workspace.
+   * @param run - Reserved attempt.
+   * @param result - Source mailbox sequence, content digest and delivering actor, or a failure.
+   */
+  async finishPeerReview(id: WorkspaceId, run: ProjectRun, result: {
+    actor: string
+    eventId: string
+    seq: number
+    sha256: string
+    feedback?: { actor: string; id: string }
+  } | { actor: string; failure: string }): Promise<void> {
+    const command = { commandId: 'failure' in result ? randomUUID() : result.eventId,
+      actor: result.actor, correlationId: run.correlationId }
+    await this.change(id, command, 'run', run.id, (current) => {
+      const saved = requireRun(current, run.id, 'peer-review')
+      if (saved.status !== 'running' || saved.correlationId !== run.correlationId
+        || !current.audit.some(item => item.action === 'peer.review_authorized' && item.target === saved.id
+          && item.correlationId === run.correlationId)) return [current, undefined]
+      const task = requireTask(current, saved.taskId, 'peer-review')
+      if ('failure' in result) {
+        const ended = moveRun(current, saved, 'failed', command, result.failure)
+        return [moveTask(ended.record, task, { to: 'failed' }, command).record, undefined]
+      }
+      if (saved.executor !== result.actor) throw new ProjectCommandError('running', 'succeeded', 'invalid-reference')
+      const receipt = sourceEvidence.parse({
+        sessionId: 'peer:' + saved.correlationId, seq: result.seq, sha256: result.sha256, tool: 'peer_review',
+      })
+      const feedback = result.feedback
+      const reviewed = feedback ? appendAudit(current, {
+        ...command, actor: feedback.actor, commandId: feedback.id,
+      }, 'peer.feedback_received', saved.id) : current
+      const ended = moveRun(reviewed, saved, 'succeeded', command)
+      const verified = moveTask(ended.record, { ...task, evidence: [...task.evidence, receipt] }, { to: 'verifying' }, command)
+      return [appendAudit(verified.record, command, 'peer.review_received', saved.id, undefined, 'verifying', result.sha256), undefined]
+    })
+  }
+
   /**
    * Record a denied command without creating a pending side effect.
    * @param id - Project Workspace identity.

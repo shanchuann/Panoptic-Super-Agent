@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-settings-general
 
+PCS 设置侧栏支持长分类名换行。手机上可横向滑动分类，当前设置页独立纵向滚动。
+
 [English](README.md) | 中文
 
 ## 概述

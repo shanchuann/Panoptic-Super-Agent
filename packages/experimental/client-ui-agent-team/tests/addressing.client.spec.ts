@@ -29,7 +29,7 @@ async function fixture(enabled = true) {
   ctx.provide('remote.workspace', { teamCommand } as never)
   const fiber = ctx.plugin({ inject: [], apply: child => registerTeamAddressing(child, { teamCommand } as never) })
   await fiber.await()
-  return { source: () => source!, teamCommand }
+  return { source: () => source!, teamCommand, ctx }
 }
 
 describe('team member addressing source', () => {
@@ -67,6 +67,37 @@ describe('team member addressing source', () => {
     expect(f.teamCommand).toHaveBeenCalledWith({
       workspaceId: WORKSPACE, command: { kind: 'route-message', text: 'Draft a report.' },
     }, expect.any(AbortSignal))
+  })
+
+  it.each(['peer', 'once'])('sends a %s request without routing through a project member', async (mode) => {
+    const f = await fixture()
+    const claim = await f.source().matchClaim?.({ sessionId: LEAD }, '@' + mode + ':codex', AbortSignal.timeout(1000))
+    await expect(claim?.submit('Read this', new Context(), [])).resolves.toEqual({ kind: 'success' })
+    expect(f.teamCommand).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE, command: { kind: 'message-peer', peer: 'codex', persistent: mode === 'peer', text: 'Read this' },
+    }, expect.any(AbortSignal))
+  })
+
+  it('keeps a single authorized reviewer on the composer claim', async () => {
+    const f = await fixture()
+    const claim = await f.source().matchClaim?.({ sessionId: LEAD }, '@review:codex:dsh', AbortSignal.timeout(1000))
+    expect(claim?.token).toBe('@review:codex:dsh ')
+    await expect(claim?.submit('Plan', new Context(), [])).resolves.toEqual({ kind: 'success' })
+    expect(f.teamCommand).toHaveBeenCalledWith({
+      workspaceId: WORKSPACE, command: { kind: 'review-peer', peer: 'codex', reviewer: 'dsh', text: 'Plan' },
+    }, expect.any(AbortSignal))
+  })
+
+  it('offers only online peers in the current workspace and drops disconnected addresses', async () => {
+    const f = await fixture()
+    const choices = () => f.source().candidates({ sessionId: LEAD }, {
+      position: 'leading', query: 'codex', drilled: false, signal: AbortSignal.timeout(1000),
+    })
+    const peer = { id: 'codex', name: 'Codex', status: 'idle' }
+    f.ctx.emit('workspace/peer-roster', WORKSPACE, [peer])
+    expect(await choices()).toEqual([expect.objectContaining({ name: 'peer:codex' })])
+    f.ctx.emit('workspace/peer-roster', WORKSPACE, [{ ...peer, status: 'offline' }])
+    expect(await choices()).toEqual([])
   })
 
   it('does not offer members when the project workbench is disabled', async () => {

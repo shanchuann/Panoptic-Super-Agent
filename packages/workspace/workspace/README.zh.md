@@ -5,6 +5,16 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-workspace
 
+所有者授权评审后，起草方可在首行返回 PCS_REVIEW 并附上草稿。适配器将草稿投递给指定评审者。评审回复只会唤醒起草方的原任务会话，最终答复不能再次发起评审。SQLite 在本机保留授权、投递编号、适配器完整输入和输出，可能包含项目私密内容。工作台只展示消息，省略适配器指令。
+
+如需接入本机 MCP 文本工具，启动前创建 `PCS_HOME/peers/mcp.json`，内容示例为 `[{"id":"mcp-review","name":"Review","url":"http://127.0.0.1:8000/mcp","tool":"review","argument":"text"}]`。只支持回环地址的 Streamable HTTP 与单次调用。
+
+独立版 PCS 工作台在 PATH 中探测 Codex、Claude Code、dsh、Gemini 和 Cursor Agent。注册后启动独立适配器，每次请求通过本机登录态和受限选项运行客户端。继续对话按工作区与发送者恢复原生会话句柄。断开可停止空闲适配器。PCS 运行时每 5 秒检查一次心跳（peerRecoveryIntervalMs）。心跳中断 15 秒且程序路径未变时，每次手动注册的 CLI 适配器最多自动重启一次。再次失败或使用 MCP 时需手动重连，已中断的调用不会自动重放。PCS_HOME/peers 下的本地 SQLite 文件分表保存消息正文与路由索引。请只向可信工具发送内容。项目审批预设不向外部客户端授予写入或命令执行权限。
+
+请只注册可信的本机程序。授权评审与手动转交时，PCS 在临时目录启动 Codex 或 Claude Code，通过参数要求 Codex 只读并禁用命令工具，要求 Claude Code 禁用工具。宿主没有隔离这些进程。忽略参数的程序仍能以当前账户的权限写文件和启动其他程序。向其他客户端或 MCP 工具发送普通消息不受上述限制。
+
+投递前，PCS 记录所有者授权、项目任务和 Run。项目审计按关联 ID 关联参与者与结果。Run 成功后任务等待验收。证据记录评审邮箱、事件序号和回复摘要，原文保存在邮箱中。
+
 `workspace` 插件管理项目执行的部署默认值。可在 Cordis 配置中设置 `maxStepsPerRun`（64）、`maxRunDurationMs`（1,800,000）和 `maxRetriesPerTask`（3）。任务的 `limits.steps`、`limits.durationMs` 和 `limits.attempts` 可以分别覆盖。尝试次数包含首次 Run，按任务 ID 计数。新计划生成新任务 ID。项目审计将团队权限选择与文件授权绑定到本地主会话。文件授权随 Run 结束而失效。导入保留历史审计，并分配新的主会话身份，默认仅允许在工作区内修改。
 
 [English](README.md) | 中文

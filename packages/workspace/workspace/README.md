@@ -5,6 +5,16 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-workspace
 
+For an owner-authorized review the author may return PCS_REVIEW on the first line followed by a draft. The adapter sends that draft to the selected reviewer. The reviewer's answer resumes only the author's original task thread. The final response cannot delegate again. SQLite retains the grant, exact delivery IDs, adapter prompts and outputs locally. The workbench displays messages, not the adapter instructions. These records can contain private project content.
+
+For a local MCP text tool, create `PCS_HOME/peers/mcp.json` before startup. Example `[{"id":"mcp-review","name":"Review","url":"http://127.0.0.1:8000/mcp","tool":"review","argument":"text"}]`. Only loopback Streamable HTTP and one-time calls are supported.
+
+In standalone PCS, Workbench detects Codex, Claude Code, dsh, Gemini and Cursor Agent on PATH. Register starts a detached adapter. Each request runs its CLI with a local login and restricted options. Continuing a conversation resumes its native handle per workspace and sender. Disconnect stops the idle adapter. While PCS is running, the workspace registry checks for expired heartbeats every 5 seconds (peerRecoveryIntervalMs). After 15 seconds without a heartbeat it attempts one restart per explicit CLI registration if the executable path still matches. Reconnect manually after another failure or for MCP. Interrupted calls are never automatically replayed. The local SQLite file under PCS_HOME/peers retains message bodies separately from the routing index. Only share data with trusted tools. Project approval presets do not grant external clients permission to write or run commands.
+
+Register only trusted local programs. For authorized reviews and manual handoffs, PCS starts Codex or Claude Code in a temporary directory. It requests read-only mode without shell tools from Codex and disables tools in Claude Code. The Host does not isolate these processes. A program that ignores its options can write files accessible to your account and launch other programs. Ordinary messages to other clients or MCP tools do not have these restrictions.
+
+Before delivery, PCS records the owner authorization, project task and Run. The project audit links the participants and outcome by correlation ID. A successful Run leaves the task awaiting verification. Its evidence identifies the peer mailbox, local event sequence and reply digest. The mailbox retains the original text.
+
 The `workspace` plugin owns the deployment defaults for project execution. Set `maxStepsPerRun` (64), `maxRunDurationMs` (1,800,000), or `maxRetriesPerTask` (3) in its Cordis config. Task `limits.steps`, `limits.durationMs`, and `limits.attempts` override the corresponding defaults. Attempts include the initial Run and are counted by task ID. A replacement plan creates new task IDs. The project audit binds team permission selections and exact file grants to the local primary session. A file grant expires with its Run. Import retains historical audit rows and assigns a new primary identity with workspace write defaults.
 
 English | [中文](README.zh.md)

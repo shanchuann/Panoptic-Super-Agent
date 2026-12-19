@@ -279,6 +279,7 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
   'conversation/search-files': 'client-only workspace file search — packages/client/ui-workspace/README.md owns the API',
   'settings/search-sections': 'client-only settings navigation — packages/client/ui-workspace/README.md owns the API',
   'locale/change': 'client-face locale switch signal — packages/client/locale/README.md owns the API',
+  'workspace/peer-roster': 'client-only local peer addressing — packages/client/ui-workspace/README.md owns the API',
   'workspace/team-message-sent': 'client-only team chat navigation — packages/client/ui-workspace/README.md owns the API',
   'slash/input-begin-command': 'client-face slash-input protocol — packages/client/ui-input-trigger/README.md owns the API',
   'slash/input-consume-token': 'client-face slash-input protocol — packages/client/ui-input-trigger/README.md owns the API',

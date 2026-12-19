@@ -157,3 +157,8 @@ export { ProjectFolder } from './beui/components/motion/project-folder.tsx'
 export { AgentDisclosure as BeUiAgentDisclosure } from './beui/components/agents/agent-disclosure.tsx'
 export { StreamingResponse as BeUiStreamingResponse } from './beui/components/agents/streaming-response.tsx'
 export { WalletCard } from './beui/components/motion/wallet-card/index.tsx'
+
+export { usesBeUi } from './beui/profile.ts'
+export { PromptInput as BeUiPromptInput, PromptActionIcon as BeUiPromptActionIcon } from './beui/components/agents/prompt-input.tsx'
+export { VoiceNote as BeUiVoiceNote } from './beui/components/agents/voice-note.tsx'
+export { ContextMeter as BeUiContextMeter } from './beui/components/agents/context-meter.tsx'

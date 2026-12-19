@@ -4,7 +4,7 @@ import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/t
 import { errorChain, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
@@ -1103,3 +1103,148 @@ it('stops a member Run and its promoted Node process tree', async () => {
     }
   }
 }, 120_000)
+
+it('delivers a local peer task through the shared composer without creating a member', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Local peers')
+  await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const local = host.ctx.workspaceRegistry.peers
+  let connected = false
+  let sent = ''
+  vi.spyOn(local, 'read').mockImplementation(() => ({
+    agents: [{ id: 'codex', name: 'Codex', status: connected ? 'idle' : 'available' }],
+    messages: !sent ? [] : [
+      { id: 'one', from: 'owner', to: 'codex', type: 'task', text: sent, at: 1, correlationId: 'request' },
+      { id: 'two', from: 'codex', to: 'owner', type: 'result', text: 'Local answer', at: 2, correlationId: 'request' },
+    ],
+  }))
+  const execute = vi.spyOn(local, 'execute').mockImplementation(async (_, _cwd, command) => {
+    if (command.kind === 'register-peer') connected = true
+    if (command.kind === 'message-peer') sent = command.text
+    if (command.kind === 'disconnect-peer') connected = false
+    return { kind: 'message-accepted' }
+  })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1260)
+  await page.goto(host.authenticatedUrl)
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+  const row = page.locator('[data-peer="codex"]')
+  await row.getByRole('button', { name: 'Register', exact: true }).click()
+  await row.getByRole('button', { name: 'One-time task' }).click()
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await composer.pressSequentially('Read the plan')
+  await composer.press('Enter')
+  await page.getByText('Local answer', { exact: true }).waitFor()
+  expect(execute).toHaveBeenLastCalledWith(workspace.id, workspace.path, {
+    kind: 'message-peer', peer: 'codex', persistent: false, text: 'Read the plan',
+  }, expect.any(AbortSignal))
+  if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
+    await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-peers.png'), animations: 'disabled' })
+  }
+  await composer.pressSequentially('@cod')
+  await page.getByText('peer:codex', { exact: false }).last().click()
+  await composer.pressSequentially('Continue the review')
+  await composer.press('Enter')
+  await expect.poll(() => sent).toBe('Continue the review')
+  expect(execute).toHaveBeenLastCalledWith(workspace.id, workspace.path, {
+    kind: 'message-peer', peer: 'codex', persistent: true, text: 'Continue the review',
+  }, expect.any(AbortSignal))
+  await row.getByRole('button', { name: 'Codex', exact: true }).click()
+  await page.getByRole('heading', { name: 'Conversation history with Codex' }).waitFor()
+  await page.getByText('Continue the review', { exact: true }).waitFor()
+  await page.getByRole('tab', { name: 'Team chat' }).click()
+  await page.getByRole('tab', { name: 'Tasks and activity' }).click()
+  const tasks = page.getByRole('region', { name: 'Team tasks' })
+  await tasks.getByText('Codex · Done').waitFor()
+  await tasks.getByRole('button', { name: 'Continue the review' }).click()
+  await page.getByRole('heading', { name: 'Conversation history with Codex' }).waitFor()
+  await row.getByRole('button', { name: 'Disconnect' }).click()
+  await row.getByRole('button', { name: 'Register', exact: true }).waitFor()
+}, 90000)
+
+it('completes an authorized peer review through the shared composer and two separate CLI processes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pcs-review-'))
+  onTestFinished(async () => {
+    vi.unstubAllEnvs()
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+  const author = join(root, 'node_modules/@openai/codex/bin')
+  const reviewer = join(root, 'node_modules/@anthropic-ai/claude-code')
+  await mkdir(author, { recursive: true })
+  await mkdir(reviewer, { recursive: true })
+  await writeFile(join(author, 'codex.js'), [
+    "let input = ''",
+    "process.stdin.setEncoding('utf8').on('data', s => { input += s }).on('end', () => {",
+    "  console.log(JSON.stringify({thread_id:'author-session'}))",
+    "  const text = input.endsWith('Check the plan') ? 'PCS_REVIEW\\nReview the draft'",
+    "    : input.endsWith('Add tests') && process.argv.includes('author-session') ? 'Plan with tests' : 'Unexpected input'",
+    "  console.log(JSON.stringify({item:{type:'agent_message',text}}))",
+    '})',
+  ].join('\n'))
+  await writeFile(join(reviewer, 'cli.js'), [
+    "let input = ''",
+    "process.stdin.setEncoding('utf8').on('data', s => { input += s }).on('end', () => {",
+    "  const text = input.endsWith('Review the draft') ? 'Add tests' : input.endsWith('Plan with tests') ? 'Checked final' : 'Unexpected input'",
+    "  console.log(JSON.stringify({session_id:'review-session',result:text}))",
+    '})',
+  ].join('\n'))
+  vi.stubEnv('PCS_HOME', root)
+  vi.stubEnv('PCS_COLLABORATION', '1')
+  vi.stubEnv('PATH', [root, process.env.PATH].join(delimiter))
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Review')
+  onTestFinished(() => host.ctx.workspaceRegistry.peers.revoke(workspace.id))
+  await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1260)
+  await page.goto(host.authenticatedUrl)
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+  const codex = page.locator('[data-peer="codex"]')
+  const claude = page.locator('[data-peer="claude"]')
+  for (const row of [codex, claude]) {
+    await row.getByRole('button', { name: 'Register', exact: true }).click()
+    await row.getByRole('button', { name: 'Disconnect' }).waitFor()
+  }
+  await codex.getByRole('button', { name: 'Collaborate' }).click()
+  await codex.getByRole('button', { name: 'Allow review by Claude Code' }).click()
+  await page.getByText('Codex can share one draft', { exact: false }).waitFor()
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await composer.pressSequentially('Check the plan')
+  await composer.press('Enter')
+  for (const text of ['Review the draft', 'Add tests', 'Plan with tests']) {
+    await page.getByText(text, { exact: true }).waitFor()
+  }
+  expect(host.ctx.workspaceRegistry.peers.read(workspace.id)?.messages.map(item => item.type))
+    .toEqual(['task', 'query', 'result', 'result'])
+  const read = () => host.ctx.workspaceRegistry.projects.readProject(workspace.id)
+  await expect.poll(() => read()?.runs[0]?.status, { timeout: 15000 }).toBe('succeeded')
+  const project = read()!
+  const group = host.ctx.workspaceRegistry.peers.read(workspace.id)?.messages[0]?.correlationId
+  expect(project.tasks).toMatchObject([{ projectId: workspace.id, correlationId: group, status: 'verifying' }])
+  expect(project.runs).toMatchObject([{ taskId: project.tasks[0]!.id, executor: 'peer:codex', correlationId: group }])
+  expect(project.audit.filter(entry => entry.action.startsWith('peer.')).map(entry => entry.actor))
+    .toEqual(['local-owner', 'peer:claude', 'peer:codex'])
+  expect(project.operations).toEqual([])
+  if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
+    await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-review.png'), animations: 'disabled' })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByText('Plan with tests', { exact: true }).waitFor()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
+    await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-review-mobile.png'), animations: 'disabled' })
+  }
+  const final = host.ctx.workspaceRegistry.peers.read(workspace.id)!.messages.at(-1)!
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'forward-peer', peer: 'claude', messageId: final.id,
+  } }, AbortSignal.timeout(5000))).resolves.toEqual({ kind: 'message-accepted' })
+  await expect.poll(() => read()?.runs[1]?.status, { timeout: 15000 }).toBe('succeeded')
+  expect(read()?.runs[1]?.executor).toBe('peer:claude')
+  expect(read()?.tasks).toHaveLength(2)
+  expect(read()?.audit.filter(entry => entry.action === 'peer.review_received')).toHaveLength(2)
+  await page.getByText('Checked final', { exact: true }).waitFor()
+}, 90000)

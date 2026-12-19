@@ -486,6 +486,63 @@
   margin-top: 8px;
 }
 
-.drives { display: flex; gap: 6px; max-width: 100%; overflow-x: auto; padding: 4px 0; }
-.drives button { flex: none; min-width: 42px; }
-.drives button[aria-pressed='true'] { background: var(--dsw-alias-interactive-bg-hover); color: var(--dsw-alias-brand-primary); }
+.dialog.explorer {
+  width: min(850px, 100%);
+  height: min(560px, calc(100dvh - 32px));
+}
+.explorer .header { padding: 18px 18px 12px; gap: 12px; }
+.explorer .crumbBar { display: flex; gap: 3px; align-items: center; min-width: 0; }
+.explorer .crumbBar > button:not(.crumbEditZone) {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  font: inherit;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  border: none;
+  border-radius: 8px;
+  cursor: pointer;
+}
+.explorer .crumbBar > button:disabled { opacity: 0.4; cursor: default; }
+.explorer .crumbBar > button:hover:not(:disabled),
+.explorer .crumb:hover { background: var(--dsw-alias-interactive-bg-hover); }
+.explorer .crumbTrail { flex: 0 1 auto; }
+.explorer .registryCrumbs { flex-wrap: wrap; gap: 4px; }
+.explorer .crumbSeat { flex: 0 1 auto; max-width: 100%; }
+.explorer .crumb {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  color: var(--dsw-alias-label-secondary);
+}
+.explorer .content { padding: 0; }
+.explorer .millerRow { flex-direction: column; min-width: 0; padding: 12px; gap: 8px; }
+.explorer .column { min-width: 0; min-height: 0; }
+.filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  color: var(--dsw-alias-label-secondary);
+}
+.filter:focus-within { border-color: var(--dsw-alias-brand-primary); }
+.filter input {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  outline: none;
+  min-width: 0;
+  flex: 1;
+  border: 0;
+}
+.explorer .rowIcon { color: var(--dsw-alias-brand-primary); }
+@media (max-width: 600px) {
+  .explorer .crumbBar { flex-wrap: wrap; }
+  .explorer .crumbTrail { order: 2; flex-basis: 100%; }
+  .explorer .header, .explorer .footerBar { padding: 10px; }
+  .explorer .crumbBar > button:not(.crumbEditZone) { padding: 4px; }
+}

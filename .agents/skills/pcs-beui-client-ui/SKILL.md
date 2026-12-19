@@ -1,9 +1,9 @@
 ---
-name: dsh-client-ui-ux
-description: Design and review DeepSeek Harness client UI changes — visual token discipline, reuse-before-adding, feedback surfaces (toast vs in-place notice vs empty state), overlay and menu safety, platform window adaptation, loading states, and error copy placement. Use when adding or changing product-user-visible GUI behavior in packages/client, or when reviewing such a PR.
+name: pcs-beui-client-ui
+description: Implement or review PCS client controls with the BeUI AI Agent registry, theme aliases, accessible states and browser checks.
 ---
 
-# DeepSeek Harness Client UI/UX
+# PCS client UI with BeUI
 
 This skill is guidance, not a complete checklist. It covers judgment calls that lint, typecheck, and the i18n gate cannot make: where feedback appears, what gets reused, and how surfaces behave at window edges and across platforms. Copy quality itself follows [dsh-prose-standard](../dsh-prose-standard/SKILL.md); locale ownership follows the [locale-owned copy decision](../../notes/implemented/architecture/2026-08-23-locale-owned-client-ui-copy.md); styling ownership and token rules live in [docs/web-styling.md](../../../docs/web-styling.md) and the [ui-primitives component catalog](../../../packages/client/ui-primitives/README.md#component-catalog) — this skill adds judgment on top of those rules, not a second copy of them.
 
@@ -14,13 +14,14 @@ Component structure, state flow, and effect usage follow the architecture rules;
 - [packages/client/AGENTS.md](../../../packages/client/AGENTS.md) — Slot and props discipline, reactive read, export, ctx, and layering rules.
 - [Client component rules](../../../docs/defensive-patterns/client-components.md) — those requirements stated with the defects they prevent.
 
-## Visual foundation
+## BeUI integration and verification
 
-- **Use existing tokens for color, radius, and spacing.** Before introducing a literal value, search the target page and its nearest established sibling (the Plugins page is the usual reference for full-page surfaces) for the token or value already in use, and adopt it. The same applies to whole treatments — toasts, menus, in-message artifact previews, sidebar tab layout, colors, clearance rules, page padding: reuse the established component or rule wherever one exists instead of inventing a parallel one.
-- **Verify every color in both light and dark mode.** An ink/background pair must stay readable under both themes before it ships. Dimmed tones are the standing counter-example: they suit decorative surfaces, but on text they routinely fall below readability in one theme — never put a dimmed color on text without checking both.
-- **Font weight tops out at 500 in feature CSS you add or change.** Do not use 600+ for emphasis; differentiate with size or ink instead. The markdown typography tokens owned by ui-theme are the standing exception.
-- **Pick font sizes from the theme typography variables when an existing role matches, otherwise from the page's existing scale.** Parallel content shares one size; never invent a size for a single element, and keep the number of distinct sizes on a page small (13px is the established row/detail size). When the page itself has no precedent, borrow the size and spacing ratios of the most similar existing page or element.
-- **Icons, text, and neighbouring elements stay proportionate and aligned.** Every element lines up with its siblings along a deliberate axis (baseline, vertical center, or shared edge), and an icon's size stays in proportion to the text beside it; never ship an element that aligns to nothing or visibly outweighs its neighbours.
+- Inspect the target layout, neighboring controls, focus order and existing service first. Resolve the relevant BeUI AI Agent registry source and docs. Compare against the checked-in implementation before adding files.
+- Keep registry source in `packages/client/ui-primitives/src/beui/`. Adapt imports locally and expose typed primitives. Preserve PCS theme aliases, localized labels, reduced motion and focus restoration. Tailwind scans the shared BeUI directory only. Avoid a global reset or a second styling runtime.
+
+- For composer changes, exercise prompt resizing, draft retention, attachment and slash commands, model and effort selection, provider context usage, and microphone setup, cancel and transcription. Keep session actions, permission checks and audio capture in their owning plugins.
+- Check keyboard, touch, disabled, streaming, failure and empty states in both palettes. Compare narrow and desktop screenshots. Inspect computed backgrounds, overlay clipping and unintended native controls.
+- Run the focused client tests and `pnpm run build`. With DSH_SNAPSHOT set to replay, run `pnpm run verify-pcs-beui` for the client locale gate and the PCS browser scenarios. Report exact commands and gaps.
 
 ## Reuse before adding
 
@@ -56,7 +57,7 @@ Scrollbars stay inside their container: use the shared scrollbar styles rather t
 
 ## Responsive layouts
 
-Use [dsh-responsive-ui](../dsh-responsive-ui/SKILL.md) for responsive layouts, mobile and touch detection, text truncation, title wrapping, icon-only controls, and focus during width changes.
+Use [pcs-beui-responsive](../pcs-beui-responsive/SKILL.md) for responsive layouts, mobile and touch detection, text truncation, title wrapping, icon-only controls, and focus during width changes.
 
 ## Platform window adaptation
 

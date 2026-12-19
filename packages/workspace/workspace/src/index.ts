@@ -5,6 +5,7 @@
  * @module @deepseek-ai/dsh-workspace
  */
 
+import { LocalPeers } from './peers.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, stat } from 'node:fs/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -172,9 +173,12 @@ export interface Config {
   readonly maxRunDurationMs?: number
   /** Total attempts per task ID, including the first. Defaults to 3. */
   readonly maxRetriesPerTask?: number
+  /** Scan registered PCS adapters for expired leases every 5 seconds by default. */
+  readonly peerRecoveryIntervalMs?: number
 }
 
 const projectLimits = z.object({
+  peerRecoveryIntervalMs: z.int().min(1000).max(3600000).default(5000).describe('Milliseconds between PCS adapter health scans.'),
   maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
   maxRetriesPerTask: z.int().positive().default(3).describe('Total Run attempts per task ID, including the first.'),
@@ -193,6 +197,9 @@ export class WorkspaceRegistry extends Service {
 
   /** Durable project conversations attached to Workspace identities. */
   readonly projects: ProjectRegistry
+  /** Local-only independent adapters. No child Sessions or project execution rights. */
+  readonly peers: LocalPeers
+  private readonly peerRecoveryIntervalMs: number
 
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
@@ -222,11 +229,15 @@ export class WorkspaceRegistry extends Service {
    */
   constructor(ctx: Context, config: Config = {}, now: () => number = Date.now) {
     super(ctx, 'workspaceRegistry')
-    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), projectLimits.parse(config), now)
+    const { peerRecoveryIntervalMs, ...limits } = projectLimits.parse(config)
+    this.peerRecoveryIntervalMs = peerRecoveryIntervalMs
+    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), limits, now)
+    this.peers = new LocalPeers(undefined, this.projects)
   }
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
   protected async [Service.init](): Promise<void> {
+    this.ctx.effect(() => () => { this.peers.close() }, 'workspace.closePeerReaders')
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
     this.ctx.effect(() => () => domain.close(), 'workspace.domainClose')
     this.table = domain.table('workspaces')
@@ -248,6 +259,9 @@ export class WorkspaceRegistry extends Service {
     this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
+    this.ctx.effect(() => this.peers.supervise(() => this.entities, this.peerRecoveryIntervalMs, (error) => {
+      this.ctx.logger.warn('Local adapter recovery failed: ' + String(error))
+    }), 'workspace.supervisePeers')
   }
 
   /**
@@ -648,6 +662,7 @@ export class WorkspaceRegistry extends Service {
     }
     // The Workspace row is gone. Retain the durable delete marker until the project is gone too.
     try {
+      this.peers.revoke(id)
       await this.projects.deleteProject(id)
     } catch (error) {
       throw new Error(`workspace '${id}' deletion is pending project cleanup`, { cause: error })
@@ -681,7 +696,10 @@ export class WorkspaceRegistry extends Service {
       )
     }
     await this.requireTable().delete(pending.workspaceId)
-    if (pending.operation === 'delete') await this.projects.deleteProject(pending.workspaceId)
+    if (pending.operation === 'delete') {
+      this.peers.revoke(pending.workspaceId)
+      await this.projects.deleteProject(pending.workspaceId)
+    }
     await this.setState({ ...state, pendingMutation: undefined })
   }
 

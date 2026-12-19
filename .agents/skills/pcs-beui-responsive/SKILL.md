@@ -1,9 +1,11 @@
 ---
-name: dsh-responsive-ui
-description: Use when designing, implementing, or reviewing responsive client layouts, mobile and touch detection, text truncation, title wrapping, icon-only controls, mobile hover, tooltips and keyboard behavior, and focus during width changes in DeepSeek Harness.
+name: pcs-beui-responsive
+description: Use when designing, implementing, or reviewing responsive client layouts, mobile and touch detection, text truncation, title wrapping, icon-only controls, mobile hover, tooltips and keyboard behavior, and focus during width changes in PCS BeUI controls.
 ---
 
-# Responsive client UI
+# Responsive PCS BeUI
+
+Test the actual PCS profile with the sidebar open and closed. Verify the BeUI prompt grip keeps its opposite corner fixed, model effort rows remain reachable on the right, the context panel fits the viewport and voice actions survive narrow widths. Test reduced motion, touch and keyboard navigation. Resize during an open interaction and check focus and the draft again.
 
 ## 1. Minimum viewport
 

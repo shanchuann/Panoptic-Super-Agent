@@ -2,7 +2,8 @@
   min-width: 0;
 }
 
-:global([data-pcs-frame]) .root {
+/* Searchable folded groups keep a layout box even while their children are hidden. */
+:global([data-pcs-frame]) .root:where(:not([hidden], [data-chat-motion='collapse'])) {
   border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-lg);
   padding: 6px 10px;

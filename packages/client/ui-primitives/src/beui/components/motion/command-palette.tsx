@@ -418,6 +418,7 @@ export function CommandPalette({
                 ref={panelRef}
                 tabIndex={-1}
                 role="dialog"
+                data-pcs-command-palette=""
                 aria-modal="true"
                 aria-label={t("dialog")}
                 initial={{ opacity: 0, y: reduce ? 0 : -DROP_PX }}

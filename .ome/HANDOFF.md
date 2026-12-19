@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+A-001 已完成[本机只读评审联调](evidence/C-002c/pcs-peer-review-next.md)。授权和手动转交均绑定项目任务、Run 和审计。[P3 暂停在系统隔离验证](evidence/C-002c/pcs-peer-review-write.md)。当前适配器不会强制只读，请勿注册不可信程序。[P3.1 未通过](evidence/C-002c/pcs-peer-isolation-p3-1.md)，暂停 P3.2 至 P3.6，不开放外部动作。提案代执行路线待维护者决定。主队列优先收尾 [P-002](evidence/P-002/README.md)，确认绑定到任务和计划修订，拒绝、取消、重启和过期后须阻止提前执行。dsh 缺少 headless 凭据。
+
 PR #134 已合入 main。团队群聊、Lead 与成员会话切换和审批反馈的验收见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 
 依据 DEC-40，PCS Web 使用[统一入口和路由](evidence/C-001/pcs-router.md)。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M4 本地验收已完成：Host 阻止重叠写域任务同时进入进行中状态，并为拒绝写入项目审计；C-002c 八项判据的证据交叉表见 [最终验收](evidence/C-002c/final-acceptance.md)，M4 测试与门禁结果见 [M4 写域治理验证](evidence/C-002c/m4-write-scope.md)。PR #126 已合入 main（`b13bfea2`）。M5 的具体方案、提示词、命令与随机顺序见 [预注册方案](evidence/C-002a/M5-preregistration.md)；基线检查见 [命令输出](evidence/C-002a/M5-command-baseline.txt)。隔离 Host 预检和零请求 dry run 均通过；每轮独立重建。正式驱动尚未验收，未发出试验提示。见 [M5 启动前检查](evidence/C-002a/m5-preflight-2026-12-10.md)。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。

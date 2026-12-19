@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-experimental-client-ui-agent-team
 
+Select Continue chat or One-time task on a local agent to address it in the shared composer. Collaborate addresses the author and one approved reviewer in the same draft. The Host delivers the message to its mailbox without invoking the project model.
+
 English | [中文](README.zh.md)
 
 ## Summary

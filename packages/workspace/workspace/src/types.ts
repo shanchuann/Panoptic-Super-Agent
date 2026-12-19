@@ -37,6 +37,34 @@ export const projectChildClosure = 'project-child-closure'
 /** Execution presets supported by the project workbench. */
 export type ProjectTeamPermission = 'workspace-write' | 'danger-full-access'
 
+/** A local peer has a workspace mailbox independent of the project Session. */
+export interface PeerSnapshot {
+  readonly agents: readonly {
+    readonly id: string
+    readonly name: string
+    readonly canReview?: boolean
+    readonly status: 'available' | 'idle' | 'busy' | 'offline'
+  }[]
+  readonly messages: readonly {
+    readonly id: string
+    readonly from: string
+    readonly to: string
+    readonly type: string
+    readonly at: number
+    readonly text: string
+    readonly correlationId: string
+    readonly reviewer?: string
+  }[]
+}
+
+/** Only the owner can register installed adapters or submit a task. */
+export type PeerCommand =
+  | { readonly kind: 'review-peer'; readonly peer: string; readonly reviewer: string; readonly text: string }
+  | { readonly kind: 'forward-peer'; readonly peer: string; readonly messageId: string }
+  | { readonly kind: 'register-peer'; readonly peer: string }
+  | { readonly kind: 'disconnect-peer'; readonly peer: string }
+  | { readonly kind: 'message-peer'; readonly peer: string; readonly text: string; readonly persistent: boolean }
+
 /** Project owner actions supported by the collaboration workbench. */
 export type ProjectTeamCommand =
   | {
