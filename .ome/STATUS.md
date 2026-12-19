@@ -1,7 +1,7 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
-- **本机智能体协作**已用 Codex 和 Claude Code 完成[真实只读评审与项目归属验证](evidence/C-002c/pcs-peer-review-next.md)。[P3 隔离实测](evidence/C-002c/pcs-peer-review-write.md)未通过。现有只读参数不能限制不可信程序，Windows 只读沙箱仍允许启动子进程。未开放外部执行授权。M5 为 0/18。
-- **端侧主线**已完成 P-005 运行守卫。P-002 先交付[问询和计划审阅交互](evidence/P-002/README.md)，确认与执行的绑定仍待验收。
+- **本机智能体协作**已用 Codex 和 Claude Code 完成[真实只读评审与项目归属验证](evidence/C-002c/pcs-peer-review-next.md)。[P3 隔离实测](evidence/C-002c/pcs-peer-review-write.md)未通过。[P3.1 单进程实验](evidence/C-002c/pcs-peer-isolation-p3-1.md)拦住测试写入和进程创建，但 Codex 未完成请求。产品只读参数不能隔离不可信程序。未开放外部执行授权。M5 为 0/18。
+- **端侧主线**已完成 P-005 运行守卫。主队列回到 P-002，已交付[问询和计划审阅交互](evidence/P-002/README.md)，确认与执行的绑定仍待验收。
 - **协作工作台对话与审批**随 PR #134 合入 main。DEC-40 将协作接入 PCS Web，参见[路由验证](evidence/C-001/pcs-router.md)。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 - 日期：2026-12-18
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）

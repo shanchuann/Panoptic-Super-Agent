@@ -2,7 +2,7 @@
 
 ## 当前状态
 
-A-001 已完成[本机只读评审联调](evidence/C-002c/pcs-peer-review-next.md)。授权和手动转交均绑定项目任务、Run 和审计。[P3 暂停在系统隔离验证](evidence/C-002c/pcs-peer-review-write.md)。当前适配器不会强制只读，请勿注册不可信程序。先补全进程树的系统限制和受限认证，再复测文件及子进程拒绝。通过后再接入项目审批、P-003 和恢复，不放行外部写入或命令。dsh 缺少 headless 凭据。
+A-001 已完成[本机只读评审联调](evidence/C-002c/pcs-peer-review-next.md)。授权和手动转交均绑定项目任务、Run 和审计。[P3 暂停在系统隔离验证](evidence/C-002c/pcs-peer-review-write.md)。当前适配器不会强制只读，请勿注册不可信程序。[P3.1 未通过](evidence/C-002c/pcs-peer-isolation-p3-1.md)，暂停 P3.2 至 P3.6，不开放外部动作。提案代执行路线待维护者决定。主队列优先收尾 [P-002](evidence/P-002/README.md)，确认绑定到任务和计划修订，拒绝、取消、重启和过期后须阻止提前执行。dsh 缺少 headless 凭据。
 
 PR #134 已合入 main。团队群聊、Lead 与成员会话切换和审批反馈的验收见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 
