@@ -246,6 +246,25 @@ describe('FileSystemSkillProvider', () => {
     expect((await ctx.skills.get('runtime-name', { cwd: project }))?.description).toBe('Runtime wins')
   })
 
+  it('discovers the repository PCS workflows and preserves manual invocation policy', async () => {
+    const home = await tempDir('pcs-repository-skills')
+    const agentsHome = join(import.meta.dirname, '../../../../.agents')
+    const ctx = await setupLocal(home, { agentsHome })
+    try {
+      const listed = await ctx.skills.list()
+      const expected = (await readdir(join(agentsHome, 'skills'))).filter(name => name.startsWith('pcs-')).sort()
+      expect(listed.map(skill => skill.name).filter(name => name.startsWith('pcs-')).sort()).toEqual(expected)
+      expect(await ctx.skills.get('pcs-translate-docs')).toMatchObject({
+        invocation: { modelInvocable: false, userInvocable: true },
+      })
+      expect(await ctx.skills.get('pcs-pr-description')).toMatchObject({
+        invocation: { modelInvocable: true, userInvocable: false },
+      })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('parses flat skills and filters invalid skills from the invocation-neutral listing', async () => {
     const home = await tempDir('skill-flat')
     const root = join(home, '.dsh/skills')

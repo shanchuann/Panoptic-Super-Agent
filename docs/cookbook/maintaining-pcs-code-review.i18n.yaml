@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for maintaining-pcs-code-review.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/cookbook/maintaining-pcs-code-review.md
+/maintaining-the-pcs-code-review-skill:
+  en: 37e7f6d5e89c426c
+  zh: 30c92d444eeed10c
+/maintaining-the-pcs-code-review-skill/select-evidence:
+  en: d84ea57db7c4d7f4
+  zh: 303889a0e41b6df0
+/maintaining-the-pcs-code-review-skill/choose-the-owner:
+  en: 79ab6a5ac8a7349e
+  zh: 92ced8377d96068e
+/maintaining-the-pcs-code-review-skill/verify-the-change:
+  en: d6b54c6ca2d2aa94
+  zh: 9f1ed78dd33bddc7

@@ -20,4 +20,4 @@ description: "Panoptic Super 维护者手动管理 Issue 与拉取请求的约�
 
 ## 验证
 
-执行 [dsh-pre-push-checks](../../.agents/skills/dsh-pre-push-checks/SKILL.md)选择的本地检查，再查看 PR 的检查与评审状态。[CI 策略](../../.ome/CI-POLICY.md)记录本仓库运行器和运行时选择。
+执行 [pcs-pre-push-checks](../../.agents/skills/pcs-pre-push-checks/SKILL.md)选择的本地检查，再查看 PR 的检查与评审状态。[CI 策略](../../.ome/CI-POLICY.md)记录本仓库运行器和运行时选择。
