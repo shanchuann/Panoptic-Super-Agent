@@ -16,21 +16,27 @@ async function fixture() {
     id: SessionId('primary'), ctx, status: 'running', cancel,
   }
   const agent = live as Agent
+  const planBlock = vi.fn<() => string | undefined>(() => undefined)
+  const recordDenial = vi.fn(async () => {})
   const guardRun = vi.fn(async () => false)
   ctx.provide('workspaceRegistry', {
     get: () => ({ path: 'project' }),
     projects: {
-      ownerOf: () => id, planRevision: () => 0, readProject: () => undefined, pending: () => [],
+      planBlock, recordDenial, recoverPlanReview: async () => {}, ownerOf: () => id,
+      planRevision: () => 0, readProject: () => undefined, pending: () => [],
       interruptRuns: async () => {}, guardRun,
     },
   } as never)
   const register = () => () => {}
-  ctx.provide('tools', { register } as never)
+  ctx.provide('tools', { register, executable: () => ({}) } as never)
   ctx.provide('systemPrompt', {
     section: register, context: register,
     getSectionOrder: () => 0, getContextOrder: () => 0,
   } as never)
-  ctx.provide('sessionQuery', {} as never)
+  ctx.provide('sessionQuery', { observeSession: async () => ({
+    events: [{ type: 'tool/call', seq: 1, data: { turn: 3, step: 2, callId: 'root' } }], [Symbol.dispose]() {},
+  }) } as never)
+  ctx.provide('sessions', { flush: async () => true } as never)
   ctx.provide('fs', {} as never)
   ctx.provide('workingDirectory', {} as never)
   await installProjectConversation(ctx, agent)
@@ -38,7 +44,7 @@ async function fixture() {
     modelSelection: { provider: 'fixture', model: 'model' },
     messages: [], turn: 3, step: 2, signal: controller.signal,
   }, async () => ({ kind: 'enter', messages: [] }))
-  return { ctx, controller, agent, id, enter, guardRun, cancel }
+  return { planBlock, recordDenial, ctx, controller, agent, id, enter, guardRun, cancel }
 }
 
 it('cancels the model step with the project-limit reason after the workspace guard settles', async () => {
@@ -72,4 +78,23 @@ it('declines a tool body at dispatch when the deadline passed after preparation'
   expect(guardRun).toHaveBeenLastCalledWith(id, { sessionId: agent.id, turn: 3, step: 2 }, 'tool')
   expect(cancel).toHaveBeenCalledExactlyOnceWith({ kind: 'hook', reason: 'project-limit' }, { keepInbox: true })
   expect(next).not.toHaveBeenCalled()
+})
+
+it.each(['write', 'edit', 'shell', 'run_code', 'unknown_effect'])('guards native and PTC %s before approval and again at dispatch', async (name) => {
+  const { ctx, agent, controller, planBlock, recordDenial, enter } = await fixture()
+  await enter()
+  for (const parent of [undefined, {}]) {
+    const exec = { name, parent, agent, signal: controller.signal, rootCallId: 'root' } as never
+    const approve = vi.fn(async () => ({ kind: 'allow' as const }))
+    const body = vi.fn(async () => ({ isError: false as const, value: null, content: [] }))
+    planBlock.mockReturnValue('plan-review.pending')
+    await expect(ctx.waterfall('tools/pre-execute', exec, approve)).resolves.toMatchObject({ kind: 'deny' })
+    expect(approve).not.toHaveBeenCalled()
+    planBlock.mockReturnValue('plan-review.expired')
+    await expect(ctx.waterfall('tools/execute', exec, body)).resolves.toMatchObject({
+      isError: true, error: { info: { code: 'PROJECT_PLAN_REQUIRED' } },
+    })
+    expect(body).not.toHaveBeenCalled()
+  }
+  expect(recordDenial).toHaveBeenCalledTimes(4)
 })

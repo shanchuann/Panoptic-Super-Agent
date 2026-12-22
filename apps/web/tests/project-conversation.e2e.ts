@@ -132,13 +132,22 @@ const recoveryPlan = { name: 'project_plan', args: {
 } }
 const startTask = { name: 'project_task', args: { action: 'start', revision: 1, step: 0 } }
 
+function acceptFixturePlan(host: WebScaffold) {
+  host.ctx.effect(() => host.ctx.on('user-questions/request', (request, next) => {
+    const item = request.questions[0]
+    if (item?.intent?.kind !== 'plan-review' || !item.id.startsWith('project-plan-')) return next()
+    return Promise.resolve({ answers: [{ id: item.id, selected: [item.intent.approve] }] })
+  }, { prepend: true }))
+}
+
 async function bootProjectFixture(
-  adapter: ProjectAdapter, world?: { workspaceCwd: string; persistenceRoot: string }, extraOverlayPath?: string,
+  adapter: ProjectAdapter, world?: { workspaceCwd: string; persistenceRoot: string }, extraOverlayPath?: string, interactive = false,
 ) {
   const host = await launchWebScaffold({
     panoptic: true, ...(world === undefined ? {} : { world }), ...(extraOverlayPath === undefined ? {} : { extraOverlayPath }),
   })
   try {
+    if (!interactive) acceptFixturePlan(host)
     host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
     await host.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
     return host
@@ -194,19 +203,75 @@ it('keeps the newer plan when the previous model request returns late', async ()
   expect(JSON.stringify(adapter.requests[1]?.messages)).toContain('review-against-current-plan')
 }, 90_000)
 
+it('routes literal PTC plan controls through review without evaluating an early program', async () => {
+  const program = (code: string) => ({ name: 'run_code', args: { code, description: 'Check the project plan' } })
+  const adapter = new ProjectAdapter([
+    program('return await tools.project_plan(' + JSON.stringify(recoveryPlan.args) + ')'),
+    program('return await tools.write({"file_path":"early.txt","content":"early"})'),
+    program('return await tools.project_task(' + JSON.stringify(startTask.args) + ')'),
+    'Ready to work.',
+  ])
+  const host = await launchWebScaffold({ panoptic: true, agentPresets: { default: 'ptc' } })
+  onTestFinished(() => host.close())
+  acceptFixturePlan(host)
+  host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
+  await host.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'PTC project')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const turn = submitProjectFixture(host, sessionId, 'Review the task order.')
+  await turn.accepted
+  await turn.settled
+  const state = host.ctx.workspaceRegistry.projects.readProject(workspace.id)
+  expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'plan-review.approved' }))
+  expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'authority.denied', target: 'run_code' }))
+  expect(state?.runs).toHaveLength(1)
+  expect(state?.operations).toHaveLength(0)
+  await expect(stat(join(workspace.path, 'early.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+}, 90_000)
+
+it('refuses an automatic plan without allowing a follow-up task or write', async () => {
+  const adapter = new ProjectAdapter([
+    recoveryPlan, startTask, { name: 'write', args: { file_path: 'early.txt', content: NOTE } }, 'Stopped.',
+  ])
+  const host = await bootProjectFixture(adapter, undefined, undefined, true)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Project refusal')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  await page.goto(host.authenticatedUrl)
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await writeComposerDraft(page, composer, 'Propose a handoff plan.')
+  const settled = host.whenTurnSettled(60_000)
+  void settled.catch(() => { /* Awaited below on the success path. */ })
+  await composer.press('Enter')
+  await page.locator('[data-plan-review-key]').getByRole('button', { name: 'Refuse', exact: true }).click({ timeout: 15_000 })
+  expect(await settled).toBe(sessionId)
+  const state = host.ctx.workspaceRegistry.projects.readProject(workspace.id)
+  expect(state).toMatchObject({ tasks: [], runs: [], plans: [], operations: [] })
+  expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'plan-review.declined', actor: 'local-owner' }))
+  for (const target of ['project_task', 'write']) {
+    expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'authority.denied', target }))
+  }
+  await expect(stat(join(workspace.path, 'early.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+}, 90_000)
+
 it('answers a project clarification and opens the existing plan review without redundant operation prompts', async () => {
   const brief = '# Delivery review\n\nGoal: save the handoff.\n\nConstraints: use plain text.\n\nExclusions: no deployment.\n\nAcceptance: the handoff file contains the agreed text.'
   const adapter = new ProjectAdapter([
     { name: 'ask_user_question', args: { questions: [{
       id: 'delivery', question: 'Which delivery format?', options: [{ label: 'Plain text' }, { label: 'JSON' }],
     }] } },
+    { name: 'write', args: { file_path: 'early.txt', content: NOTE } },
     { name: 'exit_plan_mode', args: { plan: brief } },
+    { name: 'write', args: { file_path: 'early.txt', content: NOTE } },
     recoveryPlan,
     startTask,
     { name: 'write', args: { file_path: 'handoff.txt', content: NOTE } },
     'The handoff is saved.',
   ])
-  const host = await bootProjectFixture(adapter)
+  const host = await bootProjectFixture(adapter, undefined, undefined, true)
   onTestFinished(() => host.close())
   const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Project intake')
   const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
@@ -234,6 +299,11 @@ it('answers a project clarification and opens the existing plan review without r
   expect(host.ctx.workspaceRegistry.projects.context(workspace.id).plan).toBeUndefined()
   const output = join(workspace.path, 'handoff.txt')
   await expect(stat(output)).rejects.toMatchObject({ code: 'ENOENT' })
+  await expect.poll(() => host.ctx.workspaceRegistry.projects.readProject(workspace.id)?.audit.at(-1)?.action,
+    { timeout: 12_000 }).toBe('plan-review.pending')
+  await review.getByText('Project plan 1', { exact: true }).first().waitFor({ timeout: 10_000 })
+  await expect(stat(join(workspace.path, 'early.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  expect(host.ctx.workspaceRegistry.projects.listTasks(workspace.id)).toHaveLength(0)
   await approve.click()
   expect(await settled).toBe(sessionId)
   expect(await readFile(output, 'utf8')).toBe(NOTE)
@@ -538,6 +608,7 @@ it('reuses the project conversation across Host boots and reconciles a missing w
   const adapter = new ProjectAdapter(recoveryTurns)
   const boot = async (): Promise<WebScaffold> => {
     const host = await launchWebScaffold({ world })
+    acceptFixturePlan(host)
     host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
     await host.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
     return host
@@ -609,7 +680,7 @@ it('reuses the project conversation across Host boots and reconciles a missing w
         expect((await stat(filePath)).mtimeMs).toBe(writtenAt)
         using observation = await restarted.ctx.sessionQuery.observeSession(first.sessionId)
         expect(observation.events.some(event => event.type === 'tool/result'
-          && event.data.error?.code === 'PROJECT_WRITE_ALREADY_VERIFIED')).toBe(true)
+          && event.data.error?.code === 'PROJECT_PLAN_REQUIRED')).toBe(true)
         expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('Keep the note unchanged')
         expect(JSON.stringify(adapter.requests.at(-1)?.messages)).toContain('verified-file')
         expect(restarted.ctx.workspaceRegistry.projects.context(workspace.id).plan).toEqual(plan)
@@ -1265,6 +1336,7 @@ it('previews a project node, opens its read-only history, and sends a reference 
   const workspace = await scaffold.ctx.workspaceRegistry.create(projectDir)
   const projects = scaffold.ctx.workspaceRegistry.projects
   const adapter = new ProjectAdapter()
+  acceptFixturePlan(scaffold)
   scaffold.ctx.effect(() => scaffold.ctx.llm.registerAdapter([PROVIDER], adapter))
   await scaffold.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] })

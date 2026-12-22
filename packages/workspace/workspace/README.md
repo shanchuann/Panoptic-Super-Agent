@@ -89,7 +89,7 @@ Workspace registration does not establish ownership of its directory. A future d
 
 PCS can reserve a primary Session for a workspace. The project registry persists either the eligible Session supplied by the first caller or a new identity. Concurrent opens of the same workspace share the reservation.
 
-Use `planRevision(id)` before requesting a plan and pass that revision to `plan`. Zero means no current plan. A stale revision rejects the request before child closure and again at commit. Replaying an accepted tool call returns its original plan.
+Pass the captured `planRevision(id)` to `reviewPlan` for Session proposals. The audit binds owner consent to the workspace, source call, ordered content and revision. The review expires after `maxRunDurationMs` from proposal. Reopening interrupts unanswered reviews. Trusted local callers without a Session can use `plan`. Zero means no current plan. A stale revision rejects the request before child closure and again at commit. Replayed Session proposals are rejected. Offline replay returns the saved plan.
 
 The project registry stores the execution ledger and one current checkpoint per Run in the v1 project file. An unresolved dispatch blocks additional effects until a saved result, a verified file state, or an approved review resolves it. Checkpoints retain references to the last tool result, outstanding operations, artifact versions, and approvals. An identical checkpoint skips storage. When a new Run registers unchanged contents, it links to the existing artifact version without changing the version’s original Run. A reopened primary conversation marks its interrupted attempts failed and keeps their checkpoints for recovery.
 

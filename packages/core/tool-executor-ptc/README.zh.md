@@ -46,6 +46,8 @@ kind: "package-reference"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
+启用 `project_plan` 时，单次问询、检查、计划或任务调用（例如 `return await tools.project_task({"action":"start","revision":1,"step":0})`）走嵌套策略和日志，不执行程序文本。附加语句或提权参数不符合条件。
+
 <details>
 <summary>实现细节——点击展开</summary>
 

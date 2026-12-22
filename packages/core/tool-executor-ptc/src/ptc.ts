@@ -19,7 +19,7 @@ import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-working-directory'
 import type {} from '@deepseek-ai/dsh-sandbox-policy'
 import { deepFreeze, snapshotJsonValue, type JsonValue } from '@deepseek-ai/dsh-util-values'
-import { defineTool, parameterSchemaSpecToJsonSchema, RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
+import { defineTool, parameterSchemaSpecToJsonSchema, projectControlCall, RUN_CODE_NAME } from '@deepseek-ai/dsh-tools'
 import type { ToolExecutionPipeline } from '@deepseek-ai/dsh-tools/pipeline'
 import { toolErrorMessage } from '@deepseek-ai/dsh-tools/pipeline'
 import { scopeTarget } from '@deepseek-ai/dsh-scope'
@@ -656,6 +656,12 @@ export function createRunCodeTool(
         try {
           let result: PtcRunResult
           try {
+            const control = functions.project_plan === undefined ? undefined : projectControlCall(exec.arguments)
+            if (control !== undefined) {
+              const invoke = functions[control.name]
+              if (invoke === undefined) throw new Error('Project control tool unavailable: ' + control.name)
+              return { logs: [], result: await invoke(control.args) }
+            }
             if (exec.agent !== undefined) {
               const agent = exec.agent
               let runtimes = stateOwners.get(agent)

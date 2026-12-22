@@ -48,6 +48,7 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
   const decide = (label: string): void => {
     settle(() => pending.answer({ answers: [{ id: review.id, selected: [label] }] }), pending.snapshot().channel === 'rpc')
   }
+  const refusal = review.id.startsWith('project-plan-') ? review.decline : undefined
   const summary = useMemo(() => {
     const title = extractMarkdownPlainText(review.plan, { mode: 'first-line' })
     const description = extractMarkdownPlainText(review.plan, { mode: 'first-paragraph' })
@@ -71,6 +72,11 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
         <div className={css.footer}>
           <div className={css.feedback} role="status">{error}</div>
           <div className={css.actions}>
+            {refusal !== undefined && (
+              <Button variant="outline" disabled={busy} onClick={() => { decide(refusal.label) }}>
+                {t('plan.decline')}
+              </Button>
+            )}
             <Button
               variant="outline" className={css.discuss} icon={<IconEditOutlineRegular size={14} />}
               disabled={busy} onClick={() => { settle(() => pending.dismiss()) }}

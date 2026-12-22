@@ -1,6 +1,6 @@
 /** Persistent project data associated with a Workspace and its primary conversation. */
 
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { z } from 'zod'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
@@ -39,6 +39,40 @@ const domainSpec = defineDomain({
 
 function currentPlanOf(record: ProjectRecord | undefined): ProjectPlan | undefined {
   return record?.plans.findLast(item => item.sourceSessionId === undefined || item.sourceSessionId === record.sessionId)
+}
+
+type Draft = z.infer<typeof draftPlan>
+type ReviewOutcome = 'approved' | 'declined' | 'cancelled'
+type Review = { key: string; revision: number; expiresAt: number; signal: AbortSignal }
+
+function lastReview(record: ProjectRecord) {
+  return record.audit.findLast(row => row.action.startsWith('plan-review.') && row.sessionId === record.sessionId)
+}
+
+function planKey(id: WorkspaceId, revision: number, seq: number, draft: Draft): string {
+  return createHash('sha256').update(JSON.stringify([id, revision, seq, draftPlan.parse(draft)])).digest('hex')
+}
+
+function reviewBlock(id: WorkspaceId, record: ProjectRecord, now: number, task?: ProjectTask): string | undefined {
+  const plan = currentPlanOf(record)
+  const parent = task?.teamTask === undefined ? task : requireTask(record, task.teamTask.parentTaskId, 'running')
+  if (parent?.plan !== undefined && parent.plan.revision !== plan?.revision) return 'review-against-current-plan'
+  const row = lastReview(record)
+  if (row === undefined) {
+    if (plan !== undefined && record.tasks.some(item => item.plan?.revision === plan.revision
+      && item.sessionId === record.sessionId && item.status !== 'done')) return 'plan-review.required'
+    return
+  }
+  if (row.action !== 'plan-review.approved') return row.action
+  if (plan === undefined || row.actor !== 'local-owner' || row.target !== planKey(id, plan.revision, plan.fromSeq, plan)) return 'plan-review.changed'
+  const steps = record.tasks.filter(item => item.plan?.revision === plan.revision)
+  if (steps.length !== plan.steps.length || !steps.every((item, index) => item.plan?.step === index
+    && item.projectId === id && item.sessionId === record.sessionId && item.commandId === row.commandId
+    && item.id === ['plan', plan.revision, index].join('-') && item.title === plan.steps[index]?.title
+    && item.acceptance.length === 1 && item.acceptance[0] === plan.steps[index]?.acceptance)) return 'plan-review.changed'
+  if (task === undefined && steps.every(item => item.status === 'done')) return
+  if (now < row.at || !(now < Number(row.reason))) return 'plan-review.expired'
+  if (parent !== undefined && parent.plan === undefined) return 'plan-task-required'
 }
 
 type ChildClosure = (parentId: ProjectTaskId) => Promise<void>
@@ -448,6 +482,10 @@ export class ProjectRegistry {
         : current.runs.filter(run => run.executor === executor && run.status === 'running')
       if (matching.length > 1) throw new ProjectCommandError('running', 'pending', 'run-attribution-ambiguous')
       const runId = intent.runId ?? matching[0]?.id
+      if (lastReview(current) !== undefined && runId !== undefined && executor !== undefined
+        && requireRun(current, runId, 'pending').executor !== executor) {
+        throw new ProjectCommandError('inactive', 'pending', 'run-executor-mismatch')
+      }
       if (intent.teamActor?.role === 'member') {
         const run = runId === undefined ? undefined : requireRun(current, runId, 'pending')
         if (run === undefined || run.sessionId !== intent.teamActor.sessionId
@@ -457,6 +495,10 @@ export class ProjectRegistry {
       }
       if (runId !== undefined && requireRun(current, runId, 'pending').status !== 'running') {
         throw new ProjectCommandError('inactive', 'pending', 'run-not-executing')
+      }
+      // Recovery imports a pre-existing receipt without a live dispatch identity.
+      if (intent.callId !== undefined || executor !== undefined || runId !== undefined || intent.expectedFile === undefined) {
+        this.requireReviewedRun(id, current, runId)
       }
       const operation = { ...structuredClone(intent), ...(runId === undefined ? {} : { runId }), state: 'pending' as const }
       return { ...current, operations: [...current.operations, operation] }
@@ -490,6 +532,7 @@ export class ProjectRegistry {
       if (operation?.state !== 'pending' || operation.callId === undefined) {
         throw new ProjectCommandError(operation?.state ?? 'absent', 'executing', 'intent-required')
       }
+      this.requireReviewedRun(id, current, operation.runId)
       return replaceOperation(current, { ...operation, state: 'executing', startedAt: Date.now() })
     })
   }
@@ -712,6 +755,110 @@ export class ProjectRegistry {
 
 
   /**
+   * Require an owner decision before any effect in the planning batch.
+   * @param id - Workspace identity.
+   * @param sessionId - Primary conversation.
+   * @param seq - Plan mode entry or proposal event in that conversation.
+   */
+  async requirePlanReview(id: WorkspaceId, sessionId: SessionId, seq: number): Promise<void> {
+    const command = { commandId: sessionId + ':' + String(seq), actor: 'host', correlationId: sessionId, sessionId }
+    await this.change(id, command, 'plan', id, (current) => {
+      const prior = lastReview(current)
+      if (current.sessionId !== sessionId || prior?.action === 'plan-review.pending'
+        || current.audit.some(row => row.action === 'plan-review.required' && row.commandId === command.commandId)) return [current, undefined]
+      return [appendAudit(current, command, 'plan-review.required', id, undefined, prior?.to ?? '0'), undefined]
+    })
+  }
+
+  /**
+   * Close a review whose live question disappeared with the primary Host.
+   * @param id - Workspace identity.
+   */
+  async recoverPlanReview(id: WorkspaceId): Promise<void> {
+    await this.updateExecution(id, (current) => {
+      const row = lastReview(current)
+      if (row?.action !== 'plan-review.pending') return current
+      return appendAudit(current, { ...localCommand(row.commandId), actor: 'host', sessionId: current.sessionId },
+        'plan-review.interrupted', row.target, row.from, row.to, 'review-again-after-restart', this.now())
+    })
+  }
+
+  /**
+   * Return the persistent reason a project effect cannot run.
+   * @param id - Workspace identity.
+   * @param executor - Session about to act.
+   * @returns A rejection code, or undefined for admitted work.
+   */
+  planBlock(id: WorkspaceId, executor: SessionId): string | undefined {
+    const current = this.visibleRecord(id)
+    if (current === undefined) return 'project-unavailable'
+    const reason = reviewBlock(id, current, this.now())
+    if (reason !== undefined || lastReview(current) === undefined) return reason
+    const revision = currentPlanOf(current)?.revision
+    if (!current.tasks.some(task => task.plan?.revision === revision && task.status !== 'done')) return
+    const run = current.runs.find(item => item.sessionId === executor && item.status === 'running')
+    if (run === undefined) return 'start-confirmed-task-first'
+    return reviewBlock(id, current, this.now(), requireTask(current, run.taskId, 'running'))
+  }
+
+  /**
+   * Reserve a unique review before asking the owner. Commit only its captured draft.
+   * @param id - Workspace identity.
+   * @param draft - Ordered titles, checks and constraints presented together.
+   * @param fromSeq - Durable tool call in the primary Session.
+   * @param command - Proposing Agent and step.
+   * @param base - Revision at model request time.
+   * @param signal - Cancellation of the originating tool.
+   * @param ask - Existing owner question channel.
+   * @param closeChildren - Optional approved child closure.
+   * @returns The atomically confirmed plan and task revision.
+   */
+  async reviewPlan(id: WorkspaceId, draft: Draft, fromSeq: number, command: ProjectCommand, base: number,
+    signal: AbortSignal, ask: (proposal: Draft, revision: number, deadline: number) => Promise<ReviewOutcome>,
+    closeChildren?: ChildClosure): Promise<ProjectPlan> {
+    const snapshot = draftPlan.parse(draft)
+    const review = await this.change(id, command, 'plan', id, (current) => {
+      if (current.sessionId !== command.sessionId || command.actor !== current.sessionId
+        || base !== (currentPlanOf(current)?.revision ?? 0)) {
+        throw new ProjectCommandError('stale', 'revise', 'review-against-current-plan')
+      }
+      const last = lastReview(current)
+      if (last?.action === 'plan-review.pending' || current.audit.some(row => row.action === 'plan-review.pending'
+        && row.sessionId === current.sessionId && row.commandId === command.commandId)
+        || current.plans.some(plan => plan.fromSeq === fromSeq && plan.sourceSessionId === undefined)) {
+        throw new ProjectCommandError('pending', 'revise', 'request-new-proposal')
+      }
+      if (current.runs.some(run => isActiveRun(run.status) && requireTask(current, run.taskId, 'revise').plan !== undefined)) {
+        throw new ProjectCommandError('running', 'revise', 'finish-active-plan-runs')
+      }
+      const revision = Math.max(current.plans.at(-1)?.revision ?? 0, Number(last?.to ?? 0)) + 1
+      const key = planKey(id, revision, fromSeq, snapshot)
+      const at = this.now()
+      const expiresAt = at + this.limits.maxRunDurationMs
+      return [appendAudit(current, command, 'plan-review.pending', key, String(base), String(revision), String(expiresAt), at),
+        { key, revision, expiresAt }]
+    })
+    let outcome: ReviewOutcome = 'cancelled'
+    try {
+      signal.throwIfAborted()
+      outcome = await ask(structuredClone(snapshot), review.revision, review.expiresAt)
+      if (outcome !== 'approved') throw new ProjectCommandError('pending', 'revise', 'plan-review.' + outcome)
+      return await this.savePlan(id, snapshot, fromSeq, command, closeChildren, base, { ...review, signal })
+    } catch (error) {
+      await this.updateExecution(id, (current) => {
+        const row = lastReview(current)
+        if (row?.action !== 'plan-review.pending' || row.target !== review.key) return current
+        const at = this.now()
+        const state = at >= review.expiresAt ? 'expired' : signal.aborted ? 'cancelled' : outcome === 'approved' ? 'invalid' : outcome
+        const actor = state === 'declined' ? 'local-owner' : 'host'
+        return appendAudit(current, { ...command, actor }, 'plan-review.' + state, row.target, row.from, row.to,
+          error instanceof ProjectCommandError ? error.reason : state, at)
+      })
+      throw error
+    }
+  }
+
+  /**
    * Save a plan and append one goal and ordered tasks as a single project write.
    * @param id - Workspace identity.
    * @param draft - Validated objective, constraints, and ordered tasks.
@@ -723,7 +870,24 @@ export class ProjectRegistry {
    */
   plan(id: WorkspaceId, draft: z.infer<typeof draftPlan>, fromSeq: number,
     command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure, baseRevision?: number): Promise<ProjectPlan> {
+    if (command.sessionId !== undefined) return Promise.reject(new ProjectCommandError('absent', 'plan', 'owner-review-required'))
+    return this.savePlan(id, draft, fromSeq, command, closeChildren, baseRevision)
+  }
+
+  private savePlan(id: WorkspaceId, draft: Draft, fromSeq: number, command: ProjectCommand,
+    closeChildren?: ChildClosure, baseRevision?: number, review?: Review): Promise<ProjectPlan> {
     return this.changeWithChildClosure(id, command, 'plan', id, closeChildren, (current, checkChildren) => {
+      const pending = lastReview(current)
+      if (review !== undefined) {
+        review.signal.throwIfAborted()
+        if (pending?.action !== 'plan-review.pending' || pending.target !== review.key || pending.commandId !== command.commandId
+          || review.key !== planKey(id, review.revision, fromSeq, draft)) {
+          throw new ProjectCommandError('stale', 'revise', 'review-against-current-plan')
+        }
+        if (this.now() < pending.at || this.now() >= review.expiresAt) {
+          throw new ProjectCommandError('expired', 'revise', 'plan-review.expired')
+        }
+      }
       const same = current.plans.find(item => item.sourceSessionId === undefined && item.fromSeq === fromSeq)
       if (same !== undefined) return [current, same]
       const active = new Set(current.runs.filter(run => isActiveRun(run.status)).map(run => run.taskId))
@@ -737,7 +901,7 @@ export class ProjectRegistry {
       if (current.tasks.some(task => task.plan !== undefined && active.has(task.id))) {
         throw new ProjectCommandError('running', 'revise', 'finish-active-plan-runs')
       }
-      const revision = (current.plans.at(-1)?.revision ?? 0) + 1
+      const revision = review?.revision ?? ((current.plans.at(-1)?.revision ?? 0) + 1)
       const next = { ...draftPlan.parse(draft), fromSeq, revision }
       const goal: ProjectGoal = {
         ...command, id: brandString<ProjectGoalId>(randomUUID()), projectId: id, description: draft.goal, status: 'active',
@@ -755,6 +919,8 @@ export class ProjectRegistry {
       })
       let record = appendAudit({ ...current, plans: [...current.plans, next], goals: [...current.goals, goal],
         tasks: [...current.tasks, ...tasks] }, command, 'goal.created', goal.id, undefined, goal.status)
+      if (review !== undefined) record = appendAudit(record, { ...command, actor: 'local-owner' },
+        'plan-review.approved', review.key, String(baseRevision), String(revision), String(review.expiresAt), this.now())
       for (const task of tasks) record = appendAudit(record, command, 'task.created', task.id, undefined, task.status)
       const first = tasks[0]
       if (first === undefined) throw new Error('A validated project plan must have a task')
@@ -948,6 +1114,12 @@ export class ProjectRegistry {
       const current = reassign === undefined ? before : this.releaseTeamAttempt(before, taskId, reassign.command)
       const state = input.initial ?? 'running'
       const task = requireTask(current, taskId, state)
+      const blocked = reviewBlock(id, current, this.now(), task)
+      if (blocked !== undefined) throw new ProjectCommandError(task.status, state, blocked)
+      if (task.plan !== undefined && lastReview(current) !== undefined
+        && (input.executor !== current.sessionId || command.sessionId !== current.sessionId || command.actor !== current.sessionId)) {
+        throw new ProjectCommandError(task.status, state, 'plan-session-mismatch')
+      }
       const active = current.runs.find(run => run.taskId === taskId && isActiveRun(run.status))
       if (task.teamTask !== undefined && (task.teamTask.closeReason !== undefined
         || current.runs.some(run => run.sessionId === command.sessionId && run.taskId !== taskId && isActiveRun(run.status)))) {
@@ -982,6 +1154,16 @@ export class ProjectRegistry {
     const limit = task.limits?.attempts ?? this.limits.maxRetriesPerTask
     const used = current.runs.filter(run => run.taskId === task.id).length
     return Math.max(0, limit - used)
+  }
+
+  private requireReviewedRun(id: WorkspaceId, current: ProjectRecord, runId?: ProjectRunId): void {
+    const run = runId === undefined ? undefined : requireRun(current, runId, 'executing')
+    const blocked = reviewBlock(id, current, this.now(), run && requireTask(current, run.taskId, 'executing'))
+    if (blocked !== undefined) throw new ProjectCommandError('plan', 'executing', blocked)
+    if (lastReview(current) !== undefined && run?.status !== 'running' && current.tasks.some(task =>
+      task.plan?.revision === currentPlanOf(current)?.revision && task.status !== 'done')) {
+      throw new ProjectCommandError('plan', 'executing', 'start-confirmed-task-first')
+    }
   }
 
   private requireAttempt(current: ProjectRecord, task: ProjectTask, to: string): void {
@@ -1058,8 +1240,10 @@ export class ProjectRegistry {
     'queued' | 'provisioning' | 'running' | 'paused'>, command: ProjectCommand): Promise<ProjectRun> {
     return this.change(id, command, 'run', runId, (current) => {
       const run = requireRun(current, runId, to)
-      const next = moveRun(current, run, to, command)
       const task = requireTask(current, run.taskId, to)
+      const blocked = reviewBlock(id, current, this.now(), task)
+      if (to !== 'paused' && blocked !== undefined) throw new ProjectCommandError(run.status, to, blocked)
+      const next = moveRun(current, run, to, command)
       return [to === 'running' && task.status === 'assigned'
         ? moveTask(next.record, task, { to: 'running' }, command).record : next.record, next.run]
     })

@@ -102,6 +102,8 @@ Agent 步骤的并发上限使用 [agent-loop 配置](../agent-loop/README.zh.md
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
+Host 与 PTC 执行器共用 `projectControlCall` 识别参数为严格 JSON 的单次项目控制调用。
+
 <details>
 <summary>实现细节——点击展开</summary>
 

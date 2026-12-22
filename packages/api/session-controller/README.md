@@ -112,7 +112,7 @@ Blockquotes travel as ordinary prompt text without quote metadata. Local submiss
 
 A PCS primary conversation offers `project_plan`, `project_task`, and `project_verify`. Substantial work records an ordered plan, starts a ready task, and verifies it against an inspection that began after its Run started. Once missing inputs are supplied, use `project_task retry` to return a blocked task to ready. Tool results record accepted transitions and structured refusals in the existing Session log. Standalone questions and local edits do not create tasks. The side-effect ledger ties its key to the logged tool call and associates the operation with the executor’s sole running task when available.
 
-The primary conversation captures the current revision before a model step. If another plan wins the race, `project_plan` returns `review-against-current-plan`. Review the latest project state before proposing another revision.
+The primary conversation captures the current revision before a model step. If another plan wins the race, `project_plan` returns `review-against-current-plan`. The owner reviews the ordered task list and checks in the existing question panel. Both explicit planning and automatic proposals use one decision on the ordered draft. Approval leaves plan mode. A prose-only exit cannot authorize execution. The Host checks plan state before tool approval and again at dispatch, including nested calls.
 
 In the primary conversation, answering a clarification or reviewing a plan uses the composer directly. These interactions remain in the Session log and do not create project operation entries. Subsequent actions still require their usual permissions.
 

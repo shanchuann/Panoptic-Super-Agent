@@ -6,12 +6,14 @@ import { relative, sep } from 'node:path'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-user-approval'
+import type {} from '@deepseek-ai/dsh-user-questions'
+import type {} from '@deepseek-ai/dsh-plan-mode'
 import type {} from '@deepseek-ai/dsh-jobs'
 import { HarnessError } from '@deepseek-ai/dsh-llm'
 import { TOOL_NOT_STARTED, TOOL_OUTCOME_UNKNOWN } from '@deepseek-ai/dsh-session'
 import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
-import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, type ToolExecutionSuccess, type ToolRunContext } from '@deepseek-ai/dsh-tools'
+import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, projectControlCall, RUN_CODE_NAME, type ToolExecution, type ToolExecutionSuccess, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
 import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
 import { projectChildClosure, type ProjectTaskId } from '@deepseek-ai/dsh-workspace/types'
@@ -19,7 +21,18 @@ import { projectChildClosure, type ProjectTaskId } from '@deepseek-ai/dsh-worksp
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
-const OWNER_INTERACTION_TOOLS = new Set(['ask_user_question', 'exit_plan_mode'])
+const OWNER_INTERACTION_TOOLS = new Set(['ask_user_question'])
+const CANCEL_TASK = z.object({ action: z.literal('cancel') })
+
+function proposesPlan(name: string, args: string): boolean {
+  if (name !== RUN_CODE_NAME) return name === 'project_plan'
+  try {
+    return projectControlCall(JSON.parse(args))?.name === 'project_plan'
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return false
+  }
+}
 const JOB_QUERIES = new Set(['job_list', 'job_output'])
 const FILE_TOOLS = new Set(['edit', 'write'])
 const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
@@ -87,7 +100,9 @@ const PROJECT_APPROVAL_DISPLAY = { en: 'Review this operation before the project
 const WORK_POLICY = `Work in this project's primary conversation. Use the lightest route that fulfils the request.
 For an explanation, status question, or analysis, answer directly. Inspect files if useful. Do not create a plan or modify files.
 For a clearly authorized, localized change with a straightforward check, make the targeted change and verify it. Skip formal planning and delegation.
+In this workspace, submit project_plan directly for owner review even in /plan mode. Approval leaves plan mode. Do not call exit_plan_mode for a separate prose review.
 For a multi-step request with dependencies, use project_plan to record an ordered plan with a check per task before making changes. Keep the user's constraints. Revise only when the scope or evidence changes. Start each ready task with project_task before working on it. If blocked, name the missing inputs or decisions. Register file deliverables with project_artifact and use project_verify to complete the task with a successful inspection. A recorded check does not imply user acceptance of the project.
+In PTC, send plan, question, task and inspection calls individually as return await tools.name({...}) using strict JSON arguments. The Host dispatches these without evaluating a program.
 Run effectful operations in sequence. Read a file before editing it, use targeted edits, and check the actual result before reporting completion.
 Project attempts have step, duration, and retry limits. A limit stop retains the last checkpoint and artifacts. Explain what finished and inspect it before continuing. If attempts are exhausted, review the evidence with the user before deciding whether to revise the plan.
 Ask a focused question when intent, scope, or authorization is unclear. Keep work in the current project. Use project_remember only when the user explicitly asks you to retain or revoke a decision.
@@ -117,6 +132,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
   await ctx.inject(['systemPrompt', 'tools', 'sessionQuery', 'fs', 'workingDirectory'], async (scope) => {
     let settlements = Promise.resolve()
+    let proposingStep: number | undefined
     let proposedAgainst: number | undefined
     let position: { sessionId: Agent['id']; turn: number; step: number } | undefined
     const receipts = new Map<string, ToolExecutionSuccess['value']>()
@@ -186,6 +202,14 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     }
     scope.on('session/event', (session, event) => {
       if (session.id !== agent.id) return
+      if (!isMember && event.type === 'assistant/message' && event.data.message.content.some(block =>
+        block.type === 'tool-call' && proposesPlan(block.name, block.arguments))) {
+        proposingStep = event.data.step
+        queueSettlement(() => projects.requirePlanReview(projectId, agent.id, event.seq))
+      }
+      if (!isMember && event.type === 'plan/mode' && event.data.active) {
+        queueSettlement(() => projects.requirePlanReview(projectId, agent.id, event.seq))
+      }
       if (event.type === 'tool/result') {
         const { turn, step, message } = event.data
         const value = receipts.get(message.toolCallId)
@@ -303,6 +327,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
     }
     if (!isMember) {
+      await projects.recoverPlanReview(projectId)
       await projects.interruptRuns(projectId, agent.id)
       if (ctx.get('projectTeamIdentity') !== undefined) {
         const record = projects.readProject(projectId)
@@ -342,6 +367,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       await settlements
       signal.throwIfAborted()
       const requested = { sessionId: agent.id, turn, step }
+      proposingStep = undefined
       position = requested
       if (!isMember) proposedAgainst = projects.planRevision(projectId)
       const decision = await next()
@@ -367,7 +393,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       interpolate: false,
       text: () => {
         const state = 'Current project state. Session event numbers identify the source or verification result.\n'
-          + JSON.stringify(projects.context(projectId))
+          + JSON.stringify({ ...projects.context(projectId), executionBlocked: projects.planBlock(projectId, agent.id) })
         const recovery = projects.recoverySummary(projectId)
         if (recovery === undefined) return state
         const progress = recovery.run?.limit === undefined ? ''
@@ -375,6 +401,29 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         return state + '\nProject recovery. Inspect unresolved effects before retrying.' + progress + '\n' + JSON.stringify(recovery)
       },
     }))
+
+    // A program cannot introduce a review halfway through an already approved operation.
+    const controlParents = new Set<ToolExecution['token']>()
+    const literalControl = (exec: ToolExecution) => !isMember && exec.name === RUN_CODE_NAME
+      && scope.tools.executable('project_plan', agent, exec.toolSet) !== undefined && projectControlCall(exec.arguments) !== undefined
+    const checkPlan = async (exec: ToolExecution) => {
+      if (exec.agent?.id !== agent.id || literalControl(exec) || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name)
+        || OWNER_INTERACTION_TOOLS.has(exec.name) || exec.name === 'project_review_operation') return
+      await settlements
+      const mode = scope.get('planMode')?.get(agent)
+      const planning = mode?.active === true || mode?.pending === true
+      if (!isMember && exec.name === 'project_plan' && (exec.parent === undefined || controlParents.has(exec.parent))) return
+      if (!isMember && exec.name === 'project_task' && CANCEL_TASK.safeParse(exec.arguments).success) return
+      const blocked = exec.name === 'exit_plan_mode' || exec.name === 'project_plan' ? 'submit-project_plan-as-a-single-call'
+        : planning ? 'plan-mode-active' : proposingStep !== undefined ? 'review-in-progress' : projects.planBlock(projectId, agent.id)
+      if (blocked === undefined || (blocked === 'start-confirmed-task-first' && exec.name === 'project_task')) return
+      const source = await commandFor(exec.rootCallId)
+      await projects.recordDenial(projectId, source, exec.name, blocked)
+      return {
+        message: 'Project action blocked: ' + blocked + '. Review the ordered tasks and start the confirmed task before changing files.',
+        info: { name: 'ProjectPlanRequired', code: 'PROJECT_PLAN_REQUIRED' },
+      }
+    }
 
     scope.on('tools/pre-execute', async (exec, next) => {
       if (exec.agent?.id === agent.id && isMember && (teamActor()?.role !== 'member' || MEMBER_ADMIN_TOOLS.has(exec.name)
@@ -386,10 +435,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         } }
       }
       if (await checkToolLimit(exec)) return { kind: 'deny', reason: PROJECT_LIMIT_MESSAGE }
+      const refusal = await checkPlan(exec)
+      if (refusal !== undefined) return { kind: 'deny', reason: refusal.message, info: refusal.info }
       const decision = await next()
       if (decision.kind !== 'allow' || exec.agent?.id !== agent.id) return decision
       if (registry.get(projectId) === undefined) return { kind: 'deny', reason: 'project registration was removed' }
-      if (!isMember && OWNER_INTERACTION_TOOLS.has(exec.name)) return decision
+      if (literalControl(exec) || (!isMember && OWNER_INTERACTION_TOOLS.has(exec.name))) return decision
       const forceChildren = ['project_plan', 'project_task', 'project_verify'].includes(exec.name)
         && FORCE_CHILDREN.safeParse(exec.arguments).success
       if (exec.name !== 'project_review_operation' && !forceChildren
@@ -448,6 +499,14 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           error: { message: PROJECT_LIMIT_MESSAGE, info: { name: 'AbortError', code: TOOL_ABORTED_BEFORE_DISPATCH } },
           content: [{ type: 'text', text: PROJECT_LIMIT_MESSAGE }],
         }
+      }
+      const refusal = await checkPlan(exec)
+      if (refusal !== undefined) return {
+        isError: true, error: refusal, content: [{ type: 'text', text: refusal.message }],
+      }
+      if (exec.agent?.id === agent.id && literalControl(exec)) {
+        controlParents.add(exec.token)
+        try { return await next() } finally { controlParents.delete(exec.token) }
       }
       if (exec.parent !== undefined || exec.agent?.id !== agent.id
         || INSPECTION_TOOLS.has(exec.name) || JOB_QUERIES.has(exec.name) || PROJECT_TOOLS.has(exec.name)
@@ -581,7 +640,29 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           throw new HarnessError('Request a fresh project plan before continuing.', 'PROJECT_SOURCE_UNAVAILABLE')
         }
         exec.signal.throwIfAborted()
-        const plan = await projectTool(() => projects.plan(projectId, draft, seq, command, closeChildren, base))
+        const plan = await projectTool(() => projects.reviewPlan(projectId, draft, seq, command, base, exec.signal,
+          async (proposal, revision, expiresAt) => {
+            const questions = scope.get('userQuestions')
+            if (questions === undefined) throw new HarnessError('Open this project with an owner review channel.', 'PROJECT_SOURCE_UNAVAILABLE')
+            const timeout = AbortSignal.timeout(Math.max(0, Math.min(2_147_483_647, expiresAt - Date.now())))
+            const id = 'project-plan-' + String(seq)
+            const approve = 'Approve'
+            const detail = [
+              '# Project plan ' + String(revision), '', 'Review the tasks before ' + new Date(expiresAt).toISOString(), '',
+              '~~~json', JSON.stringify(proposal, null, 2), '~~~',
+            ].join('\n')
+            const answer = await questions.ask({
+              agent, signal: AbortSignal.any([exec.signal, timeout]),
+              questions: [{ id, header: 'Plan review', question: 'Approve this task order and its acceptance criteria?',
+                detail, options: [{ label: approve }, { label: 'Keep planning' }],
+                intent: { kind: 'plan-review', approve } }],
+            })
+            const item = answer.answers[0]
+            return answer.answers.length === 1 && item?.id === id && item.selected.length === 1
+              && item.selected[0] === approve && item.custom === undefined ? 'approved' : 'declined'
+          }, closeChildren))
+        const mode = scope.get('planMode')
+        if (mode?.get(agent).active === true) mode.set(agent, false)
         return { revision: plan.revision, steps: plan.steps.length }
       },
     })))
