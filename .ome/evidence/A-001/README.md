@@ -39,3 +39,11 @@ pnpm exec vitest run packages/workspace/workspace/tests/peers.spec.ts
 ```
 
 首次类型检查发现编译清单漏项和异步守卫签名不符。首次专项 526/527，修正五类断言。初次 Web 三例一例通过，Worker 两例因直接访问未注入的服务失败，诊断复现后使用上下文按需取得服务并重建 Host，两例通过。扩大回放后 14 项通过。配置与 API 目录首次过期或缺类型归属，运行 pnpm run gen-config-catalog、pnpm run gen-cordis-api 后复查通过。JSDoc 首次缺返回类型，补注后通过。ESLint 无仓库配置，改用仓库 scripts/run-oxlint.ts，行长和分隔符修正后通过，分诊用例复跑 2/2。
+
+## #154 评审复核（2026-12-23）
+
+计划完成后，独立文本交接和判断可以启动，执行账本拒绝这类 Run 的写入。成功的助手回复回执结束文本任务，不占用待验收列表。排队中的计划以实际进入模型步骤的文本为准，删除或改为普通请求不会锁定项目。分诊区分收件人与正文，并保留禁止跳过审批的提醒。
+
+复跑上列专项命令：16 个文件，552 项通过；复核 5 个重点用例通过。Web 沿用上列命令，在 -t 中追加 requires review only；构建前 12 项通过、3 项失败，另有一次等待 turn/end 超时。Host 重建后 14 项通过，判断收件箱等待输入框超时；单独以 -t 'routes ambiguity' 重跑通过。队列用例改用 Agent 空闲信号收尾，以 -t 'requires review only' 复跑通过。
+
+pnpm run build 10/10；verify-doc-budgets、verify-export-jsdoc、verify-cordis-api、两包 README 定向 verify-translation-pairing 和仓库暂存配置 Oxlint 通过。全仓配对仍报未改动的 ADR-0001 至 0010 和 docs/upstream/README；完整类型感知 Oxlint 修正新增行后仍报 24 处本次修订前已有的诊断。

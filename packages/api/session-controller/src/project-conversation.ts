@@ -18,6 +18,8 @@ import { z } from 'zod'
 import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
 import { projectChildClosure, type ProjectTaskId } from '@deepseek-ai/dsh-workspace/types'
 
+import { triage } from './router.ts'
+
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
 const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
@@ -425,6 +427,15 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
       const decision = await next()
       signal.throwIfAborted()
+      if (!isMember && decision.kind === 'enter') {
+        for (const message of decision.messages) {
+          if (message.source.kind !== 'user' || !('rpcId' in message.source)) continue
+          const text = message.content.map(block => block.type === 'text' ? block.text : '').join('\n').trim()
+          if (triage(text, false).kind === 'plan') {
+            await projects.requirePlanReview(projectId, agent.id, 'prompt:' + message.id)
+          }
+        }
+      }
       if (decision.kind === 'enter' && await projects.guardRun(projectId, requested, 'step')) {
         signal.throwIfAborted()
         const userInput = messages.filter(message => message.source.kind === 'user')

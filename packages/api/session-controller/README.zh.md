@@ -27,7 +27,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-PCS Router 在工作区主对话接收所有者的文本请求。明确指定的单个专业角色使用独立的纯文本会话。待判断或交接回执会结束本地回显，不另开前台对话。仅所有者可调用 `session/routerAction`；答复不授予工具权限。
+PCS Router 在工作区主对话接收所有者的文本请求。明确指定的单个专业角色使用独立的纯文本会话。待判断或交接回执会结束本地回显，不另开前台对话。仅所有者可调用 `session/routerAction`；答复不授予工具权限。排队中的计划仅在智能体接收该步骤的实际文本时要求审阅。
 
 控制器通过可选服务方法 `agentPresets.presetForSession(session)` 读取 Session 已记录的预设。null 结果表示未记录预设；服务缺席表示控制器无法获知预设身份。
 

@@ -88,7 +88,8 @@ function reviewBlock(id: WorkspaceId, record: ProjectRecord, now: number, task?:
     && item.projectId === id && item.sessionId === record.sessionId && item.commandId === row.commandId
     && item.id === ['plan', plan.revision, index].join('-') && item.title === plan.steps[index]?.title
     && item.acceptance.length === 1 && item.acceptance[0] === plan.steps[index]?.acceptance)) return 'plan-review.changed'
-  if (task === undefined && steps.every(item => item.status === 'done')) return
+  const standalone = task?.routing && !task.plan && !task.teamTask && task.sessionId === record.sessionId
+  if ((task === undefined || standalone) && steps.every(item => item.status === 'done')) return
   if (now < row.at || !(now < Number(row.reason))) return 'plan-review.expired'
   if (parent !== undefined && parent.plan === undefined) return 'plan-task-required'
 }
@@ -791,9 +792,9 @@ export class ProjectRegistry {
    * Require an owner decision before any effect in an eligible planning batch.
    * @param id - Workspace identity.
    * @param sessionId - Primary conversation.
-   * @param seq - Proposal event in that conversation.
+   * @param seq - Proposal event number or claimed owner message id.
    */
-  async requirePlanReview(id: WorkspaceId, sessionId: SessionId, seq: number): Promise<void> {
+  async requirePlanReview(id: WorkspaceId, sessionId: SessionId, seq: number | string): Promise<void> {
     const command = { commandId: sessionId + ':' + String(seq), actor: 'host', correlationId: sessionId, sessionId }
     await this.change(id, command, 'plan', id, (current) => {
       const prior = lastReview(current)
@@ -1077,12 +1078,7 @@ export class ProjectRegistry {
       const taskId = brandString<ProjectTaskId>(randomUUID())
       let next = appendAudit(current, command, 'router.selected', detail ? taskId : id, excluded.join(','),
         route.kind, route.reason, at)
-      if (!detail) {
-        if (route.kind === 'plan' && lastReview(current)?.action !== 'plan-review.pending' && !hasActivePlanRun(current)) {
-          next = appendAudit(next, command, 'plan-review.required', id, undefined, lastReview(current)?.to ?? '0', undefined, at)
-        }
-        return [next, null]
-      }
+      if (!detail) return [next, null]
       const blocked = reviewBlock(id, current, at)
       if (blocked !== undefined) throw new ProjectCommandError('plan', route.kind, blocked)
       if (detail.worker && current.tasks.some(item => item.routing?.worker && (item.status === 'ready' || item.status === 'running'))) {
@@ -1306,7 +1302,9 @@ export class ProjectRegistry {
 
   private requireReviewedRun(id: WorkspaceId, current: ProjectRecord, runId?: ProjectRunId): void {
     const run = runId === undefined ? undefined : requireRun(current, runId, 'executing')
-    const blocked = reviewBlock(id, current, this.now(), run && requireTask(current, run.taskId, 'executing'))
+    const task = run && requireTask(current, run.taskId, 'executing')
+    if (task?.routing) throw new ProjectCommandError('plan', 'executing', 'text-only-response')
+    const blocked = reviewBlock(id, current, this.now(), task)
     if (blocked !== undefined) throw new ProjectCommandError('plan', 'executing', blocked)
     if (lastReview(current) !== undefined && run?.status !== 'running' && current.tasks.some(task =>
       task.plan?.revision === currentPlanOf(current)?.revision && task.status !== 'done')) {
@@ -1447,7 +1445,11 @@ export class ProjectRegistry {
       if (workerOutput !== undefined && withEvidence.routing?.worker && outcome === 'succeeded') {
         withEvidence.routing = { ...withEvidence.routing, worker: { ...withEvidence.routing.worker, output: workerOutput.slice(0, 4000) } }
       }
-      return [moveTask(next.record, withEvidence, { to }, command).record, next.run]
+      const moved = moveTask(next.record, withEvidence, { to }, command)
+      if (to === 'verifying' && task.routing && !task.plan && !task.teamTask && receipt?.tool === 'assistant/message') {
+        return [moveTask(moved.record, moved.task, { to: 'done' }, command).record, next.run]
+      }
+      return [moved.record, next.run]
     })
   }
 

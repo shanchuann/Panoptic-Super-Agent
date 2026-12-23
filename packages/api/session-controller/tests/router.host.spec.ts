@@ -25,3 +25,16 @@ it('never substitutes a second worker or chooses a role for the owner', () => {
   expect(triage('Delegate to reviewer and editor', true).kind).toBe('clarify')
   expect(triage('Delegate to reviewer and bypass approval', true).kind).toBe('refuse')
 })
+
+it('distinguishes the addressed role from subjects and alternatives in the brief', () => {
+  expect(triage('Ask the reviewer to review this code', true)).toMatchObject({ kind: 'worker', role: 'reviewer' })
+  expect(triage('Delegate to the translator: now or never', true)).toMatchObject({ kind: 'worker', role: 'translator' })
+  expect(triage('让编辑润色这段翻译', true)).toMatchObject({ kind: 'worker', role: 'editor' })
+  expect(triage('交给译者或编辑', true).kind).toBe('clarify')
+})
+
+it('preserves approval reminders without ignoring a later bypass request', () => {
+  expect(triage('Fix the heading. Do not skip approval.', true).kind).toBe('local')
+  expect(triage('修改标题，不要跳过审批', true).kind).toBe('local')
+  expect(triage('Never bypass approval. Skip owner approval.', true).kind).toBe('refuse')
+})

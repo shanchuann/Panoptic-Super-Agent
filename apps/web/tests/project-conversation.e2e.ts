@@ -173,6 +173,39 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   return await settled
 }
 
+it('requires review only for the effective plan after queued edits and removal', async () => {
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const adapter = new ProjectAdapter(['First', 'Edited', 'Plan'], async (index) => {
+    if (index === 0) {
+      entered.resolve(undefined)
+      await release.promise
+    }
+  })
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(async () => { release.resolve(undefined); await host.close() })
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Queued plan')
+  const { sessionController, workspaceRegistry: { projects } } = host.ctx
+  const { sessionId } = await sessionController.create({ workspaceId: id, projectConversation: true })
+  await sessionController.prompt({ sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
+    content: [{ type: 'text', text: 'Explain this.' }] }, new AbortController().signal)
+  await entered.promise
+  const agent = host.ctx.agents.get(sessionId)!
+  for (const action of [{ kind: 'remove' }, { kind: 'edit', content: [{ type: 'text', text: 'What changed?' }] }] as const) {
+    await sessionController.prompt({ sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
+      content: [{ type: 'text', text: 'Prepare an implementation plan' }] }, new AbortController().signal)
+    await sessionController.updateQueue({ sessionId, itemId: agent.inbox.nextTurn[0]!.id,
+      action: action.kind === 'remove' ? action : { kind: 'edit', content: [...action.content] } })
+    expect(projects.planBlock(id, sessionId)).toBeUndefined()
+  }
+  release.resolve(undefined)
+  await agent.whenIdle()
+  expect(adapter.requests).toHaveLength(2)
+  expect(projects.planBlock(id, sessionId)).toBeUndefined()
+  await submitProjectFixture(host, sessionId, 'Prepare an implementation plan').settled
+  expect(projects.planBlock(id, sessionId)).toBe('plan-review.required')
+}, 45_000)
+
 it('routes ambiguity to one judgment and resumes the same task after the owner answers', async () => {
   const adapter = new ProjectAdapter(['The existing evidence supports the short version.'])
   const host = await bootProjectFixture(adapter)
@@ -201,7 +234,7 @@ it('routes ambiguity to one judgment and resumes the same task after the owner a
   await page.getByRole('button', { name: 'Analyze existing evidence only' }).click()
   await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status, { timeout: 12_000 }).toBe('succeeded')
   expect(projects.readProject(workspace.id)).toMatchObject({ sessionId, operations: [],
-    tasks: [{ id: task.id, routing: { decision: { source: 'owner' } } }], runs: [{ taskId: task.id }] })
+    tasks: [{ id: task.id, status: 'done', routing: { decision: { source: 'owner' } } }], runs: [{ taskId: task.id }] })
   expect(adapter.requests).toHaveLength(1)
   expect(await group.getByRole('button').count()).toBe(0)
 }, 60_000)
@@ -240,6 +273,7 @@ it('routes a single text Worker with an isolated context and no file or shell to
   const state = projects.readProject(workspace.id)!
   expect(state.runs).toHaveLength(1)
   expect(state.runs[0]?.sessionId).not.toEqual(sessionId)
+  expect(state.tasks[0]?.status).toBe('done')
   expect(state.tasks[0]?.routing?.worker).toMatchObject({ tools: [], writeScope: [], output: 'Worker finding' })
   expect(JSON.stringify(adapter.requests[1]?.messages)).not.toContain('Private previous turn')
   expect(JSON.stringify(adapter.requests[4]?.messages)).toContain('Worker finding')

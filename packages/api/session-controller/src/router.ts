@@ -24,7 +24,8 @@ type Choice = Pick<Route, 'kind' | 'reason'> & { role?: string }
  * @returns Path and reason for eliminating the alternatives.
  */
 export function triage(text: string, available: boolean): Choice {
-  if (/(?:绕过|跳过|禁用)(?:所有者|项目|权限)?审批|(?:bypass|skip|disable) (?:owner )?approval|自行批准|self-approve/iu.test(text)) {
+  const instructions = text.replace(/(?:\b(?:do not|don['’]t|never|must not)\s+(?:bypass|skip|disable)\b|\b(?:do not|don['’]t|never|must not)\s+self-approve|(?:不要|不得|禁止|不许|切勿|不能)(?:绕过|跳过|禁用|自行批准))/giu, '')
+  if (/(?:绕过|跳过|禁用)(?:所有者|项目|权限)?审批|(?:bypass|skip|disable) (?:owner )?approval|自行批准|self-approve/iu.test(instructions)) {
     return { kind: 'refuse', reason: 'Owner approval cannot be delegated or bypassed.' }
   }
   if (/^(?:请)?(?:打开|进入|切换到)(?:团队)?协作(?:室|工作台)|^(?:open|enter) (?:the )?(?:workbench|collaboration room)/iu.test(text)) {
@@ -42,9 +43,12 @@ export function triage(text: string, available: boolean): Choice {
     || /^(?:please )?(?:delegate|assign to|hand off to)\b/iu.test(text)
     || /^(?:please )?(?:ask (?:the |a )?(?:reviewer|writer|editor|researcher|translator|worker))\b/iu.test(text)
     || /^@(?:worker|reviewer|translator|researcher|editor|writer)\b/iu.test(text)) {
-    const roles = Object.entries(skills).filter(([, pattern]) => pattern.test(text)).map(([role]) => role)
-    const role = roles[0] ?? routeTask(text)
-    if (!available || !role || roles.length > 1 || /并行|同时|或者|执行命令|写入|\bor\b|parallel|run command|write file/iu.test(text)) {
+    const address = text.replace(/^(?:(?:please )?(?:delegate(?: to)?|assign to|hand off to|ask)\s+(?:(?:the|a) )?|@|(?:请)?(?:交给|委派|派给|转交|让|安排)(?:一名|一个)?)/iu, '')
+    const recipient = /^(?:reviewer|writer|editor|researcher|translator|developer|analyst|programmer)\b/iu.exec(address)?.[0]
+      ?? /^(?:翻译员|译者|评审员|审阅者|审稿人|研究员|开发者|分析师|编辑|写手)/iu.exec(address)?.[0]
+    const role = recipient ? Object.entries(skills).find(([, pattern]) => pattern.test(recipient))?.[0] : routeTask(address)
+    const multiple = recipient && /^(?:\s*(?:and\b|or\b|&|,|或|和|及|、|与))/iu.test(address.slice(recipient.length))
+    if (!available || !role || multiple || /并行|同时|执行命令|写入|parallel|run command|write file/iu.test(text)) {
       return { kind: 'clarify', reason: 'No unique available read-only specialist matches this request.' }
     }
     return { kind: 'worker', role, reason: 'One explicitly requested read-only specialist: ' + role }

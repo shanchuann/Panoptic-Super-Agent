@@ -408,6 +408,33 @@ describe('project tasks and runs', () => {
     await expect(projects.judge(id, other.id, owner, 'answer', 'late')).rejects.toMatchObject({ reason: 'not-waiting' })
   })
 
+  it('closes text receipts after a finished plan without granting project effects', async () => {
+    const { projects, workspace: { id }, primary } = await open('after-plan')
+    const source = { ...command, actor: primary, sessionId: primary, turn: 1, step: 1 }
+    await projects.reviewPlan(id, draft, 10, source, 0, new AbortController().signal, async () => 'approved')
+    for (const [index, task] of projects.listTasks(id).entries()) {
+      await projects.startRun(id, task.id, { executor: primary }, source)
+      await projects.verify(id, 1, index, { ...receipt, seq: 20 + index }, source)
+    }
+    const host = { ...command, commandId: 'job', actor: 'host', sessionId: primary }
+    const task = (await projects.routeRequest(id, host, { title: 'Translate', kind: 'worker', reason: 'Translator',
+      detail: { kind: 'worker', reason: 'Translator', checks: [], elapsedMs: 0, options: [],
+        worker: { role: 'translator', tools: [], writeScope: [], approval: 'no-effects', context: [] } } }))!
+    const child = { ...host, sessionId: SessionId('translator') }
+    const run = await projects.startRun(id, task.id, { executor: child.sessionId }, child)
+    await expect(projects.begin(id, { id: 'effect', tool: 'write', argsHash: 'x' }, child.sessionId))
+      .rejects.toMatchObject({ reason: 'text-only-response' })
+    await projects.endRun(id, run.id, 'succeeded', child, { ...receipt, tool: 'assistant/message', sessionId: child.sessionId }, 'Hello')
+    const question = (await projects.routeRequest(id, { ...host, commandId: 'choice' }, {
+      title: 'Format', kind: 'clarify', reason: 'Missing', detail: { kind: 'clarify', reason: 'Missing',
+        checks: [], elapsedMs: 0, question: 'Which format?', options: [] } }))!
+    await projects.judge(id, question.id, { ...host, actor: 'local-owner' }, 'answer', 'plain')
+    const answer = await projects.startRun(id, question.id, { executor: primary }, host)
+    await projects.endRun(id, answer.id, 'succeeded', host, { ...receipt, tool: 'assistant/message', sessionId: primary })
+    expect(projects.listTasks(id).map(item => item.status)).toEqual(['done', 'done', 'done', 'done'])
+    expect(projects.readProject(id)?.operations).toEqual([])
+  })
+
   it('binds the Worker receipt to the child and stops at the project limit with a checkpoint', async () => {
     const { projects, workspace: { id }, primary } = await open('handoff')
     const host = { ...command, actor: 'host', sessionId: primary }
