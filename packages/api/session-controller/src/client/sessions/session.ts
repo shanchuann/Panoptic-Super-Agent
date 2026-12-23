@@ -1,3 +1,16 @@
+import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+
+declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * The owner explicitly requested collaboration.
+     * @mode emit
+     * @param workspaceId - Project to display.
+     */
+    'session/open-room'(workspaceId: WorkspaceId): void
+  }
+}
+
 // Sessions remain resident after creation so their open Remote sources keep running off-screen.
 
 import type { Context } from '@deepseek-ai/cordis'
@@ -16,6 +29,7 @@ import type {
   SessionAddress,
   SessionAssistantStreamBaseline,
   SessionProjectionBaseline,
+  SessionPromptValue,
   SessionRequestId,
 } from '../../types.ts'
 import type {
@@ -265,7 +279,7 @@ export class Session implements SessionFace {
     this.promptAttempted = true
     if (this.blankBit) this.firstPromptPendingTurn = true
     this.notifier.markDirty()
-    let result: RemoteResult<{ accepted: true }>
+    let result: RemoteResult<SessionPromptValue>
     if (this.address === undefined) {
       const clientTimeZone = resolvedClientTimeZone()
       result = await this.remote.session.prompt({
@@ -302,6 +316,13 @@ export class Session implements SessionFace {
     if (!result.ok) {
       if (requestId !== undefined) this.retireFailedSubmission(requestId)
       this.promptError = { op: 'send', error: result.error }
+      this.notifier.markDirty()
+      return result
+    }
+    if (result.value.routed) {
+      this.firstPromptPendingTurn = false
+      if (requestId !== undefined) this.scheduleObservedRetirement(requestId, [])
+      if (result.value.routed.kind === 'room') this.actx?.emit('session/open-room', result.value.routed.workspaceId)
       this.notifier.markDirty()
       return result
     }

@@ -28,6 +28,16 @@ it.each([
   expect(graph).toEqual(before)
 })
 
+it('counts a pending judgment once and removes a deferred question without affecting unrelated tasks', () => {
+  const routing = { kind: 'clarify', question: 'Choose', reason: 'Ambiguous', options: [], elapsedMs: 0, checks: [] } as const
+  const model = (deferred: boolean) => build({ ...empty, tasks: [
+    { ...task('Choose', 'waiting_input', 10), routing: { ...routing, checks: [], options: [], deferred } },
+    task('Reply', 'waiting_input', 20),
+  ] })
+  expect(model(false)).toMatchObject({ counts: { waiting: 1, judgment: 1 }, total: 2 })
+  expect(model(true)).toMatchObject({ counts: { waiting: 1, judgment: 0 }, total: 1 })
+})
+
 it('orders all five categories and reconciles ledger operations and runs by id', () => {
   const graph = {
     ...empty,
@@ -51,7 +61,7 @@ it('orders all five categories and reconciles ledger operations and runs by id',
   expect(model.items.at(-1)).toMatchObject({
     reason: { key: 'inboxReason.run', status: 'timed_out' }, reasonDetail: 'Deadline reached', updatedAt: 95,
   })
-  expect(model.counts).toEqual({ review: 2, blocked: 2, waiting: 1, verifying: 1, interrupted: 1 })
+  expect(model.counts).toEqual({ review: 2, blocked: 2, waiting: 1, verifying: 1, interrupted: 1, judgment: 0 })
   expect(model.total).toBe(7)
 })
 

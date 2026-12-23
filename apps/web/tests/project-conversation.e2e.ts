@@ -173,6 +173,156 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   return await settled
 }
 
+it('requires review only for the effective plan after queued edits and removal', async () => {
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const adapter = new ProjectAdapter(['First', 'Edited', 'Plan'], async (index) => {
+    if (index === 0) {
+      entered.resolve(undefined)
+      await release.promise
+    }
+  })
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(async () => { release.resolve(undefined); await host.close() })
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Queued plan')
+  const { sessionController, workspaceRegistry: { projects } } = host.ctx
+  const { sessionId } = await sessionController.create({ workspaceId: id, projectConversation: true })
+  await sessionController.prompt({ sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
+    content: [{ type: 'text', text: 'Explain this.' }] }, new AbortController().signal)
+  await entered.promise
+  const agent = host.ctx.agents.get(sessionId)!
+  for (const action of [{ kind: 'remove' }, { kind: 'edit', content: [{ type: 'text', text: 'What changed?' }] }] as const) {
+    await sessionController.prompt({ sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
+      content: [{ type: 'text', text: 'Prepare an implementation plan' }] }, new AbortController().signal)
+    await sessionController.updateQueue({ sessionId, itemId: agent.inbox.nextTurn[0]!.id,
+      action: action.kind === 'remove' ? action : { kind: 'edit', content: [...action.content] } })
+    expect(projects.planBlock(id, sessionId)).toBeUndefined()
+  }
+  release.resolve(undefined)
+  await agent.whenIdle()
+  expect(adapter.requests).toHaveLength(2)
+  expect(projects.planBlock(id, sessionId)).toBeUndefined()
+  await submitProjectFixture(host, sessionId, 'Prepare an implementation plan').settled
+  expect(projects.planBlock(id, sessionId)).toBe('plan-review.required')
+}, 45_000)
+
+it('keeps a judgment answer mentioning a plan from blocking the next handoff', async () => {
+  const adapter = new ProjectAdapter(['Comparison', 'Hello', 'Translated'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { sessionController, workspaceRegistry: { projects } } = host.ctx
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Judgment continuation')
+  const { sessionId } = await sessionController.create({ workspaceId: id, projectConversation: true })
+  const signal = new AbortController().signal
+  const send = (text: string) => sessionController.prompt({ sessionId, requestId: randomUUID() as SessionRequestId,
+    mode: 'queue', content: [{ type: 'text', text }] }, signal)
+  await send('证据冲突，请比较两份说明')
+  const taskId = projects.listTasks(id)[0]!.id
+  await sessionController.routerAction({ workspaceId: id, taskId, action: 'answer', value: '不要制定实施计划，只比较现有证据' }, signal)
+  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 15_000 }).toBe('done')
+  expect(projects.planBlock(id, sessionId)).toBeUndefined()
+  expect((await send('Delegate to the translator: Hi')).routed?.kind).toBe('task')
+  await expect.poll(() => projects.listTasks(id)[1]?.status, { timeout: 15_000 }).toBe('done')
+  await expect.poll(() => adapter.requests.length).toBe(3)
+  await host.ctx.agents.get(sessionId)?.whenIdle()
+}, 45_000)
+
+it('routes ambiguity to one judgment and resumes the same task after the owner answers', async () => {
+  const adapter = new ProjectAdapter(['The existing evidence supports the short version.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Judgment workspace')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 900)
+  await page.goto(host.authenticatedUrl)
+  const input = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await writeComposerDraft(page, input, 'Conflicting evidence about the introduction')
+  await input.press('Enter')
+  await expect.poll(() => projects.listTasks(workspace.id)[0]?.status, { timeout: 12_000 }).toBe('waiting_input')
+  const task = projects.listTasks(workspace.id)[0]!
+  expect(task.routing?.checks.length).toBeGreaterThan(1)
+  expect(adapter.requests).toHaveLength(0)
+  const launcher = page.getByRole('button', { name: /^Inbox,/ })
+  await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Inbox, 1 need attention')
+  await launcher.click()
+  const group = page.getByRole('region', { name: 'Needs judgment' })
+  await group.getByRole('button', { name: 'Defer' }).click()
+  await expect.poll(() => projects.listTasks(workspace.id)[0]?.routing?.deferred).toBe(true)
+  await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Inbox, 0 need attention')
+  await page.getByRole('button', { name: 'Analyze existing evidence only' }).click()
+  await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status, { timeout: 12_000 }).toBe('succeeded')
+  expect(projects.readProject(workspace.id)).toMatchObject({ sessionId, operations: [],
+    tasks: [{ id: task.id, status: 'done', routing: { decision: { source: 'owner' } } }], runs: [{ taskId: task.id }] })
+  expect(adapter.requests).toHaveLength(1)
+  expect(await group.getByRole('button').count()).toBe(0)
+}, 60_000)
+
+it('resolves an explicit recorded choice without escalating and lets the owner revoke it', async () => {
+  const adapter = new ProjectAdapter(['Use the existing format.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { projects } = host.ctx.workspaceRegistry
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Recorded choice')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  await projects.remember(id, { key: 'format', value: 'plain text' }, 1)
+  await submitProjectFixture(host, sessionId, 'Not sure which format; reuse recorded [format]').settled
+  const task = projects.listTasks(id)[0]!
+  expect(task.routing?.decision).toMatchObject({ source: 'router', value: 'plain text', reversible: true })
+  expect(projects.readProject(id)?.audit.some(row => row.action === 'router.escalated')).toBe(false)
+  await host.ctx.sessionController.routerAction({ workspaceId: id, taskId: task.id, action: 'revoke' }, new AbortController().signal)
+  expect(projects.listTasks(id)[0]?.routing?.decision?.revokedAt).toEqual(expect.any(Number))
+  expect(projects.context(id).decisions[0]?.value).toBe('plain text')
+}, 45_000)
+
+it('routes a single text Worker with an isolated context and no file or shell tools', async () => {
+  const adapter = new ProjectAdapter(['Private previous turn', { name: 'write', args: { file_path: 'denied.txt', content: 'no' } },
+    { name: 'shell', args: { command: 'echo no > denied.txt' } }, 'Worker finding', { name: 'write', args: { file_path: 'denied.txt', content: 'no' } }, 'Final primary reply'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Worker workspace')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  await submitProjectFixture(host, sessionId, 'Remember private history').settled
+  const receipt = await host.ctx.sessionController.prompt({ sessionId, requestId: randomUUID() as SessionRequestId,
+    mode: 'queue', content: [{ type: 'text', text: 'Ask the reviewer to review: Hello' }] }, new AbortController().signal)
+  expect(receipt.routed?.kind).toBe('task')
+  await expect.poll(() => projects.readProject(workspace.id)?.runs[0]?.status, { timeout: 15_000 }).toBe('succeeded')
+  await expect.poll(() => adapter.requests.length).toBe(6)
+  const state = projects.readProject(workspace.id)!
+  expect(state.runs).toHaveLength(1)
+  expect(state.runs[0]?.sessionId).not.toEqual(sessionId)
+  expect(state.tasks[0]?.status).toBe('done')
+  expect(state.tasks[0]?.routing?.worker).toMatchObject({ tools: [], writeScope: [], output: 'Worker finding' })
+  expect(JSON.stringify(adapter.requests[1]?.messages)).not.toContain('Private previous turn')
+  expect(JSON.stringify(adapter.requests[4]?.messages)).toContain('Worker finding')
+  expect(existsSync(join(host.workspaceCwd, 'denied.txt'))).toBe(false)
+  expect(state.operations).toEqual([])
+}, 45_000)
+
+it('drains a cancelled Worker without delivering a late reply', async () => {
+  const adapter = new HoldingProjectAdapter(0, [])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Cancel handoff')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const signal = new AbortController().signal
+  await host.ctx.sessionController.prompt({ sessionId, requestId: randomUUID() as SessionRequestId,
+    mode: 'queue', content: [{ type: 'text', text: 'Delegate to the translator: Hi' }] }, signal)
+  await expect.poll(() => adapter.hasHeldRequest, { timeout: 10_000 }).toBe(true)
+  const run = projects.readProject(workspace.id)!.runs[0]!
+  for (const action of ['pause', 'append', 'resume', 'cancel'] as const) {
+    await host.ctx.sessionController.routerAction({ workspaceId: workspace.id, taskId: run.taskId, action,
+      ...(action === 'append' ? { value: 'Keep it short' } : {}) }, signal)
+  }
+  expect(projects.readProject(workspace.id)?.runs[0]?.status).toBe('cancelled')
+  expect(host.ctx.agents.get(run.sessionId!)).toBeUndefined()
+  expect(adapter.requests).toHaveLength(0)
+}, 45_000)
+
 it('keeps the newer plan when the previous model request returns late', async () => {
   const entered = Promise.withResolvers<undefined>()
   const release = Promise.withResolvers<undefined>()

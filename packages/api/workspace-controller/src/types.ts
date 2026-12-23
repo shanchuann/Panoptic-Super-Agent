@@ -185,6 +185,7 @@ export type WorkspaceFollowFrame =
   | WorkspaceFollowIncrement
 /** A durable task or legacy plan step as shown in the project graph. */
 export interface WorkspaceProjectGraphTask {
+  readonly routing?: import('@deepseek-ai/dsh-workspace/types').ProjectRouting
   /** Identity and status are absent on plan steps written before task records existed. */
   readonly id?: ProjectTaskId
   readonly status?: ProjectTaskStatus
@@ -224,6 +225,7 @@ export interface WorkspaceProjectGraph {
     readonly id: ProjectRunId
     readonly taskId: ProjectTaskId
     readonly status: ProjectRunStatus
+    readonly steps?: number
     readonly executor?: string
     readonly startedAt?: number
     readonly endedAt?: number

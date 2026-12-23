@@ -15,6 +15,8 @@ import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
  */
 export type WorkspaceId = Branded<'WorkspaceId'>
 
+export type { ProjectRouting } from './project-model.ts'
+
 /** Project-local goal identity. */
 export type ProjectGoalId = Branded<'ProjectGoalId'>
 /** Project-local task identity. */

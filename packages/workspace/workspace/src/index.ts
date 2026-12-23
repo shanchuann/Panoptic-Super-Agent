@@ -29,6 +29,7 @@ export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './sp
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 export { realpathNormalize } from './paths.ts'
 export { projectDecisionInput, projectPlanInput } from './projects.ts'
+export { routeTask, skills, type Skill } from './roles.ts'
 export { ProjectCommandError } from './project-model.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */

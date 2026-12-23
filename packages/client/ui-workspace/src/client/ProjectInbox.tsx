@@ -2,7 +2,7 @@
 import { useId, useState, type ReactNode } from 'react'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, IconQueueOutlineRegular, Tooltip, relativeTime } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, Input, IconQueueOutlineRegular, Tooltip, relativeTime } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ProjectTaskDetails } from './ProjectTaskDetails.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import type { BoardCard, buildProjectBoard } from './project-board.ts'
@@ -12,6 +12,8 @@ import type { ProjectView } from './stores.ts'
 import css from './ProjectInbox.module.css'
 import toolbar from './ProjectToolbar.module.css'
 
+type Request = import('@deepseek-ai/dsh-api-session-controller/types').RouterActionRequest
+type Act = (request: Request) => Promise<boolean>
 type Translate = PropsLocale<'projectGraph'>['t']
 
 /** Count published with the result of a successful graph read. */
@@ -76,12 +78,78 @@ function InboxRow({ item, asOf, onOpen, t }: { item: InboxItem; asOf: number; on
   </button>
 }
 
+function RoutingActions({ card, workspaceId, act, t }: {
+  card: BoardCard
+  workspaceId: WorkspaceId
+  act: Act
+  t: Translate
+}) {
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState(false)
+  const [input, setInput] = useState('')
+  const route = card.task.routing
+  if (!route) return null
+  const send = async (action: Request['action'], value?: string) => {
+    setPending(true)
+    setError(false)
+    try {
+      if (await act({ workspaceId, taskId: card.task.id, action, ...(value && { value }) })) setInput('')
+      else setError(true)
+    } catch {
+      setError(true)
+    } finally {
+      setPending(false)
+    }
+  }
+  const waiting = card.task.status === 'waiting_input' && !route.decision
+  const paused = card.latestRun?.status === 'paused'
+  const working = route.worker && (paused || card.latestRun?.status === 'running')
+  const decision = route.decision
+  return <div className={css.routing}>
+    {waiting && <>
+      <strong>{route.question}</strong>
+      <ul>{route.checks.map((check, index) => <li key={index}>{check}</li>)}</ul>
+      {route.options.map(option => <div key={option.label}>
+        <Button variant="outline" disabled={pending} onClick={() => { void send('answer', option.label) }}>{option.label}</Button>
+        <span>{option.reason}</span>
+      </div>)}
+    </>}
+    {decision && <div>
+      <strong>{decision.source === 'owner' ? t('routerOwner') : t('routerAuto')}</strong>
+      <span>{decision.value}</span>
+      <time>{new Date(decision.at).toLocaleString()}</time>
+      {decision.reversible && (decision.revokedAt === undefined
+        ? <Button variant="outline" disabled={pending} onClick={() => { void send('revoke') }}>{t('routerRevoke')}</Button>
+        : <span>{t('routerRevoked')}</span>)}
+    </div>}
+    {(waiting || working) && <>
+      <label>{waiting ? t('routerAnswer') : t('routerAppend')}
+        <Input value={input} maxLength={600} disabled={pending} onChange={(event) => { setInput(event.target.value) }} />
+      </label>
+      <div>
+        <Button variant="outline" disabled={pending || !input.trim()} onClick={() => { void send(waiting ? 'answer' : 'append', input.trim()) }}>
+          {waiting ? t('routerSubmit') : t('routerAppend')}
+        </Button>
+        {working && <Button variant="outline" disabled={pending} onClick={() => { void send(paused ? 'resume' : 'pause') }}>
+          {paused ? t('routerPaused') : t('routerPause')}
+        </Button>}
+        {waiting && !route.deferred && <Button variant="outline" disabled={pending} onClick={() => { void send('defer') }}>
+          {t('routerDefer')}
+        </Button>}
+        <Button variant="outline" disabled={pending} onClick={() => { void send('cancel') }}>{t('routerCancel')}</Button>
+      </div>
+    </>}
+    {error && <p role="alert">{t('routerFailed')}</p>}
+  </div>
+}
+
 /**
  * Show items derived from the current project snapshot and their read-only destinations.
  * @param props - Project, derived inbox and board data, and navigation callbacks.
  * @returns The inbox and its shared task dialog.
  */
-export function ProjectInbox({ project, model, board, loading, feedback, onBack, openConversation, openRecord, t }: {
+export function ProjectInbox({ routerAction, project, model, board, loading, feedback, onBack, openConversation, openRecord, t }: {
+  routerAction?: Act
   project: WorkspaceView
   model: ReturnType<typeof buildProjectInbox>
   board: ReturnType<typeof buildProjectBoard>
@@ -94,6 +162,8 @@ export function ProjectInbox({ project, model, board, loading, feedback, onBack,
   const id = useId()
   const [selected, setSelected] = useState<BoardCard['task']['id']>()
   const card = selected === undefined ? undefined : board.byTask.get(selected)
+  const history = [...board.byTask.values()].filter(({ task }) => task.routing && (task.routing.worker
+    || task.routing.deferred || task.routing.decision)).reverse()
   return <main className={css.inbox} aria-label={t('inbox')}>
     <ProjectToolbar leading={<>
       <Button variant="outline" className={toolbar.button} onClick={onBack}>{t('back')}</Button>
@@ -104,7 +174,7 @@ export function ProjectInbox({ project, model, board, loading, feedback, onBack,
       {feedback}
       {model.recovery !== undefined && <p className={css.recovery}>{t(model.recovery)}</p>}
       {loading && <p role="status" className={css.empty}>{t('inboxLoading')}</p>}
-      {!loading && !feedback && model.total === 0 && <div className={css.empty}>
+      {!loading && !feedback && model.total === 0 && history.length === 0 && <div className={css.empty}>
         <IconQueueOutlineRegular size={28} aria-hidden="true" />
         <h2>{t('inboxEmpty')}</h2><p>{t('inboxEmptyHint')}</p>
       </div>}
@@ -114,13 +184,26 @@ export function ProjectInbox({ project, model, board, loading, feedback, onBack,
           <header className={css.sectionHeading}>
             <h2 id={`${id}-${category}`}>{t(`inboxCategory.${category}`)}</h2><span>{model.counts[category]}</span>
           </header>
-          {model.items.filter(item => item.category === category).map(item => <InboxRow
-            key={item.id} item={item} asOf={model.updatedAt} t={t} onOpen={() => {
-              if (item.taskId === undefined) openConversation()
-              else setSelected(item.taskId)
-            }} />)}
+          {model.items.filter(item => item.category === category).map((item) => {
+            const target = item.taskId && board.byTask.get(item.taskId)
+            return <div key={item.id}>
+              <InboxRow item={item} asOf={model.updatedAt} t={t} onOpen={() => {
+                if (item.taskId === undefined) openConversation()
+                else setSelected(item.taskId)
+              }} />
+              {routerAction && category === 'judgment' && target && <RoutingActions
+                card={target} workspaceId={project.workspaceId} act={routerAction} t={t} />}
+            </div>
+          })}
         </section>)}
       </div>}
+      {history.length > 0 && <section className={css.history}>
+        <h2>{t('routerHistory')}</h2>
+        {history.map(item => <div key={item.task.id} className={css.group}>
+          <Button variant="outline" onClick={() => { setSelected(item.task.id) }}>{item.task.title}</Button>
+          {routerAction && <RoutingActions card={item} workspaceId={project.workspaceId} act={routerAction} t={t} />}
+        </div>)}
+      </section>}
     </div>
     <ProjectTaskDetails card={card} byTask={board.byTask} t={t} recordLabel={t('inboxViewRecord')}
       openRecord={openRecord} onClose={() => { setSelected(undefined) }} />

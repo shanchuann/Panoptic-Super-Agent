@@ -51,6 +51,7 @@ type GraphFace = {
     setPermission?: (request: SessionWorkbenchPermissionRequest, signal: AbortSignal) => Promise<void>
     grantWrite?: (request: SessionWorkbenchWriteGrantRequest, signal: AbortSignal) => Promise<void>
   }
+  routerAction?: (request: import('@deepseek-ai/dsh-api-session-controller/types').RouterActionRequest) => Promise<boolean>
   publishInboxCount: (value: ProjectInboxCount) => void
   closeHistory: () => void
   openConversation: (id: WorkspaceId, seq?: number | null, node?: ProjectHistoryNode) => void
@@ -295,7 +296,7 @@ function Galaxy({ nodes, edges, camera, updateCamera, onSelect, t }: {
 export function ProjectGraph({
   t, useWorkspaces, useProjectGraphSelection, useProjectCamera, useProjectView, useWorkbenchSnapshot, updateCamera, usePanelInfo,
   sessionId, inputActions, useInput, useSessionStatus, transcript, closeHistory, closeProjectView,
-  openConversation, readGraph, publishInboxCount, workbench,
+  openConversation, readGraph, publishInboxCount, workbench, routerAction,
 }: GraphProps) {
   const items = useWorkspaces(state => state.items)
   const selection = useProjectGraphSelection(value => value)
@@ -459,7 +460,7 @@ export function ProjectGraph({
       loading={snapshot === undefined} feedback={notice} onBack={closeProjectView} openRecord={openRecord} t={t} />
   }
   if (inboxOpen && project !== undefined) {
-    return <ProjectInbox key={project.workspaceId} project={project} model={inbox} board={board}
+    return <ProjectInbox key={project.workspaceId} {...routerAction && { routerAction }} project={project} model={inbox} board={board}
       loading={snapshot === undefined} feedback={notice} onBack={closeProjectView} openRecord={openRecord}
       openConversation={() => {
         closeProjectView()

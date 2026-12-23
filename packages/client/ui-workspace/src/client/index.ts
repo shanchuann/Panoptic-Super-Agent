@@ -197,6 +197,12 @@ export function apply(ctx: Context): void {
     })
     graphCtx.inject(['projectWorkbench'], (workbenchCtx) => {
       const source = workbenchCtx.projectWorkbench.snapshot
+      workbenchCtx.on('session/open-room', (id) => {
+        if (source.getSnapshot().enabled) {
+          graphSelection.set(id)
+          openProjectView('workbench')
+        }
+      })
       workbenchCtx.on('workspace/team-message-sent', (id) => {
         const current = projectView.getSnapshot()
         if (current !== undefined || !source.getSnapshot().projects.has(id)) return
@@ -248,6 +254,11 @@ export function apply(ctx: Context): void {
         hooks: { projectGraphSelection: graphSelection, projectCamera, projectView, workbenchSnapshot },
         updateCamera,
         closeProjectView,
+        routerAction: async (request: import('@deepseek-ai/dsh-api-session-controller/types').RouterActionRequest) => {
+          if (!workbenchSession) return false
+          const result = await workbenchSession.routerAction(request)
+          return result.ok
+        },
         publishInboxCount: (value: ProjectInboxCount) => { inboxCount.set(value) },
         closeHistory: () => {
           graphCtx.layout.locateProjectHistory()
