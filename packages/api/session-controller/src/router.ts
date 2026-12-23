@@ -41,9 +41,9 @@ export function triage(text: string, available: boolean): Choice {
   }
   if (/^(?:请)?(?:交给|委派|派给|转交|让|安排)(?:一名|一个)?(?:智能体|成员|助手|[^\s]{0,6}(?:员|者|师|编辑|译者|助手)|worker)/iu.test(text)
     || /^(?:please )?(?:delegate|assign to|hand off to)\b/iu.test(text)
-    || /^(?:please )?(?:ask (?:the |a )?(?:reviewer|writer|editor|researcher|translator|worker))\b/iu.test(text)
+    || /^(?:please )?(?:ask (?:the |an? )?(?:reviewer|writer|editor|researcher|translator|worker))\b/iu.test(text)
     || /^@(?:worker|reviewer|translator|researcher|editor|writer)\b/iu.test(text)) {
-    const address = text.replace(/^(?:(?:please )?(?:delegate(?: to)?|assign to|hand off to|ask)\s+(?:(?:the|a) )?|@|(?:请)?(?:交给|委派|派给|转交|让|安排)(?:一名|一个)?)/iu, '')
+    const address = text.replace(/^(?:(?:please )?(?:delegate(?: to)?|assign to|hand off to|ask)\s+(?:(?:the|an?) )?|@|(?:请)?(?:交给|委派|派给|转交|让|安排)(?:一名|一个)?)/iu, '')
     const recipient = /^(?:reviewer|writer|editor|researcher|translator|developer|analyst|programmer)\b/iu.exec(address)?.[0]
       ?? /^(?:翻译员|译者|评审员|审阅者|审稿人|研究员|开发者|分析师|编辑|写手)/iu.exec(address)?.[0]
     const role = recipient ? Object.entries(skills).find(([, pattern]) => pattern.test(recipient))?.[0] : routeTask(address)

@@ -47,3 +47,5 @@ pnpm exec vitest run packages/workspace/workspace/tests/peers.spec.ts
 复跑上列专项命令：16 个文件，552 项通过；复核 5 个重点用例通过。Web 沿用上列命令，在 -t 中追加 requires review only；构建前 12 项通过、3 项失败，另有一次等待 turn/end 超时。Host 重建后 14 项通过，判断收件箱等待输入框超时；单独以 -t 'routes ambiguity' 重跑通过。队列用例改用 Agent 空闲信号收尾，以 -t 'requires review only' 复跑通过。
 
 pnpm run build 10/10；verify-doc-budgets、verify-export-jsdoc、verify-cordis-api、两包 README 定向 verify-translation-pairing 和仓库暂存配置 Oxlint 通过。全仓配对仍报未改动的 ADR-0001 至 0010 和 docs/upstream/README；完整类型感知 Oxlint 修正新增行后仍报 24 处本次修订前已有的诊断。
+
+复审：沿用原任务请求标识的判断答复不再触发计划审阅；英文 an editor 按指定角色派发。Host 分诊与运行守卫 15/15，pnpm run build:artifacts、pnpm run build:check 通过。单 worker 回放判断答复后再交接、撤销、排队、待判断与独立 Worker，5/5 通过。

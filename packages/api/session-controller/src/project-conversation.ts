@@ -430,6 +430,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       if (!isMember && decision.kind === 'enter') {
         for (const message of decision.messages) {
           if (message.source.kind !== 'user' || !('rpcId' in message.source)) continue
+          const { rpcId } = message.source
+          if (projects.readProject(projectId)?.tasks.some(task => task.routing && task.commandId === rpcId)) continue
           const text = message.content.map(block => block.type === 'text' ? block.text : '').join('\n').trim()
           if (triage(text, false).kind === 'plan') {
             await projects.requirePlanReview(projectId, agent.id, 'prompt:' + message.id)

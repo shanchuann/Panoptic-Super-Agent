@@ -27,6 +27,7 @@ it('never substitutes a second worker or chooses a role for the owner', () => {
 })
 
 it('distinguishes the addressed role from subjects and alternatives in the brief', () => {
+  expect(triage('Delegate to an editor to translate this paragraph', true)).toMatchObject({ kind: 'worker', role: 'editor' })
   expect(triage('Ask the reviewer to review this code', true)).toMatchObject({ kind: 'worker', role: 'reviewer' })
   expect(triage('Delegate to the translator: now or never', true)).toMatchObject({ kind: 'worker', role: 'translator' })
   expect(triage('让编辑润色这段翻译', true)).toMatchObject({ kind: 'worker', role: 'editor' })

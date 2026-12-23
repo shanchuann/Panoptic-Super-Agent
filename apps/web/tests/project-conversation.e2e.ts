@@ -206,6 +206,27 @@ it('requires review only for the effective plan after queued edits and removal',
   expect(projects.planBlock(id, sessionId)).toBe('plan-review.required')
 }, 45_000)
 
+it('keeps a judgment answer mentioning a plan from blocking the next handoff', async () => {
+  const adapter = new ProjectAdapter(['Comparison', 'Hello', 'Translated'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { sessionController, workspaceRegistry: { projects } } = host.ctx
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Judgment continuation')
+  const { sessionId } = await sessionController.create({ workspaceId: id, projectConversation: true })
+  const signal = new AbortController().signal
+  const send = (text: string) => sessionController.prompt({ sessionId, requestId: randomUUID() as SessionRequestId,
+    mode: 'queue', content: [{ type: 'text', text }] }, signal)
+  await send('证据冲突，请比较两份说明')
+  const taskId = projects.listTasks(id)[0]!.id
+  await sessionController.routerAction({ workspaceId: id, taskId, action: 'answer', value: '不要制定实施计划，只比较现有证据' }, signal)
+  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 15_000 }).toBe('done')
+  expect(projects.planBlock(id, sessionId)).toBeUndefined()
+  expect((await send('Delegate to the translator: Hi')).routed?.kind).toBe('task')
+  await expect.poll(() => projects.listTasks(id)[1]?.status, { timeout: 15_000 }).toBe('done')
+  await expect.poll(() => adapter.requests.length).toBe(3)
+  await host.ctx.agents.get(sessionId)?.whenIdle()
+}, 45_000)
+
 it('routes ambiguity to one judgment and resumes the same task after the owner answers', async () => {
   const adapter = new ProjectAdapter(['The existing evidence supports the short version.'])
   const host = await bootProjectFixture(adapter)
