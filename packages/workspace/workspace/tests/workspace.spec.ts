@@ -425,6 +425,11 @@ describe('project tasks and runs', () => {
     await expect(projects.begin(id, { id: 'effect', tool: 'write', argsHash: 'x' }, child.sessionId))
       .rejects.toMatchObject({ reason: 'text-only-response' })
     await projects.endRun(id, run.id, 'succeeded', child, { ...receipt, tool: 'assistant/message', sessionId: child.sessionId }, 'Hello')
+    expect(projects.listTasks(id).at(-1)?.status).toBe('verifying')
+    const reply = { ...host, turn: 4 }
+    await projects.claimWorkerReply(id, task.id, reply)
+    await expect(projects.claimWorkerReply(id, task.id, reply)).rejects.toMatchObject({ reason: 'receipt-unavailable' })
+    await projects.transitionTask(id, task.id, { to: 'done' }, reply)
     const question = (await projects.routeRequest(id, { ...host, commandId: 'choice' }, {
       title: 'Format', kind: 'clarify', reason: 'Missing', detail: { kind: 'clarify', reason: 'Missing',
         checks: [], elapsedMs: 0, question: 'Which format?', options: [] } }))!
@@ -433,6 +438,26 @@ describe('project tasks and runs', () => {
     await projects.endRun(id, answer.id, 'succeeded', host, { ...receipt, tool: 'assistant/message', sessionId: primary })
     expect(projects.listTasks(id).map(item => item.status)).toEqual(['done', 'done', 'done', 'done'])
     expect(projects.readProject(id)?.operations).toEqual([])
+  })
+
+  it('blocks unknown dispatches, preserving a single attempt even after repeated recovery', async () => {
+    const { projects, workspace: { id }, primary } = await open('interrupted-dispatch')
+    const host = { ...command, actor: 'host', sessionId: primary }
+    const task = (await projects.routeRequest(id, host, { title: 'Review', kind: 'worker', reason: 'Reviewer',
+      detail: { kind: 'worker', reason: 'Reviewer', checks: [], elapsedMs: 0, options: [],
+        worker: { role: 'reviewer', tools: [], writeScope: [], approval: 'no-effects', context: [] } } }))!
+    const child = { ...host, sessionId: SessionId('child') }
+    const results = await Promise.allSettled([child, { ...child, sessionId: SessionId('other') }].map(source =>
+      projects.startRun(id, task.id, { executor: source.sessionId }, source)))
+    expect(results.filter(item => item.status === 'fulfilled')).toHaveLength(1)
+    const run = projects.readProject(id)!.runs[0]!
+    await projects.transitionRun(id, run.id, 'paused', { ...host, actor: 'local-owner' })
+    await projects.interruptRuns(id, run.sessionId!)
+    await projects.interruptRuns(id, run.sessionId!)
+    expect(projects.readProject(id)).toMatchObject({ runs: [{ id: run.id, status: 'failed', reason: 'interrupted' }],
+      tasks: [{ id: task.id, status: 'blocked' }] })
+    await expect(projects.transitionTask(id, task.id, { to: 'ready' }, host)).rejects.toMatchObject({ reason: 'router-control-required' })
+    await expect(projects.startRun(id, task.id, { executor: child.sessionId }, child)).rejects.toMatchObject({ reason: 'task-not-ready' })
   })
 
   it('binds the Worker receipt to the child and stops at the project limit with a checkpoint', async () => {

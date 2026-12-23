@@ -34,6 +34,15 @@ it('distinguishes the addressed role from subjects and alternatives in the brief
   expect(triage('交给译者或编辑', true).kind).toBe('clarify')
 })
 
+it('reserves model advice for an unresolved purpose and keeps permission and conflict decisions with the owner', () => {
+  expect(triage('Help with this proposal', true)).toMatchObject({ kind: 'clarify', consult: true })
+  expect(triage('权限不清，制定计划', true).kind).toBe('clarify')
+  expect(triage('看看这份说明', true)).toMatchObject({ kind: 'clarify', consult: true })
+  for (const text of ['Help with unclear permissions', '看看证据冲突', 'Delegate to reviewer or editor', '制定计划', '修改标题']) {
+    expect(triage(text, true).consult).toBeUndefined()
+  }
+})
+
 it('preserves approval reminders without ignoring a later bypass request', () => {
   expect(triage('Fix the heading. Do not skip approval.', true).kind).toBe('local')
   expect(triage('修改标题，不要跳过审批', true).kind).toBe('local')

@@ -169,6 +169,11 @@ export class ReactLoopAgent implements Agent {
     if (wakeup) this.wakeDriver(wakingAfterAbort)
   }
 
+  /** Wake already-persisted input without changing its durable queue order. */
+  wake(): void {
+    if (this.inbox.hasPending) this.wakeDriver()
+  }
+
   followup(input: UserMessage): void {
     this.send(input, 'next-turn', true)
   }

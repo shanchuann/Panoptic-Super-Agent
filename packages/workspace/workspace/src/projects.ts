@@ -1050,6 +1050,26 @@ export class ProjectRegistry {
     return current === undefined ? undefined : structuredClone(current)
   }
 
+  /**
+   * Reserve the primary reply after a successful handoff, before any model call.
+   * @param id - Project workspace.
+   * @param taskId - Task holding the child receipt.
+   * @param command - Primary Host turn consuming the receipt.
+   */
+  async claimWorkerReply(id: WorkspaceId, taskId: ProjectTaskId, command: ProjectCommand): Promise<void> {
+    await this.change(id, command, 'router', taskId, (current) => {
+      const task = requireTask(current, taskId, 'reply')
+      const route = task.routing
+      if (command.actor !== 'host' || command.sessionId !== current.sessionId || command.turn === undefined
+        || task.sessionId !== current.sessionId || task.status !== 'verifying' || !route?.worker?.output
+        || route.replyTurn !== undefined || !current.runs.some(run => run.id === task.runId && run.status === 'succeeded')) {
+        throw new ProjectCommandError(task.status, 'reply', 'receipt-unavailable')
+      }
+      const updated = { ...task, routing: { ...route, replyTurn: command.turn } }
+      return [appendAudit(replaceTask(current, updated), command, 'router.reply', task.id), undefined]
+    })
+  }
+
   /** P-005 ceilings also bound routing checks. */
   get routingLimits(): Readonly<RunLimits> { return this.limits }
 
@@ -1209,7 +1229,7 @@ export class ProjectRegistry {
     closeChildren?: ChildClosure): Promise<ProjectTask> {
     return this.changeWithChildClosure(id, command, 'task', taskId, closeChildren, (current, checkChildren) => {
       const task = requireTask(current, taskId, request.to)
-      if (task.routing && task.status === 'waiting_input') {
+      if (task.routing && (task.status === 'waiting_input' || request.to === 'ready')) {
         throw new ProjectCommandError(task.status, request.to, 'router-control-required')
       }
       if (request.to === 'done' || request.to === 'cancelled') checkChildren(current, task, request.to)
@@ -1251,6 +1271,9 @@ export class ProjectRegistry {
       const task = requireTask(current, taskId, state)
       const blocked = reviewBlock(id, current, this.now(), task)
       if (blocked !== undefined) throw new ProjectCommandError(task.status, state, blocked)
+      if (task.routing && (task.sessionId !== current.sessionId || (task.runId !== undefined && task.status === 'ready'))) {
+        throw new ProjectCommandError(task.status, state, 'dispatch-unavailable')
+      }
       if (task.routing?.decision && (task.routing.decision.revokedAt !== undefined || command.actor !== 'host'
         || command.sessionId !== current.sessionId || input.executor !== current.sessionId)) {
         throw new ProjectCommandError(task.status, state, 'decision-inactive')
@@ -1344,7 +1367,9 @@ export class ProjectRegistry {
 
   private async settleRuns(id: WorkspaceId, command: ProjectCommand, matches: (run: ProjectRun) => boolean,
     reason: 'completed' | 'user' | 'error' | 'interrupted'): Promise<void> {
-    const outstanding = (run: ProjectRun) => isActiveRun(run.status) && (reason === 'user' || run.status !== 'paused') && matches(run)
+    const workers = new Set(this.visibleRecord(id)?.tasks.filter(task => task.routing?.worker).map(task => task.id))
+    const outstanding = (run: ProjectRun) => isActiveRun(run.status) && matches(run)
+      && (reason === 'user' || run.status !== 'paused' || (reason === 'interrupted' && workers.has(run.taskId)))
     if (!this.visibleRecord(id)?.runs.some(outstanding)) return
     await this.change(id, command, 'run', command.correlationId, (current) => {
       let record = current
@@ -1355,7 +1380,7 @@ export class ProjectRegistry {
         const cause = reason === 'completed' && (lastEffect?.state === 'failed' || lastEffect?.state === 'unknown' || lastEffect?.commandFailed === true)
           ? 'tool-error' : reason
         const outcome = cause === 'completed' ? 'paused' : cause === 'user' ? 'cancelled' : 'failed'
-        const taskStatus = outcome === 'paused' ? 'waiting_input' : outcome
+        const taskStatus = task.routing && cause === 'interrupted' ? 'blocked' : outcome === 'paused' ? 'waiting_input' : outcome
         const source = { ...command, ...(command.step === undefined && run.step !== undefined ? { step: run.step } : {}) }
         if (run.sessionId !== undefined && run.turn !== undefined) {
           record = checkpointRuns(record, { sessionId: run.sessionId, turn: run.turn, step: run.step ?? 0 })
@@ -1363,9 +1388,11 @@ export class ProjectRegistry {
         const saved = requireRun(record, run.id, outcome)
         record = moveRun(record, saved, outcome, source, cause).record
         if (task.status !== taskStatus) {
-          const change: ProjectTaskTransition = taskStatus === 'waiting_input'
-            ? { to: taskStatus, missing: ['Continue the task or provide verification in the next turn.'] }
-            : { to: taskStatus }
+          const change: ProjectTaskTransition = taskStatus === 'blocked'
+            ? { to: 'blocked', missing: ['Interrupted dispatch. Inspect the receipt before retrying.'] }
+            : taskStatus === 'waiting_input'
+              ? { to: taskStatus, missing: ['Continue the task or provide verification in the next turn.'] }
+              : { to: taskStatus }
           record = moveTask(record, task, change, source).record
         }
       }
@@ -1446,7 +1473,7 @@ export class ProjectRegistry {
         withEvidence.routing = { ...withEvidence.routing, worker: { ...withEvidence.routing.worker, output: workerOutput.slice(0, 4000) } }
       }
       const moved = moveTask(next.record, withEvidence, { to }, command)
-      if (to === 'verifying' && task.routing && !task.plan && !task.teamTask && receipt?.tool === 'assistant/message') {
+      if (to === 'verifying' && task.routing && !task.routing.worker && !task.plan && !task.teamTask && receipt?.tool === 'assistant/message') {
         return [moveTask(moved.record, moved.task, { to: 'done' }, command).record, next.run]
       }
       return [moved.record, next.run]

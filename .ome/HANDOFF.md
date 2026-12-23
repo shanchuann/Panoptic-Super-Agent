@@ -2,9 +2,13 @@
 
 ## 当前状态
 
-2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。#154 已处理五条初审和两条复审意见，验证与失败复跑见 [A-001](evidence/A-001/README.md) 和 [U-005](evidence/U-005/README.md)。主检出 D:/Code/SuperAgent 已快进；从最新 main 另开工作分支。pcs-p002 和 pcs-skills 已从 Git 注销，Windows 删除时报错，两个目录仍有残留。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。设计工作树 SuperAgent-design-v2（69999041）与 #146 草稿分支（112d844c）保留。未改动旧检出：workbench-m2、workbench-permissions、pcs-npm-pr98、SuperAgent-workbench-design、SuperAgent-workbench-mvp 有本地改动，其中 pcs-npm-pr98 有一个本地提交。
+2026-12-23，从 #155 后的 main 创建 `codex/pcs-router-recovery`。本轮实现与复验见 [A-001](evidence/A-001/recovery.md)、[U-005](evidence/U-005/inspection.md)。重开项目主会话后续接未开始的决定与单次交接。已有 Run 或主会话汇总回合且结果不明时阻塞，先核对收件箱与原会话。查证复用 read，Worker 可按绑定摘要读一个文件一次，写域为空。只有无法判断目的的窄类请求可调用一次模型辅助，建议不派发、不授权。
 
-常规模式仅按规则分诊，未引入额外模型分类器，Worker 仅接受文本。判断查证限于已有决定、任务判据和小型登记产物。下一步先验证决定提交后、主会话入队前崩溃时的恢复与去重，再评估拓宽查证。Q-001 未开始，评审结果接入留待其落地。P3 暂停，外部 CLI 只读，M5 0/18。
+本轮已处理 PR #156 的三个有效评审问题，并补上双文件只读核对和固定测试命令的拒绝路径。受控测试只有在现有沙箱存在时才会执行，非白名单命令拒绝后任务保持阻塞。真实模型边界样本尚未执行，因为本机没有已授权 provider 凭据，不能把脚本模型或固定样本当作真实准确率。达到 A-001/U-005 的其余判据后再进入 Q-001 Standard。#146 保持独立草稿，外部 CLI 只读，P3 暂停，M5 0/18。
+
+## 首版合入记录
+
+2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。#154 已处理五条初审和两条复审意见，验证与失败复跑见 [A-001](evidence/A-001/README.md) 和 [U-005](evidence/U-005/README.md)。主检出 D:/Code/SuperAgent 已快进；从最新 main 另开工作分支。pcs-p002 和 pcs-skills 已从 Git 注销，Windows 删除时报错，两个目录仍有残留。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。设计工作树 SuperAgent-design-v2（69999041）与 #146 草稿分支（112d844c）保留。未改动旧检出：workbench-m2、workbench-permissions、pcs-npm-pr98、SuperAgent-workbench-design、SuperAgent-workbench-mvp 有本地改动，其中 pcs-npm-pr98 有一个本地提交。
 
 PR #134 已合入 main。团队群聊、Lead 与成员会话切换和审批反馈的验收见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 

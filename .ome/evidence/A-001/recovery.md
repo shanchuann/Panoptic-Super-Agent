@@ -1,0 +1,54 @@
+# A-001 单次交接与重启恢复
+
+2026-12-23 从 #155 合入后的 main 开始。设计基准为 `codex/design-super-agent-v2` 的 v2.1。沿用[首轮实现](README.md)的七类路由、单项目域和原生 spawn。判断证据见 [U-005](../U-005/inspection.md)。
+
+## 恢复判据
+
+所有者重新打开项目主会话时，Host 先核对已有回合和未结束 Run，再处理本会话的就绪任务与待汇总回执。项目任务的请求标识关联 Session 持久队列，项目域串行更新限制每项交接一次。没有后台扫描。未打开的项目不会唤醒。普通回答、局部修改和计划继续使用原队列，恢复范围是带任务的决定和单次 Worker 交接。
+
+| 持久化位置 | 重开后的处理 | 首次恢复的脚本模型请求 |
+|---|---|---:|
+| 所有者答复已提交，未入队 | 用原请求标识和答复继续主会话 | 1 |
+| 答复仍在持久队列 | 复用原消息标识，唤醒一次 | 1 |
+| 主会话已建 Run，无结果 | 原 Run 中断，任务阻塞 | 0 |
+| Worker 任务就绪，尚无 Run | 执行一次，主会话汇总 | 2 |
+| 已建 Worker Run，无结果 | 阻塞，禁止重放 | 0 |
+| 子回执已保存，主会话尚未领取 | 只汇总 | 1 |
+| 已登记汇总回合，缺少结果 | 保存回执，阻塞待核对 | 0 |
+
+[Host 回放](../../../apps/web/tests/project-conversation.e2e.ts)每个位置连续重开两次，原任务始终只有一个 Run，第二次重开零新增请求。排队夹具跳过一次正常销毁时的清空，以保留崩溃现场。另在临时独立 Vitest fork 中用相同 Web scaffold 创建四个项目，分别预置答复已保存、已入队、Worker 待启动、主 Run 已启动，刷新 Session 并写出项目及任务标识后对该 fork 执行 SIGKILL。首次进程报告 Worker exited unexpectedly。用原目录启动两个新进程，首次恢复 4 次模型请求，已启动的任务阻塞，第二次 0 次请求，两次核对通过。后者是本机补充试验，未作为默认自动化测试提交。未逐条指令注入故障，未模拟存储介质损坏。
+
+## 权限和判断
+
+没有显式文件的交接保持纯文本。文件交接只接受反引号标明的单个项目内源码，保留相对路径和 SHA-256，写域为空。单次读取走现有工具，启动、读取及结果返回均须通过守卫。文件内容变化、路径不符、重复读取和额外工具均不能扩权。审计依据由项目查证记录、Run、子会话工具结果和主会话回执组成。主会话汇总保持只读。暂停、继续、取消和上限仍由原有控制器负责。
+
+明确路由不调用分类模型。只有目的不明且没有可核对引用的窄类请求可在检查预算内调用一次禁用工具的独立原生会话。结构化建议限定为分析或比较，记录会话、首选、备选、理由和置信度。建议只供判断，任何分数都不能授权或派发。固定双语样本 20/20，脚本模型覆盖低分和伪造派发，不代表真实模型准确率。#146 仍为草稿，P3 暂停，M5 0/18。未启动 Q-001、外部 CLI 执行、端侧或云。
+
+## 验证记录
+
+```powershell
+pnpm exec vitest run --maxWorkers=2 packages/workspace/workspace/tests/workspace.spec.ts packages/api/session-controller/tests/project-run-guard.host.spec.ts packages/core/tool-executor-ptc/tests/ptc.spec.ts packages/client/ui-user-questions/tests/plan-review-panel.client.spec.tsx packages/core/tools/tests/project-control.spec.ts packages/plan/plan-mode/tests/plan-mode.spec.ts packages/api/session-controller/tests/router.host.spec.ts packages/client/ui-workspace/tests/project-inbox packages/experimental/agent-team/tests/routers.spec.ts packages/api/workspace-controller/tests packages/api/session-controller/tests/commands-queue-attachment.host.spec.ts
+$env:DSH_SNAPSHOT='replay'
+pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts apps/web/tests/project-workbench.e2e.ts apps/web/tests/project-inbox.e2e.ts -t 'recovers a routed|checks named|advisory step|scopes a reviewer|keeps a judgment|resolves an explicit recorded|routes ambiguity|routes a single text|drains a cancelled Worker|opens five kinds|handles .* on an automatic plan|answers a project clarification|routes literal PTC|shows a project task from the enabled Host|recovers an operation interrupted|pauses and resumes the same Run|requires review only'
+```
+
+专项 16 个文件 555 项通过。Web 首轮 10/12，正常销毁清空队列与连续查证超时各 1 项。排队夹具修订后单项通过。查证改为先检查路径回执，定位到上一回合只读守卫仍拦截下一次 read，已在回合结束清除路由上下文。扩大回放 3 个文件选中 26 项通过，23 项按名称过滤。原有 Worker 测试改为等待主会话交付完成，子会话成功时任务仍在验收中。
+
+#146 独立回归使用 `git archive` 导出该草稿的 workspace 源码和 `peers.spec.ts`。首次缺少该草稿依赖，接入本机同版本 `@modelcontextprotocol/client@2.4.0` 后 10/10。未合并草稿，未验证两条分支合并后的组合。
+
+补充验证在 Worker 子会话检查 read 可用性并在调用前复核 Run 时长后执行。用上面的 Web 命令筛选 `scopes a reviewer|advisory step|checks named|routes ambiguity`，4/4 通过。子会话工具结果按顺序为越界读取拒绝、指定读取成功、建成员拒绝、审批拒绝、写入拒绝。未授予外部 CLI 能力。
+
+## 本地门禁
+
+- `pnpm run build:artifacts` 8/8、`pnpm run build:check` 2/2，`pnpm run build` 10/10。客户端文案 1230 个文件、Cordis API 125 个区域及三个改动包的中英文 README 配对通过。
+- `pnpm run test:docs` 17/21。链接、配对、仓库引用、术语失败。`pnpm run doc-sync` 35/43，同四项以及事件图、CLI 帮助、持久化目录和类型历史失败。配置目录、导出 JSDoc、文档类型检查及站点构建通过。新证据中的提交短号已移除，单独复查仓库引用仍报历史记录。`pnpm run verify-cli-help` 单独复跑七页通过。
+- 临时执行 `pnpm run gen-doc-graphs` 和 `pnpm run gen-persistence-catalog` 以核对差异。事件图缺既有 plan/project-approved 与旧声明行号，持久化清单仅源码行号漂移。生成后 `pnpm --silent run verify-persistence-changes --json` 报 65 个根与 18 份历史一致，changes 为空。没有 Session 格式或历史变更，本分支未纳入既有目录漂移。新增字段属于工作区项目记录，旧记录无需补写，不保证旧程序能读取新增的 Worker 工具值。
+- `pnpm run verify-cordis-config` 在未改动的 apps/cli/tests/profiles/acp/cordis.yml 失败，Git 登记为符号链接，当前 Windows 检出 core.symlinks=false，读到路径文本。隔离导出暂存树，将该文件替换为链接目标原文，补齐本地依赖映射后检查器报告 299 份配置通过。首次隔离运行缺少依赖，第二次 pnpm 拒绝自动重新安装映射的依赖，检查器使用现有依赖完成。未更改工作树链接。`pnpm run lint` 因内存压力停止。仓库暂存配置 Oxlint 首轮三处样式已修复。类型感知 Oxlint 限十个改动文件，修复本轮新增三处后剩 27 处，报错行原文均存在于 main，未在隔离 main 全量复跑。未执行全量测试、真实模型请求或发布。
+
+## 2026-12-23 收尾增量复验
+
+Devin Review 的三个有效问题已修复。恢复现有队列时只唤醒持久消息，不删除再追加，因此保留后续普通提示的顺序。带反引号的已登记产物仍按摘要匹配自动回答。排队查证使用独立的 Host 文件读取能力，不受上一回合的文本响应守卫影响。专项 Host 4/4，Web 相关回放 4/4，类型检查 5/5，build:artifacts 8/8。
+
+Worker 的受控测试能力只接受固定命令 pnpm exec vitest run packages/api/session-controller/tests/router.host.spec.ts --maxWorkers=2，仅在任务明确要求聚焦项目测试、已有沙箱执行器且 Run 仍有效时登记 test 工具。命令、退出码、标准输出摘要、标准错误摘要、耗时、超时和取消事实进入工具结果。非白名单命令在 Worker 内拒绝，沙箱缺失时不执行。Web 回放覆盖了非白名单拒绝，任务保持阻塞并交由收件箱核对，未把拒绝当成成功。
+
+跨文件查证回放读取 first.ts 与 second.ts，记录两个 SHA-256 和字面量核对结果，确认两者均包含 marker。文件越界、敏感路径、写操作和 Shell 工具仍拒绝。工作区没有 DEEPSEEK_API_KEY、DEEPSEEK_BASE_URL 或其他已授权模型凭据，真实模型边界样本无法在本机发送，未将脚本模型结果冒充真实模型准确率，A-001 的真实模型 20 条样本门槛保持未验收。
