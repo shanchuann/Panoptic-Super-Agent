@@ -22,15 +22,19 @@ type Choice = Pick<Route, 'kind' | 'reason'> & { role?: string; consult?: true; 
 
 const CONTROLLED_TEST = 'pnpm exec vitest run packages/api/session-controller/tests/router.host.spec.ts --maxWorkers=2'
 const CONTROLLED_TEST_REQUEST = /(?:run|运行)(?: the)? (?:focused )?(?:project|repository) test|(?:运行|执行)(?:仓库|项目)测试/iu
-const NEGATED_CONTROLLED_TEST_REQUEST = /(?:\b(?:do not|don't|never|must not)\s+(?:run|execute)\b|(?:不要|不得|禁止|不许|切勿|不能)(?:运行|执行))/iu
+const NEGATED_CONTROLLED_TEST_REQUEST = new RegExp([
+  String.raw`\b(?:do not|don't|never|must not)\s+(?:run|execute)\s+(?:the\s+)?(?:focused\s+)?(?:project|repository)\s+test\b`,
+  String.raw`(?:不要|不得|禁止|不许|切勿|不能)(?:运行|执行)(?:聚焦的?)?(?:仓库|项目)测试`,
+].join('|'), 'iu')
 
-function controlledTestRequested(text: string): boolean {
+export function controlledTestRequested(text: string): boolean {
   return !NEGATED_CONTROLLED_TEST_REQUEST.test(text) && CONTROLLED_TEST_REQUEST.test(text)
 }
 
 const controlledTestReceipt = z.strictObject({
   command: z.literal(CONTROLLED_TEST), exitCode: z.number().int().optional(),
   stdout: z.string(), stderr: z.string(), timedOut: z.boolean(), aborted: z.boolean(), durationMs: z.number().int(),
+  mode: z.literal('read-only'), enforcement: z.literal('full'),
 })
 
 type ControlledTestVerdict = { ok: true; summary: string } | { ok: false; reason: string; summary: string }
@@ -43,6 +47,8 @@ function testSummary(value: {
   timedOut: boolean
   aborted: boolean
   durationMs: number
+  mode: 'read-only'
+  enforcement: 'full'
 }): string {
   return JSON.stringify({ ...value, stdout: value.stdout.slice(0, 160), stderr: value.stderr.slice(0, 160) }).slice(0, 600)
 }
@@ -390,9 +396,11 @@ export class ProjectRouter {
             command: { type: 'string', required: true }, exitCode: { type: 'integer' },
             stdout: { type: 'string', required: true }, stderr: { type: 'string', required: true },
             timedOut: { type: 'boolean', required: true }, aborted: { type: 'boolean', required: true },
-            durationMs: { type: 'integer', required: true },
+            durationMs: { type: 'integer', required: true }, mode: { type: 'string', required: true },
+            enforcement: { type: 'string', required: true },
           } }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
           execute: async (_args, exec) => {
+            if (!z.strictObject({}).safeParse(exec.arguments).success) invalid('The fixed project test accepts no arguments.')
             if (used || !testPermitted(exec)) invalid('Only one fixed project test is available.')
             used = true
             const shell = this.ctx.get('shell')
@@ -410,7 +418,7 @@ export class ProjectRouter {
             return { command: CONTROLLED_TEST, ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
               stdout: result.stdout.text.slice(0, 8_000),
               stderr: result.stderr.text.slice(0, 8_000), timedOut: result.timedOut, aborted: result.aborted,
-              durationMs: Date.now() - started }
+              durationMs: Date.now() - started, mode: result.sandbox.mode, enforcement: result.sandbox.enforcement }
           },
         })))
       }
@@ -645,6 +653,15 @@ export class ProjectRouter {
     const signal = AbortSignal.any([timeout, controller.signal])
     const wake = () => job.gate?.resolve()
     signal.addEventListener('abort', wake, { once: true })
+    let workerTestRecorded = false
+    const recordWorkerTest = async (): Promise<ControlledTestVerdict | undefined> => {
+      if (!task.routing?.worker?.tools.includes('test') || workerTestRecorded) return
+      using observation = await this.ctx.sessionQuery.observeSession(child, { projectionMode: 'none' })
+      const test = controlledTestVerdict(observation.events)
+      await projects.recordWorkerTest(id, run.id, command, test.summary)
+      workerTestRecorded = true
+      return test
+    }
     try {
       signal.throwIfAborted()
       const subagents = this.ctx.get('subagents')
@@ -673,8 +690,8 @@ export class ProjectRouter {
       if (result.stopReason !== 'completed') throw new Error('Worker stopped: ' + result.stopReason)
       using observation = await this.ctx.sessionQuery.observeSession(child, { projectionMode: 'none' })
       if (task.routing?.worker?.tools.includes('test')) {
-        const test = controlledTestVerdict(observation.events)
-        await projects.recordWorkerTest(id, run.id, command, test.summary)
+        const test = await recordWorkerTest()
+        if (!test) throw new Error('Worker test receipt unavailable')
         if (!test.ok) {
           await projects.endRunBlocked(id, run.id, command, test.reason)
           return
@@ -691,6 +708,9 @@ export class ProjectRouter {
         await projects.transitionTask(id, task.id, { to: 'cancelled' }, command)
       } else if (this.ctx.agents.get(parent.id) === parent) parent.followup(message)
     } catch (error) {
+      try { await recordWorkerTest() } catch (recordError) {
+        this.ctx.logger.warn('Worker test receipt could not be recorded:', recordError)
+      }
       const current = projects.readProject(id)?.runs.find(item => item.id === run.id)
       if (current && current.endedAt === undefined) {
         if (timeout.aborted) await projects.stopWorker(id, run.id, command)

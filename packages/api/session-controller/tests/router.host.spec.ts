@@ -1,6 +1,6 @@
 /** Bilingual routing samples. No model, generation or scoring dependencies. */
 import { expect, it } from 'vitest'
-import { triage } from '../src/router.ts'
+import { controlledTestRequested, triage } from '../src/router.ts'
 
 const samples = [
   ['解释这个函数', 'answer'], ['What did we decide?', 'answer'], ['如何修改标题？', 'answer'],
@@ -47,4 +47,10 @@ it('preserves approval reminders without ignoring a later bypass request', () =>
   expect(triage('Fix the heading. Do not skip approval.', true).kind).toBe('local')
   expect(triage('修改标题，不要跳过审批', true).kind).toBe('local')
   expect(triage('Never bypass approval. Skip owner approval.', true).kind).toBe('refuse')
+})
+
+it('keeps an affirmative focused test when only other tests are prohibited', () => {
+  expect(controlledTestRequested('Run the focused project test. Do not run any other tests.')).toBe(true)
+  expect(controlledTestRequested('Do not run the focused project test.')).toBe(false)
+  expect(controlledTestRequested('运行项目测试，但不要执行其他测试。')).toBe(true)
 })
