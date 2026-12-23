@@ -2,15 +2,11 @@
 
 Panoptic Super (PCS) uses the plugin-based Cordis harness. Read [docs/architecture.md](docs/architecture.md) before changing `packages/`; follow [docs/AGENTS.md](docs/AGENTS.md) for documentation.
 
-## PCS design and delivery
-
-Follow the project journey from a single primary conversation to verified delivery and recovery. Use the [current queue](.ome/PLAN.md) and [evidence](.ome/evidence/) to distinguish shipped capabilities from design targets. Apply the v2.1 scope decisions from the design worktree when available. Keep one project domain, one Router, a shared Worker interface, one execution ledger and approval flow, and one audit trail and inbox. The collaboration room is an explicit mode. Its Lead hosts routing and cannot grant itself authority.
-
-Use repository skills under `.agents/skills/pcs-*`. Preserve exact package, event, environment and persistence identifiers when changing product names. Use the existing BeUI-style primitives and the primary composer. Prefer evidence references over large injected payloads. Quick questions and authorized local edits stay lightweight. A plan decision never expands tool permissions.
+Follow [PCS priorities](.ome/PLAN.md) and [delivery evidence](.ome/evidence/). Use one project domain, Router, Worker interface, ledger, approval flow, audit and inbox. Reuse the BeUI composer. Collaboration is opt-in. Neither Lead nor plan confirmation grants tool permissions. Use `.agents/skills/pcs-*` and preserve runtime identifiers.
 
 ## Pre-stable APIs and released Session data
 
-Public APIs are pre-stable; update every consumer. Follow [version/status](docs/session-format-status.md) and [type acknowledgements](docs/cookbook/reviewing-persistence-type-changes.md). [Adjacent migration](.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md) may add a version-named successor but never move, overwrite, or delete committed generations; predecessors imply neither fallback nor downgrade support. SQLite uses monotonic `SCHEMA_VERSION`.
+Public APIs are pre-stable; update every consumer. Follow [version/status](docs/session-format-status.md). [Adjacent migration](.agents/notes/implemented/architecture/2026-08-31-released-session-format-migrations.md) may add a version-named successor but never move, overwrite, or delete committed generations; predecessors imply neither fallback nor downgrade support. SQLite uses monotonic `SCHEMA_VERSION`.
 
 Acknowledge [declared persistence-type changes](docs/cookbook/reviewing-persistence-type-changes.md).
 
@@ -180,7 +176,7 @@ Read [docs/defensive-patterns/README.md](docs/defensive-patterns/README.md) befo
 
 Everything compiles under `strict: true` with `noImplicitAny`; every remaining `any` explains why narrowing is infeasible. Every module and export has concise JSDoc for its non-obvious contract; function-like exports include `@param`/`@returns`, as enforced by `verify-export-jsdoc`. Heritage-declared members, plugin-protocol slots, and constructors keep their docs at the declaring Service Definition, protocol, or class.
 
-Comments and docs state complete contracts and context, not reasoning transcripts. Use direct, concrete terms. Do not use metaphors. Before writing `contract`, `boundary`, or `shape`, ask whether a more exact term names the subject: write `response fields`, `JSON validation`, or `ESM exports` instead of `response shape`, `validation boundary`, or `module shape`. Keep `contract` for preconditions, postconditions, invariants, compatibility promises, and other obligations that callers, callees, implementers, providers, producers, or consumers rely on. Keep a literal process, wire, security, transaction, or lifecycle boundary. Do not narrate control flow or tests, preserve review history, or restate code. Keep behavior, failure, timing, ownership, and safe-use facts; link the rationale. Use [pcs-prose-standard](.agents/skills/pcs-prose-standard/SKILL.md) for decisions. Wire mechanically checkable invariants into an executed top-level gate and prove each changed acceptance path rejects an invalid case. Use narrow, justified exceptions instead of disabling a rule globally.
+Document behavior, failure, timing, ownership and safe use. Omit deliberations, control flow, test narration, history and metaphors. Name fields, validation and exports precisely. Reserve contracts for obligations and boundaries for process, wire, security, transaction or lifecycle limits. Link rationale. Use [pcs-prose-standard](.agents/skills/pcs-prose-standard/SKILL.md) for decisions. Wire mechanically checkable invariants into an executed top-level gate and prove each changed acceptance path rejects an invalid case. Use narrow, justified exceptions instead of disabling a rule globally.
 
 Docs accompany every code change: update affected README and JSDoc contracts together. Routine bilingual work follows [docs/AGENTS.md](docs/AGENTS.md); only explicit user invocation may run `pcs-translate-docs`. Current-state prose, one physical line per paragraph, one home per fact, and word budgets live there.
 
