@@ -6,4 +6,4 @@
 
 [验证命令及失败复跑](../A-001/recovery.md)。Host 检查命中源码字面量、无效 JSON、缺失文件、越界和敏感名称。Chromium 回放在冲突情况下查阅 intro.ts 后仍等待所有者，在待判断区域显示摘要，搁置后计数从 1 变 0，答复只恢复原任务。客户端专项覆盖阻塞去重、默认折叠和展开后的一次读取提示。尚无真实模型评测、开放式源码推理、任意测试运行器或 Q-001 verdict 联动。
 
-2026-12-23 收尾复验补充了双文件查证。请求 Not sure whether first.ts and second.ts both contain marker 时，Host 在同一预算内读取两个允许源码文件，分别记录路径、SHA-256 和内容判据，得到 Both files contain: marker，置信度为 1 且可撤销。任何一个文件无法读取时不生成自动决定。带反引号的已登记 `deliverable.txt` 产物使用独立的 hash 比对证据，不被后续源码读取失败覆盖。Worker 的命令能力只登记 Host 提供的固定测试命令，明确拒绝测试不授予能力，受控测试结果同步写入项目 `worker.test` 审计。非白名单命令、缺少成功 receipt、取消、超时或非零退出均不能完成任务。真实模型 provider 凭据在本机不存在，因此真实边界样本仍未执行。
+2026-12-23 收尾复验补充了双文件查证。请求 Not sure whether first.ts and second.ts both contain marker 时，Host 在同一预算内读取两个允许源码文件，分别记录路径、SHA-256 和内容判据，得到 Both files contain: marker，置信度为 1 且可撤销。任何一个文件无法读取时不生成自动决定。带反引号的已登记 `deliverable.txt` 产物使用独立的 hash 比对证据，不被后续源码读取失败覆盖。Worker 的命令能力只登记 Host 提供的固定测试命令，明确拒绝测试不授予能力，受控测试结果同步写入项目 `worker.test` 审计。非白名单命令、缺少成功 receipt、取消、超时或非零退出均不能完成任务。真实模型边界样本使用现有 PCS profile 运行，逐条输入、置信度、路由、派发、下一步和依据见 [A-001 真实模型证据](../A-001/real-model-boundary-2026-12-23.jsonl)。20 条中 19 条与规则一致（95%，含 `local_direct_owner_edit` 别名归一），权限不清样本被模型判为 `refuse` 但未派发，保留为安全兜底差异。
