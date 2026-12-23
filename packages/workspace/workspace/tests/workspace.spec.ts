@@ -421,6 +421,35 @@ describe('project tasks and runs', () => {
     expect(record?.tasks.find(item => item.id === parent.id)?.status).toBe('ready')
   })
 
+  it('leaves planning without granting or revoking consent on a different proposal', async () => {
+    const { projects, workspace: { id }, primary } = await open('mode-exit')
+    await projects.setPlanning(id, primary, 1, true)
+    expect(projects.planBlock(id, primary)).toBe('plan-mode-active')
+    await projects.setPlanning(id, primary, 2, false)
+    expect(projects.planBlock(id, primary)).toBeUndefined()
+    await projects.requirePlanReview(id, primary, 3)
+    await projects.setPlanning(id, primary, 4, true)
+    await projects.setPlanning(id, primary, 5, false)
+    expect(projects.planBlock(id, primary)).toBe('plan-review.required')
+  })
+
+  it('resumes the original approved attempt when a revision was ineligible during pause', async () => {
+    const { projects, workspace: { id }, primary } = await open('paused-review')
+    const source = { ...command, actor: primary, sessionId: primary, turn: 1, step: 1 }
+    const signal = new AbortController().signal
+    await projects.reviewPlan(id, draft, 10, source, 0, signal, async () => 'approved')
+    const task = projects.listTasks(id)[0]!
+    const run = await projects.startRun(id, task.id, { executor: primary }, source)
+    await projects.finishTurn(id, source, 'completed')
+    const next = { ...source, commandId: 'later', turn: 2 }
+    await projects.requirePlanReview(id, primary, 11)
+    await expect(projects.reviewPlan(id, draft, 12, next, 1, signal, async () => 'approved'))
+      .rejects.toMatchObject({ reason: 'finish-active-plan-runs' })
+    expect(projects.planBlock(id, primary)).toBe('start-confirmed-task-first')
+    await expect(projects.startRun(id, task.id, { executor: primary }, next))
+      .resolves.toMatchObject({ id: run.id, status: 'running' })
+  })
+
   it('binds one owner response to the captured task order, revision and primary Session', async () => {
     const { projects, workspace: { id }, primary } = await open('owner-review')
     const source = { ...command, actor: primary, sessionId: primary }

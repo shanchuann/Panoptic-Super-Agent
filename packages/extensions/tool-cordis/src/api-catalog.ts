@@ -4683,6 +4683,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [],
   },
   {
+    name: 'plan/project-approved',
+    mode: 'serial',
+    signature: '\'plan/project-approved\'(this: Scoped<Agent>, payload: { agent: Agent }): undefined',
+    summary: 'Queue a silent exit after the project owner has confirmed the task list.',
+    description: 'Queue a silent exit after the project owner has confirmed the task list.',
+    parameters: [{ name: 'payload', description: '.agent - Primary conversation whose preset owns the mode.' }],
+  },
+  {
     name: 'plugin-manager/changed',
     mode: 'emit',
     signature: '\'plugin-manager/changed\'(change: PluginChange): void',

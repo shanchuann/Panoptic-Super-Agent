@@ -49,12 +49,18 @@ function lastReview(record: ProjectRecord) {
   return record.audit.findLast(row => row.action.startsWith('plan-review.') && row.sessionId === record.sessionId)
 }
 
+function hasActivePlanRun(record: ProjectRecord): boolean {
+  return record.runs.some(run => isActiveRun(run.status) && requireTask(record, run.taskId, 'revise').plan !== undefined)
+}
+
 function planKey(id: WorkspaceId, revision: number, seq: number, draft: Draft): string {
   return createHash('sha256').update(JSON.stringify([id, revision, seq, draftPlan.parse(draft)])).digest('hex')
 }
 
 function reviewBlock(id: WorkspaceId, record: ProjectRecord, now: number, task?: ProjectTask): string | undefined {
   const plan = currentPlanOf(record)
+  const mode = record.audit.findLast(row => row.sessionId === record.sessionId && row.action === 'plan.mode')
+  if (mode?.to === 'active') return 'plan-mode-active'
   const parent = task?.teamTask === undefined ? task : requireTask(record, task.teamTask.parentTaskId, 'running')
   if (parent?.plan !== undefined && parent.plan.revision !== plan?.revision) return 'review-against-current-plan'
   const row = lastReview(record)
@@ -755,16 +761,32 @@ export class ProjectRegistry {
 
 
   /**
-   * Require an owner decision before any effect in the planning batch.
+   * Track the primary conversation's mode separately from proposal consent.
    * @param id - Workspace identity.
    * @param sessionId - Primary conversation.
-   * @param seq - Plan mode entry or proposal event in that conversation.
+   * @param seq - Durable mode selection.
+   * @param active - Whether project effects must wait.
+   */
+  async setPlanning(id: WorkspaceId, sessionId: SessionId, seq: number, active: boolean): Promise<void> {
+    const command = { commandId: sessionId + ':' + String(seq), actor: 'host', correlationId: sessionId, sessionId }
+    await this.updateExecution(id, (current) => {
+      if (current.sessionId !== sessionId || current.audit.some(row => row.action === 'plan.mode'
+        && row.commandId === command.commandId)) return current
+      return appendAudit(current, command, 'plan.mode', id, undefined, active ? 'active' : 'inactive')
+    })
+  }
+
+  /**
+   * Require an owner decision before any effect in an eligible planning batch.
+   * @param id - Workspace identity.
+   * @param sessionId - Primary conversation.
+   * @param seq - Proposal event in that conversation.
    */
   async requirePlanReview(id: WorkspaceId, sessionId: SessionId, seq: number): Promise<void> {
     const command = { commandId: sessionId + ':' + String(seq), actor: 'host', correlationId: sessionId, sessionId }
     await this.change(id, command, 'plan', id, (current) => {
       const prior = lastReview(current)
-      if (current.sessionId !== sessionId || prior?.action === 'plan-review.pending'
+      if (current.sessionId !== sessionId || prior?.action === 'plan-review.pending' || hasActivePlanRun(current)
         || current.audit.some(row => row.action === 'plan-review.required' && row.commandId === command.commandId)) return [current, undefined]
       return [appendAudit(current, command, 'plan-review.required', id, undefined, prior?.to ?? '0'), undefined]
     })
@@ -828,7 +850,7 @@ export class ProjectRegistry {
         || current.plans.some(plan => plan.fromSeq === fromSeq && plan.sourceSessionId === undefined)) {
         throw new ProjectCommandError('pending', 'revise', 'request-new-proposal')
       }
-      if (current.runs.some(run => isActiveRun(run.status) && requireTask(current, run.taskId, 'revise').plan !== undefined)) {
+      if (hasActivePlanRun(current)) {
         throw new ProjectCommandError('running', 'revise', 'finish-active-plan-runs')
       }
       const revision = Math.max(current.plans.at(-1)?.revision ?? 0, Number(last?.to ?? 0)) + 1

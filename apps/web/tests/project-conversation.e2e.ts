@@ -229,7 +229,7 @@ it('routes literal PTC plan controls through review without evaluating an early 
   await expect(stat(join(workspace.path, 'early.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
 }, 90_000)
 
-it('refuses an automatic plan without allowing a follow-up task or write', async () => {
+it.each(['Refuse', 'Request changes'])('handles %s on an automatic plan without a follow-up task or write', async (action) => {
   const adapter = new ProjectAdapter([
     recoveryPlan, startTask, { name: 'write', args: { file_path: 'early.txt', content: NOTE } }, 'Stopped.',
   ])
@@ -246,13 +246,18 @@ it('refuses an automatic plan without allowing a follow-up task or write', async
   const settled = host.whenTurnSettled(60_000)
   void settled.catch(() => { /* Awaited below on the success path. */ })
   await composer.press('Enter')
-  await page.locator('[data-plan-review-key]').getByRole('button', { name: 'Refuse', exact: true }).click({ timeout: 15_000 })
+  await page.locator('[data-plan-review-key]').getByRole('button', { name: action, exact: true }).click({ timeout: 15_000 })
   expect(await settled).toBe(sessionId)
   const state = host.ctx.workspaceRegistry.projects.readProject(workspace.id)
   expect(state).toMatchObject({ tasks: [], runs: [], plans: [], operations: [] })
-  expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'plan-review.declined', actor: 'local-owner' }))
-  for (const target of ['project_task', 'write']) {
-    expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'authority.denied', target }))
+  if (action === 'Request changes') {
+    expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'plan-review.cancelled' }))
+    expect(adapter.requests).toHaveLength(1)
+  } else {
+    expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'plan-review.declined', actor: 'local-owner' }))
+    for (const target of ['project_task', 'write']) {
+      expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'authority.denied', target }))
+    }
   }
   await expect(stat(join(workspace.path, 'early.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
 }, 90_000)

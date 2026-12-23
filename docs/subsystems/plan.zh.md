@@ -84,4 +84,27 @@ set(agent: Agent, active: boolean): 'committed' | 'queued' | 'cancelled' | 'noop
 Types: [Agent](core.zh.md)
 
 Source: [`packages/plan/plan-mode/src/index.ts`](../../packages/plan/plan-mode/src/index.ts)
+
+<a id="plan-events"></a>
+
+### `plan/*` events
+
+<a id="planproject-approved--serial"></a>
+
+#### `plan/project-approved` — serial
+
+Queue a silent exit after the project owner has confirmed the task list.
+
+```ts cordis-catalog
+/**
+ * Queue a silent exit after the project owner has confirmed the task list.
+ * @mode serial
+ * @param payload.agent - Primary conversation whose preset owns the mode.
+ */
+'plan/project-approved'(this: Scoped<Agent>, payload: { agent: Agent }): undefined
+```
+
+Types: [Agent](core.zh.md) · [Scoped](scope.zh.md)
+
+Source: [`packages/plan/plan-mode/src/index.ts`](../../packages/plan/plan-mode/src/index.ts)
 <!-- END GENERATED cordis-surface -->

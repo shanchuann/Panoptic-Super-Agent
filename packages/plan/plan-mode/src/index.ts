@@ -27,6 +27,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import { z as zod } from 'zod'
 import type { ZodType } from 'zod'
 import type { Agent, PreStepDecision } from '@deepseek-ai/dsh-agent'
+import type { Scoped } from '@deepseek-ai/dsh-scope'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { ContextFormed } from '@deepseek-ai/dsh-llm'
 import type { Session, UserMessage } from '@deepseek-ai/dsh-session'
@@ -55,6 +56,14 @@ declare module '@deepseek-ai/dsh-session/types' {
 }
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Queue a silent exit after the project owner has confirmed the task list.
+     * @mode serial
+     * @param payload.agent - Primary conversation whose preset owns the mode.
+     */
+    'plan/project-approved'(this: Scoped<Agent>, payload: { agent: Agent }): undefined
+  }
   interface Context {
     planMode: PlanModeController
   }
@@ -203,6 +212,10 @@ export class PlanModeController extends Service {
       },
     })
     this.planProjectionHandle = await ctx.sessionProjections.register(planProjectionDefinition)
+    ctx.on('plan/project-approved', ({ agent }) => {
+      if (this.loggedActive(agent.session)) this.pendingIntents.set(agent.session, { active: false, narrate: false })
+      return undefined
+    })
     let disposed = false
     // Pre-step is outside Session.append publication, so it can append the
     // log-only mode event inside an open turn without re-entering the session.

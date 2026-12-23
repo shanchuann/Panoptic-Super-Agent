@@ -1,6 +1,6 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
-- **端侧主线**已完成 P-005 运行守卫。P-002 在 PR #140 中将[计划确认绑定到任务修订与执行](evidence/P-002/README.md)。审批前、派发前和重启后都检查执行资格。
+- **端侧主线**已完成 P-005 运行守卫。P-002 在 PR #140 中将[计划确认绑定到任务修订与执行](evidence/P-002/README.md)。审批前、派发前和重启后都检查执行资格。已复查预设隔离、暂停恢复、请求修改和 PTC 子调用审批。
 - **协作工作台对话与审批**随 PR #134 合入 main。PR #137 按 DEC-40 将协作接入 PCS Web，参见[路由验证](evidence/C-001/pcs-router.md)。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 - 日期：2026-12-14
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）

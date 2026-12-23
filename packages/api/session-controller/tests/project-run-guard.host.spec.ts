@@ -2,11 +2,14 @@
 import { Context } from '@deepseek-ai/cordis'
 import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import { SessionId } from '@deepseek-ai/dsh-session'
+import type { ToolDefinition } from '@deepseek-ai/dsh-tools'
 import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { installProjectConversation } from '../src/project-conversation.ts'
 
-async function fixture() {
+async function fixture(approvedCall?: string) {
+  const tools = new Map<string, ToolDefinition>()
+  const closeChildren = vi.fn(async () => {})
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   const id = WorkspaceId('project')
@@ -22,19 +25,33 @@ async function fixture() {
   ctx.provide('workspaceRegistry', {
     get: () => ({ path: 'project' }),
     projects: {
+      context: () => ({ plan: { revision: 1 } }),
+      listTasks: () => [{ id: 'parent', plan: { revision: 1, step: 0 } }],
+      transitionTask: async (_id: string, taskId: string, _input: object, _source: object, close: (task: string) => Promise<void>) => {
+        await close(taskId)
+        return { id: taskId, status: 'cancelled' }
+      },
       planBlock, recordDenial, recoverPlanReview: async () => {}, ownerOf: () => id,
       planRevision: () => 0, readProject: () => undefined, pending: () => [],
       interruptRuns: async () => {}, guardRun,
     },
   } as never)
   const register = () => () => {}
-  ctx.provide('tools', { register, executable: () => ({}) } as never)
+  if (approvedCall !== undefined) ctx.provide('projectTeamIdentity', { actorOf: () => undefined, closeChildren } as never)
+  ctx.provide('tools', { register(tool: ToolDefinition) {
+    tools.set(tool.name, tool)
+    return () => tools.delete(tool.name)
+  }, executable: () => ({}) } as never)
   ctx.provide('systemPrompt', {
     section: register, context: register,
     getSectionOrder: () => 0, getContextOrder: () => 0,
   } as never)
   ctx.provide('sessionQuery', { observeSession: async () => ({
-    events: [{ type: 'tool/call', seq: 1, data: { turn: 3, step: 2, callId: 'root' } }], [Symbol.dispose]() {},
+    events: [
+      { type: 'tool/call', seq: 1, data: { turn: 3, step: 2, callId: 'root' } },
+      { type: 'approval/asked', seq: 2, data: { id: 'a', callId: approvedCall } },
+      { type: 'approval/decided', seq: 3, data: { id: 'a', outcome: 'allowed-once' } },
+    ], [Symbol.dispose]() {},
   }) } as never)
   ctx.provide('sessions', { flush: async () => true } as never)
   ctx.provide('fs', {} as never)
@@ -44,7 +61,7 @@ async function fixture() {
     modelSelection: { provider: 'fixture', model: 'model' },
     messages: [], turn: 3, step: 2, signal: controller.signal,
   }, async () => ({ kind: 'enter', messages: [] }))
-  return { planBlock, recordDenial, ctx, controller, agent, id, enter, guardRun, cancel }
+  return { tools, closeChildren, planBlock, recordDenial, ctx, controller, agent, id, enter, guardRun, cancel }
 }
 
 it('cancels the model step with the project-limit reason after the workspace guard settles', async () => {
@@ -97,4 +114,19 @@ it.each(['write', 'edit', 'shell', 'run_code', 'unknown_effect'])('guards native
     expect(body).not.toHaveBeenCalled()
   }
   expect(recordDenial).toHaveBeenCalledTimes(4)
+})
+
+it('requires the nested PTC task approval for forced closure even when the root was approved', async () => {
+  for (const approved of ['root', 'nested']) {
+    const { tools, closeChildren, agent, controller } = await fixture(approved)
+    const result = tools.get('project_task')!.execute({ action: 'cancel', revision: 1, step: 0, force_children: true },
+      { agent, signal: controller.signal, callId: 'nested', rootCallId: 'root' } as never)
+    if (approved === 'root') {
+      await expect(result).rejects.toMatchObject({ code: 'PROJECT_REVIEW_APPROVAL_REQUIRED' })
+      expect(closeChildren).not.toHaveBeenCalled()
+    } else {
+      await expect(result).resolves.toMatchObject({ status: 'cancelled' })
+      expect(closeChildren).toHaveBeenCalledExactlyOnceWith(agent.id, 'parent', 'cancelled')
+    }
+  }
 })

@@ -20,6 +20,15 @@ Host 在审批前与工具派发前核对计划，账本登记及派发时复核
 - `pnpm run build` 最终 10 项通过。一次并行构建中断，改为单 worker 后通过。`pnpm run verify-client-ui-i18n`、`pnpm run verify-config-catalog` 和五对改动 README 配对通过。
 - `pnpm run doc-sync` 在检查包路径时中断。CLI 帮助中的 ACP 进程超时，单独重试仍失败，再次运行 `pnpm run verify-cli-help` 后 7 页通过。另有 Markdown 链接、翻译配对、持久化目录及类型历史、仓库引用和用语失败。已去除本页新增的提交短哈希引用。
 
+## PR #140 评审复查
+
+- 计划模式的进入和退出单独写入项目审计。退出模式不能批准或清除未决提案。已有暂停 Run 时，无法受理的修订不会撤销原确认或延长其有效期。强制关闭子任务要求当前工具调用自己的单次审批。选择“请求修改”会结束本轮，等待所有者反馈。
+- `pnpm exec vitest run --maxWorkers=2 packages/workspace/workspace/tests/workspace.spec.ts packages/api/session-controller/tests/project-run-guard.host.spec.ts packages/core/tool-executor-ptc/tests/ptc.spec.ts packages/client/ui-user-questions/tests/plan-review-panel.client.spec.tsx packages/core/tools/tests/project-control.spec.ts`，317 项通过。加入 `packages/plan/plan-mode/tests/plan-mode.spec.ts` 后同一命令覆盖 6 个文件，384 项通过。检查预设隔离、任务暂停后继续、退出模式、PTC 内层审批和旧授权拦截。
+- `$env:DSH_SNAPSHOT='replay';pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts apps/web/tests/project-workbench.e2e.ts -t 'handles .* on an automatic plan|answers a project clarification|routes literal PTC|shows a project task from the enabled Host|recovers an operation interrupted after dispatch|pauses and resumes the same Run'`，首轮 5 项通过、1 项失败。显式计划确认后未生成 handoff.txt，单独复跑两次仍失败。项目审计显示主会话批准后仍在计划模式。Web 预设隔离了计划服务，改用限定智能体的 Cordis 事件，确认后由原预设在下一步骤退出。相同命令复跑 6 项通过、24 项未选中。覆盖拒绝、请求修改后仅一次模型请求、显式确认后只提交一次写入、嵌套控制、强制关闭及暂停恢复。
+- `pnpm run verify-cordis-api` 首次报告事件类型缺少文档归属。`pnpm run gen-cordis-api` 首次报告 plan 事件缺少页面映射。使用现有 Scoped 类型并映射到计划子系统后，生成 3 份更新，复查 125 项全部一致。`pnpm exec vitest run --maxWorkers=1 scripts/gen-cordis-catalog-partition.spec.ts` 10 项通过。三个包和计划子系统的 `pnpm run verify-translation-pairing` 检查通过。
+- `pnpm run build` 第一次通过。更改退出通知后，第二次 10 项通过但 Windows 启动脚本报路径不存在，命令退出码为 1。依赖安装与接口目录生成完成后重跑，10 项通过，0 失败，0 跳过，退出码为 0。
+- `$env:DSH_SNAPSHOT='replay';pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts -t 'recovers an operation interrupted'` 单独复查中断恢复。首次启动时 Web 产物仍在重建，3 项均在进入场景前失败。Web 构建完成后原命令复跑 3 项通过，覆盖派发前、派发后及提交后中断。
+
 ## 历史验证
 
 ## 与工作台合流后的回放

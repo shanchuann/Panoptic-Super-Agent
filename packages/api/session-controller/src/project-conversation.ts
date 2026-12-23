@@ -3,7 +3,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { createHash, randomUUID } from 'node:crypto'
 import { relative, sep } from 'node:path'
-import type { Agent } from '@deepseek-ai/dsh-agent'
+import { agentEvents, type Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-system-prompt'
 import type {} from '@deepseek-ai/dsh-user-approval'
 import type {} from '@deepseek-ai/dsh-user-questions'
@@ -207,8 +207,8 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         proposingStep = event.data.step
         queueSettlement(() => projects.requirePlanReview(projectId, agent.id, event.seq))
       }
-      if (!isMember && event.type === 'plan/mode' && event.data.active) {
-        queueSettlement(() => projects.requirePlanReview(projectId, agent.id, event.seq))
+      if (!isMember && event.type === 'plan/mode') {
+        queueSettlement(() => projects.setPlanning(projectId, agent.id, event.seq, event.data.active))
       }
       if (event.type === 'tool/result') {
         const { turn, step, message } = event.data
@@ -237,9 +237,12 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         ...(actor === undefined ? {} : { teamActor: actor }),
       }
     }
-    const authorizationFor = async (callId: ToolRunContext['rootCallId']) => {
+    const authorizationFor = async ({ callId, rootCallId }: ToolExecution) => {
       using observation = await scope.sessionQuery.observeSession(agent.id)
-      const request = observation.events.findLast(event => event.type === 'approval/asked' && event.data.callId === callId)
+      const root = observation.events.findLast(event => event.type === 'tool/call' && event.data.callId === rootCallId)
+      if (root === undefined) return undefined
+      const request = observation.events.findLast(event => event.seq > root.seq
+        && event.type === 'approval/asked' && event.data.callId === callId)
       if (request?.type !== 'approval/asked') return undefined
       const allowed = observation.events.some(event => event.type === 'approval/decided'
         && event.seq > request.seq && event.data.id === request.data.id && event.data.outcome === 'allowed-once')
@@ -563,7 +566,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         }
       }
       const id = randomUUID()
-      const authorization = await authorizationFor(exec.rootCallId)
+      const authorization = await authorizationFor(exec)
       const actor = teamActor()
       if (isMember && (actor?.role !== 'member' || projects.ownerOf(leadId) !== projectId
         || (authorization === undefined && authorizedRun === undefined && !memberHasFullAccess()))) {
@@ -595,7 +598,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       } }, render: renderReceipt },
       async execute(args, exec) {
         exec.signal.throwIfAborted()
-        const approval = await authorizationFor(exec.rootCallId)
+        const approval = await authorizationFor(exec)
         if (approval === undefined) throw new HarnessError('An approved review is required to clear the effect.', 'PROJECT_REVIEW_APPROVAL_REQUIRED')
         const { seq: _seq, ...source } = await commandFor(exec.rootCallId)
         await projectTool(() => projects.reviewOperation(projectId, args.operation_id, args.findings, approval, source))
@@ -607,7 +610,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       force_children: { type: 'boolean' as const, description: 'Request owner approval to stop and close open team tasks first.' },
     } : {}
     const requireForcedClosure = async (exec: ToolRunContext, reason: 'cancelled' | 'superseded') => {
-      if (await authorizationFor(exec.rootCallId) === undefined) {
+      if (await authorizationFor(exec) === undefined) {
         throw new HarnessError('The project owner must approve closing child tasks.', 'PROJECT_REVIEW_APPROVAL_REQUIRED')
       }
       const team = ctx.get('projectTeamIdentity')
@@ -627,8 +630,9 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         } } },
       },
       output: { schema: { type: 'object', additionalProperties: false, properties: {
-        revision: { type: 'integer', required: true },
-        steps: { type: 'integer', required: true },
+        revision: { type: 'integer' },
+        steps: { type: 'integer' },
+        dismissed: { type: 'boolean' },
       } }, render: renderReceipt },
       async execute(args, exec) {
         exec.signal.throwIfAborted()
@@ -660,9 +664,13 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
             const item = answer.answers[0]
             return answer.answers.length === 1 && item?.id === id && item.selected.length === 1
               && item.selected[0] === approve && item.custom === undefined ? 'approved' : 'declined'
-          }, closeChildren))
-        const mode = scope.get('planMode')
-        if (mode?.get(agent).active === true) mode.set(agent, false)
+          }, closeChildren)).catch((error: unknown) => {
+          if (!(error instanceof HarnessError) || error.code !== 'ASK_CANCELLED' || exec.signal.aborted) throw error
+          exec.concludeTurn()
+          return undefined
+        })
+        if (plan === undefined) return { dismissed: true }
+        await agentEvents(scope, agent).serial('plan/project-approved', {})
         return { revision: plan.revision, steps: plan.steps.length }
       },
     })))
