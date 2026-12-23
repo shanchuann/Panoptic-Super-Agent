@@ -7,7 +7,10 @@ import { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { installProjectConversation } from '../src/project-conversation.ts'
 
-async function fixture(approvedCall?: string) {
+async function fixture(approvedCall?: string, promotion?: {
+  flush: () => Promise<boolean>
+  setPlanning: () => Promise<void>
+}) {
   const tools = new Map<string, ToolDefinition>()
   const closeChildren = vi.fn(async () => {})
   const ctx = new Context()
@@ -19,7 +22,7 @@ async function fixture(approvedCall?: string) {
     id: SessionId('primary'), ctx, status: 'running', cancel,
   }
   const agent = live as Agent
-  const setPlanning = vi.fn(async () => {})
+  const setPlanning = promotion?.setPlanning ?? vi.fn(async () => {})
   const planBlock = vi.fn<() => string | undefined>(() => undefined)
   const recordDenial = vi.fn(async () => {})
   const guardRun = vi.fn(async () => false)
@@ -53,10 +56,10 @@ async function fixture(approvedCall?: string) {
       { type: 'tool/call', seq: 1, data: { turn: 3, step: 2, callId: 'root' } },
       { type: 'approval/asked', seq: 2, data: { id: 'a', callId: approvedCall } },
       { type: 'approval/decided', seq: 3, data: { id: 'a', outcome: 'allowed-once' } },
-      { type: 'plan/mode', seq: 4, data: { active: false } },
+      ...(promotion ? [] : [{ type: 'plan/mode', seq: 4, data: { active: false } }]),
     ], [Symbol.dispose]() {},
   }) } as never)
-  ctx.provide('sessions', { flush: async () => true } as never)
+  ctx.provide('sessions', { flush: promotion?.flush ?? (async () => true) } as never)
   ctx.provide('fs', {} as never)
   ctx.provide('workingDirectory', {} as never)
   await installProjectConversation(ctx, agent)
@@ -70,6 +73,14 @@ async function fixture(approvedCall?: string) {
 it('reconciles the last saved planning exit even without an active Run on reopen', async () => {
   const { setPlanning, agent, id } = await fixture()
   expect(setPlanning).toHaveBeenCalledExactlyOnceWith(id, agent.id, 4, false)
+})
+
+it('does not commit a buffered planning entry when the promoted conversation fails to save', async () => {
+  const setPlanning = vi.fn(async () => {})
+  const flush = vi.fn(async () => false)
+  await expect(fixture(undefined, { flush, setPlanning })).rejects.toMatchObject({ code: 'PROJECT_SOURCE_UNAVAILABLE' })
+  expect(flush).toHaveBeenCalledOnce()
+  expect(setPlanning).not.toHaveBeenCalled()
 })
 
 it('cancels the model step with the project-limit reason after the workspace guard settles', async () => {

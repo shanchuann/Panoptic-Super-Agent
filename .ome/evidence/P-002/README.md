@@ -30,6 +30,7 @@ Host 在审批前与工具派发前核对计划，账本登记及派发时复核
 - `$env:DSH_SNAPSHOT='replay';pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-conversation.e2e.ts -t 'recovers an operation interrupted'` 单独复查中断恢复。首次启动时 Web 产物仍在重建，3 项均在进入场景前失败。Web 构建完成后原命令复跑 3 项通过，覆盖派发前、派发后及提交后中断。
 
 - 若 Host 在保存退出计划模式的会话事件后、写入项目审计前停止，重开时按主会话最后一条模式记录对账。重复打开不会为同一序号重复记账。上述 6 个文件复跑 385 项通过，`pnpm run build` 10 项通过。将两个浏览器文件的筛选条件 `recovers an operation interrupted after dispatch` 改为 `recovers an operation interrupted`，复跑 9 项通过，21 项未选中。
+- 将正在使用的会话设为项目主会话时，Host 先等待会话保存，失败时拒绝使用缓冲区中的计划状态。`pnpm exec vitest run --maxWorkers=1 packages/api/session-controller/tests/project-run-guard.host.spec.ts` 11 项通过，包括保存失败时没有写入项目审计。`pnpm run build` 10 项通过，按上一条命令复跑浏览器，9 项通过、21 项未选中。
 
 ## 历史验证
 

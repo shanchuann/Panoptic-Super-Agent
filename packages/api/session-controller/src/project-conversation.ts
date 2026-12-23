@@ -330,10 +330,13 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
     }
     if (!isMember) {
-      // The Session flush can outlive the Host that queued the matching project update.
-      using saved = await scope.sessionQuery.observeSession(agent.id, { projectionMode: 'none' })
-      const mode = saved.events.findLast(event => event.type === 'plan/mode')
-      if (mode?.type === 'plan/mode') await projects.setPlanning(projectId, agent.id, mode.seq, mode.data.active)
+      // A promoted live Session can still have buffered events. Persist them before updating project state.
+      using observation = await scope.sessionQuery.observeSession(agent.id, { projectionMode: 'none' })
+      const mode = observation.events.findLast(event => event.type === 'plan/mode')
+      if (mode?.type === 'plan/mode') {
+        queueSettlement(() => projects.setPlanning(projectId, agent.id, mode.seq, mode.data.active))
+        await settlements
+      }
       await projects.recoverPlanReview(projectId)
       await projects.interruptRuns(projectId, agent.id)
       if (ctx.get('projectTeamIdentity') !== undefined) {
