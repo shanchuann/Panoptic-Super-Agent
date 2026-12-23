@@ -1,9 +1,9 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
-- **v2.1**：#140 与 #153 已按序合入 main。[A-001](evidence/A-001/README.md) 接入七类规则分诊和单个只读文本 Worker；[U-005](evidence/U-005/README.md) 接入项目查证、待判断、答复与撤销。固定样本 20/20，专项 549 项、Web 回放 14 项通过。P3 暂停，M5 0/18。
+- **v2.1**：2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。 [A-001](evidence/A-001/README.md) 支持七类规则分诊、一次只读文本交接；[U-005](evidence/U-005/README.md) 支持查证、待判断、答复与撤销。修订后专项 552 项、构建 10 项、类型检查 5 项通过；首轮 15 项 Web 回放含单独复跑，复审 5 项通过。pcs-p002 和 pcs-skills 已从 Git 注销，Windows 删除时报错，两个目录仍有残留。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。后续先核对决定落盘与入队之间的恢复。#146 草稿，P3 暂停，外部 CLI 只读，M5 0/18，Q-001 未启动。
 - **端侧主线**已完成 P-005 运行守卫。P-002 在 PR #140 中将[计划确认绑定到任务修订与执行](evidence/P-002/README.md)。审批前、派发前和重启后都检查执行资格。已复查预设隔离、暂停恢复、请求修改和 PTC 子调用审批。
 - **协作工作台对话与审批**随 PR #134 合入 main。PR #137 按 DEC-40 将协作接入 PCS Web，参见[路由验证](evidence/C-001/pcs-router.md)。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
-- 日期：2026-12-14
+- 日期：2026-12-23
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
