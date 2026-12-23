@@ -421,6 +421,19 @@ describe('project tasks and runs', () => {
     expect(record?.tasks.find(item => item.id === parent.id)?.status).toBe('ready')
   })
 
+  it('keeps the newer live mode when an older promotion snapshot arrives late', async () => {
+    const { projects, workspace: { id }, primary } = await open('mode-order')
+    await projects.setPlanning(id, primary, 10, false)
+    await projects.setPlanning(id, primary, 9, true)
+    expect(projects.planBlock(id, primary)).toBeUndefined()
+    await projects.setPlanning(id, primary, 13, true)
+    await projects.setPlanning(id, primary, 12, false)
+    await projects.setPlanning(id, primary, 13, true)
+    expect(projects.planBlock(id, primary)).toBe('plan-mode-active')
+    expect(projects.readProject(id)?.audit.filter(row => row.action === 'plan.mode').map(row => row.to))
+      .toEqual(['inactive', 'active'])
+  })
+
   it('leaves planning without granting or revoking consent on a different proposal', async () => {
     const { projects, workspace: { id }, primary } = await open('mode-exit')
     await projects.setPlanning(id, primary, 1, true)

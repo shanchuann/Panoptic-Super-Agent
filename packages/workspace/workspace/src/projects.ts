@@ -57,10 +57,22 @@ function planKey(id: WorkspaceId, revision: number, seq: number, draft: Draft): 
   return createHash('sha256').update(JSON.stringify([id, revision, seq, draftPlan.parse(draft)])).digest('hex')
 }
 
+// A promotion snapshot can arrive after a live event. Session sequence, not arrival time, orders mode changes.
+function latestPlanMode(record: ProjectRecord): { seq: number; active: boolean } | undefined {
+  let latest: { seq: number; active: boolean } | undefined
+  const prefix = record.sessionId + ':'
+  for (const row of record.audit) {
+    if (row.action !== 'plan.mode' || row.sessionId !== record.sessionId || row.actor !== 'host'
+      || !row.commandId.startsWith(prefix)) continue
+    const seq = Number(row.commandId.slice(prefix.length))
+    if (Number.isSafeInteger(seq) && seq > (latest?.seq ?? -1)) latest = { seq, active: row.to === 'active' }
+  }
+  return latest
+}
+
 function reviewBlock(id: WorkspaceId, record: ProjectRecord, now: number, task?: ProjectTask): string | undefined {
   const plan = currentPlanOf(record)
-  const mode = record.audit.findLast(row => row.sessionId === record.sessionId && row.action === 'plan.mode')
-  if (mode?.to === 'active') return 'plan-mode-active'
+  if (latestPlanMode(record)?.active) return 'plan-mode-active'
   const parent = task?.teamTask === undefined ? task : requireTask(record, task.teamTask.parentTaskId, 'running')
   if (parent?.plan !== undefined && parent.plan.revision !== plan?.revision) return 'review-against-current-plan'
   const row = lastReview(record)
@@ -761,7 +773,7 @@ export class ProjectRegistry {
 
 
   /**
-   * Track the primary conversation's mode separately from proposal consent.
+   * Accept only newer primary Session mode selections, independently of proposal consent.
    * @param id - Workspace identity.
    * @param sessionId - Primary conversation.
    * @param seq - Durable mode selection.
@@ -770,8 +782,7 @@ export class ProjectRegistry {
   async setPlanning(id: WorkspaceId, sessionId: SessionId, seq: number, active: boolean): Promise<void> {
     const command = { commandId: sessionId + ':' + String(seq), actor: 'host', correlationId: sessionId, sessionId }
     await this.updateExecution(id, (current) => {
-      if (current.sessionId !== sessionId || current.audit.some(row => row.action === 'plan.mode'
-        && row.commandId === command.commandId)) return current
+      if (current.sessionId !== sessionId || seq <= (latestPlanMode(current)?.seq ?? -1)) return current
       return appendAudit(current, command, 'plan.mode', id, undefined, active ? 'active' : 'inactive')
     })
   }
