@@ -330,6 +330,10 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
     }
     if (!isMember) {
+      // The Session flush can outlive the Host that queued the matching project update.
+      using saved = await scope.sessionQuery.observeSession(agent.id, { projectionMode: 'none' })
+      const mode = saved.events.findLast(event => event.type === 'plan/mode')
+      if (mode?.type === 'plan/mode') await projects.setPlanning(projectId, agent.id, mode.seq, mode.data.active)
       await projects.recoverPlanReview(projectId)
       await projects.interruptRuns(projectId, agent.id)
       if (ctx.get('projectTeamIdentity') !== undefined) {

@@ -426,6 +426,8 @@ describe('project tasks and runs', () => {
     await projects.setPlanning(id, primary, 1, true)
     expect(projects.planBlock(id, primary)).toBe('plan-mode-active')
     await projects.setPlanning(id, primary, 2, false)
+    await projects.setPlanning(id, primary, 2, false)
+    expect(projects.readProject(id)?.audit.filter(row => row.action === 'plan.mode')).toHaveLength(2)
     expect(projects.planBlock(id, primary)).toBeUndefined()
     await projects.requirePlanReview(id, primary, 3)
     await projects.setPlanning(id, primary, 4, true)
