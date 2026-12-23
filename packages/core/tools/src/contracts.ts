@@ -10,6 +10,27 @@ import type { ToolCallView, ToolResultView } from './presentation.ts'
 
 /** Reserved model-facing program transport name. */
 export const RUN_CODE_NAME = 'run_code'
+
+const CONTROL_TOOLS = new Set(['project_plan', 'project_task', 'exit_plan_mode', 'ask_user_question', 'read', 'glob', 'grep', 'ls'])
+
+/**
+ * Decode one literal project control call for nested dispatch without evaluating a program.
+ * @param input - Raw run_code arguments.
+ * @returns The binding and JSON arguments, or undefined for ordinary programs.
+ */
+export function projectControlCall(input: unknown): { name: string; args: unknown } | undefined {
+  if (typeof input !== 'object' || input === null || !('code' in input) || typeof input.code !== 'string'
+    || Object.keys(input).some(key => key !== 'code' && key !== 'description')) return
+  const match = /^\s*(?:return\s+)?await\s+tools\.([a-z_]+)\s*\(\s*(\{[\s\S]*\})\s*\)\s*;?\s*$/u.exec(input.code)
+  if (match?.[1] === undefined || !CONTROL_TOOLS.has(match[1]) || match[2] === undefined) return
+  try {
+    return { name: match[1], args: JSON.parse(match[2]) }
+  } catch (error) {
+    if (!(error instanceof SyntaxError)) throw error
+    return
+  }
+}
+
 declare const toolExecutionTokenBrand: unique symbol
 
 /** Tool-owned canonical output contract used after the body returns a JSON value. */

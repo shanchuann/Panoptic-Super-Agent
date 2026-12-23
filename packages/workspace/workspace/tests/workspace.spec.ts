@@ -421,6 +421,162 @@ describe('project tasks and runs', () => {
     expect(record?.tasks.find(item => item.id === parent.id)?.status).toBe('ready')
   })
 
+  it('keeps the newer live mode when an older promotion snapshot arrives late', async () => {
+    const { projects, workspace: { id }, primary } = await open('mode-order')
+    await projects.setPlanning(id, primary, 10, false)
+    await projects.setPlanning(id, primary, 9, true)
+    expect(projects.planBlock(id, primary)).toBeUndefined()
+    await projects.setPlanning(id, primary, 13, true)
+    await projects.setPlanning(id, primary, 12, false)
+    await projects.setPlanning(id, primary, 13, true)
+    expect(projects.planBlock(id, primary)).toBe('plan-mode-active')
+    expect(projects.readProject(id)?.audit.filter(row => row.action === 'plan.mode').map(row => row.to))
+      .toEqual(['inactive', 'active'])
+  })
+
+  it('leaves planning without granting or revoking consent on a different proposal', async () => {
+    const { projects, workspace: { id }, primary } = await open('mode-exit')
+    await projects.setPlanning(id, primary, 1, true)
+    expect(projects.planBlock(id, primary)).toBe('plan-mode-active')
+    await projects.setPlanning(id, primary, 2, false)
+    await projects.setPlanning(id, primary, 2, false)
+    expect(projects.readProject(id)?.audit.filter(row => row.action === 'plan.mode')).toHaveLength(2)
+    expect(projects.planBlock(id, primary)).toBeUndefined()
+    await projects.requirePlanReview(id, primary, 3)
+    await projects.setPlanning(id, primary, 4, true)
+    await projects.setPlanning(id, primary, 5, false)
+    expect(projects.planBlock(id, primary)).toBe('plan-review.required')
+  })
+
+  it('resumes the original approved attempt when a revision was ineligible during pause', async () => {
+    const { projects, workspace: { id }, primary } = await open('paused-review')
+    const source = { ...command, actor: primary, sessionId: primary, turn: 1, step: 1 }
+    const signal = new AbortController().signal
+    await projects.reviewPlan(id, draft, 10, source, 0, signal, async () => 'approved')
+    const task = projects.listTasks(id)[0]!
+    const run = await projects.startRun(id, task.id, { executor: primary }, source)
+    await projects.finishTurn(id, source, 'completed')
+    const next = { ...source, commandId: 'later', turn: 2 }
+    await projects.requirePlanReview(id, primary, 11)
+    await expect(projects.reviewPlan(id, draft, 12, next, 1, signal, async () => 'approved'))
+      .rejects.toMatchObject({ reason: 'finish-active-plan-runs' })
+    expect(projects.planBlock(id, primary)).toBe('start-confirmed-task-first')
+    await expect(projects.startRun(id, task.id, { executor: primary }, next))
+      .resolves.toMatchObject({ id: run.id, status: 'running' })
+  })
+
+  it('binds one owner response to the captured task order, revision and primary Session', async () => {
+    const { projects, workspace: { id }, primary } = await open('owner-review')
+    const source = { ...command, actor: primary, sessionId: primary }
+    const signal = new AbortController().signal
+    const pending = Promise.withResolvers<'approved'>()
+    const proposal = structuredClone(draft)
+    const ask = vi.fn(() => pending.promise)
+    const submit = () => projects.reviewPlan(id, proposal, 10, source, 0, signal, ask)
+    const first = submit()
+    await expect.poll(() => ask.mock.calls.length).toBe(1)
+    expect(projects.listTasks(id)).toHaveLength(0)
+    expect(projects.planBlock(id, primary)).toBe('plan-review.pending')
+    await expect(projects.begin(id, { id: 'early', argsHash: 'early', tool: 'write' }, primary)).rejects.toMatchObject({ reason: 'plan-review.pending' })
+    await expect(submit()).rejects.toMatchObject({ reason: 'request-new-proposal' })
+    proposal.steps.reverse()
+    pending.resolve('approved')
+    await expect(first).resolves.toMatchObject({ revision: 1, steps: draft.steps })
+    expect(projects.planBlock(id, primary)).toBe('start-confirmed-task-first')
+    await expect(submit()).rejects.toMatchObject({ reason: 'review-against-current-plan' })
+    expect(ask).toHaveBeenCalledOnce()
+    expect(projects.readProject(id)?.audit.filter(row => row.action === 'plan-review.approved'))
+      .toMatchObject([{ actor: 'local-owner', to: '1', sessionId: primary }])
+    const task = projects.listTasks(id)[0]!
+    await expect(projects.startRun(id, task.id, { executor: 'other' }, source))
+      .rejects.toMatchObject({ reason: 'plan-session-mismatch' })
+    const next = { ...source, commandId: 'revision-2' }
+    await projects.reviewPlan(id, proposal, 12, next, 1, signal, async () => 'approved')
+    await expect(projects.startRun(id, task.id, { executor: primary }, source))
+      .rejects.toMatchObject({ reason: 'review-against-current-plan' })
+    expect(projects.readProject(id)?.runs).toEqual([])
+  })
+
+  it.each(['cancelled', 'declined', 'expired', 'interrupted'] as const)('requires a fresh revision after %s', async (reason) => {
+    let now = 500
+    const { projects, workspace: { id }, primary } = await open(reason, { config: { maxRunDurationMs: 100 }, now: () => now })
+    const source = { ...command, actor: primary, sessionId: primary }
+    const ctl = new AbortController()
+    const call = projects.reviewPlan(id, draft, 10, source, 0, ctl.signal, async () => {
+      if (reason === 'interrupted') await projects.recoverPlanReview(id)
+      if (reason === 'expired') now += 100
+      if (reason === 'cancelled') ctl.abort()
+      return reason === 'declined' ? 'declined' : 'approved'
+    })
+    await expect(call).rejects.toThrow()
+    expect(projects.planBlock(id, primary)).toBe('plan-review.' + reason)
+    expect(projects.readProject(id)).toMatchObject({ tasks: [], runs: [], operations: [], plans: [] })
+    const fresh = new AbortController().signal
+    await expect(projects.reviewPlan(id, draft, 10, source, 0, fresh, async () => 'approved'))
+      .rejects.toMatchObject({ reason: 'request-new-proposal' })
+    const accepted = await projects.reviewPlan(id, draft, 11, { ...source, commandId: 'new' }, 0, fresh, async () => 'approved')
+    expect(accepted.revision).toBe(2)
+    const task = projects.listTasks(id)[0]!
+    now += 100
+    await expect(projects.startRun(id, task.id, { executor: primary }, source)).rejects.toMatchObject({ reason: 'plan-review.expired' })
+    expect(projects.readProject(id)?.audit.at(-1)?.reason).toBe('plan-review.expired')
+  })
+
+  it('invalidates a persisted pending question on the next Host', async () => {
+    const now = 100
+    const config = { maxRunDurationMs: 500 }
+    const first = await open('pending-restart', { config, now: () => now })
+    const id = first.workspace.id
+    const sessionId = first.primary
+    const source = { ...command, sessionId, actor: sessionId }
+    const signal = new AbortController().signal
+    await expect(first.projects.reviewPlan(id, draft, 22, source, 0, signal, async () => {
+      const reopened = await harness({ pool: first.pool, config, now: () => now })
+      onTestFinished(() => reopened.ctx.fiber.dispose())
+      const restored = reopened.registry.projects
+      expect(restored.planBlock(id, sessionId)).toBe('plan-review.pending')
+      await restored.recoverPlanReview(id)
+      expect(restored.planBlock(id, sessionId)).toBe('plan-review.interrupted')
+      await expect(restored.reviewPlan(id, draft, 22, source, 0, signal, async () => 'approved'))
+        .rejects.toMatchObject({ reason: 'request-new-proposal' })
+      expect(restored.listTasks(id)).toHaveLength(0)
+      return 'cancelled'
+    })).rejects.toMatchObject({ reason: 'plan-review.cancelled' })
+  })
+
+  it('rechecks the confirmed task and deadline before dispatch', async () => {
+    let now = 100
+    const first = await open('late-dispatch', { config: { maxRunDurationMs: 500 }, now: () => now })
+    const id = first.workspace.id
+    const sessionId = first.primary
+    const source = { ...command, sessionId, actor: sessionId }
+    const signal = new AbortController().signal
+    await first.projects.reviewPlan(id, draft, 23, { ...source, commandId: 'again' }, 0, signal, async () => 'approved')
+    const task = first.projects.listTasks(id)[0]!
+    const run = await first.projects.startRun(id, task.id, { executor: sessionId }, source)
+    await first.projects.begin(id, { id: 'attempt', tool: 'write', argsHash: 'hash', callId: 'file', runId: run.id }, sessionId)
+    now += 500
+    await expect(first.projects.dispatchOperation(id, 'attempt')).rejects.toMatchObject({ reason: 'plan-review.expired' })
+    expect(first.projects.pending(id)[0]?.state).toBe('pending')
+  })
+
+  it('rejects a plan review when another revision was saved while the user reviewed it', async () => {
+    const { projects, workspace } = await open('stale-plan-review')
+    expect(projects.planRevision(workspace.id)).toBe(0)
+    const current = await projects.plan(workspace.id, draft, 10, command, undefined, 0)
+    expect(projects.planRevision(workspace.id)).toBe(current.revision)
+    const pending = { ...draft, goal: 'Proposal from before the revision' }
+
+    await expect(projects.plan(workspace.id, pending, 20, command, undefined, 0))
+      .rejects.toMatchObject({ reason: 'review-against-current-plan' })
+    expect(projects.context(workspace.id).plan).toEqual(current)
+    expect(projects.listTasks(workspace.id)).toHaveLength(draft.steps.length)
+    await expect(projects.plan(workspace.id, pending, 30, command, undefined, current.revision))
+      .resolves.toMatchObject({ revision: current.revision + 1, goal: pending.goal })
+    await expect(projects.plan(workspace.id, draft, 10, command, undefined, 0)).resolves.toEqual(current)
+    expect(projects.planRevision(workspace.id)).toBe(current.revision + 1)
+  })
+
   it('validates a forced parent command before stopping its child Run', async () => {
     const { projects, workspace, primary } = await open('validate-parent-before-draining')
     const id = workspace.id
@@ -432,6 +588,9 @@ describe('project tasks and runs', () => {
     await projects.startRun(id, parent.id, { executor: primary, startSeq: 13 }, { ...command, sessionId: primary })
     const closeChildren = vi.fn(async () => projects.closeTeamTask(id, child.id, 'cancelled', command))
 
+    await expect(projects.plan(id, draft, 15, command, closeChildren, 0))
+      .rejects.toMatchObject({ reason: 'review-against-current-plan' })
+    expect(closeChildren).not.toHaveBeenCalled()
     await expect(projects.plan(id, draft, 16, command, closeChildren)).rejects.toMatchObject({ reason: 'finish-active-plan-runs' })
     await expect(projects.verify(id, plan.revision, 0, { ...receipt, callSeq: 12 }, command, closeChildren))
       .rejects.toMatchObject({ reason: 'cite-inspection-after-run-start' })

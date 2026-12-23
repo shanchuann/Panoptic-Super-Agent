@@ -92,6 +92,8 @@ The command child activates only when a commands service is composed. It maps ba
 
 `exit_plan_mode` is disclosed progressively: it is admitted from the first step whose selected plan state is active and stays admitted for the rest of the Session, so entering plan mode the first time adds it together with the guidance, and later transitions change only the guidance; Native and PTC execution use the same admitted set. A call while plan mode is not committed fails. An approved review records a silent pending exit that the next accepted in-turn pre-step appends, keeping plan guidance for the rest of the current tool batch. Without a user-questions channel, or after a service reload while the review is pending, the call fails closed and `/plan off` remains the manual escape.
 
+In a PCS project the owner reviews the ordered tasks instead. After committing the approved revision, the Host sends `plan/project-approved` to that agent's preset. Its next accepted step leaves planning without another review. Tool permissions remain unchanged.
+
 ### Session projection unit
 
 The package requires `ctx.sessionProjections` and awaits registration of the `plan` unit during activation. Its prompt section is registered before that wait. Agent prompt assembly fails explicitly while the reader is unavailable, so a restored plan cannot run without its guidance. Callers must await plugin activation before running an agent.

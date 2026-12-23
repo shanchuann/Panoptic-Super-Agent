@@ -61,6 +61,12 @@
       "path": "../../interaction/permission-presets"
     },
     {
+      "path": "../../plan/plan-mode"
+    },
+    {
+      "path": "../../interaction/user-questions"
+    },
+    {
       "path": "../../interaction/user-approval"
     },
     {

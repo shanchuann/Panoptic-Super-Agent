@@ -305,6 +305,20 @@ describe('ctx.planMode: get/set', () => {
 })
 
 describe('the boundary flush', () => {
+  it('applies a project approval at the next step only for its primary session', async () => {
+    const ctx = await setup()
+    const primary = await agentWithSession(ctx, 'project-review')
+    const other = await agentWithSession(ctx, 'other-project')
+    ctx.planMode.set(primary, true)
+    ctx.planMode.set(other, true)
+    openTurn(primary.session)
+    await agentEvents(ctx, primary).serial('plan/project-approved', {})
+    expect(ctx.planMode.get(primary)).toEqual({ active: true, pending: false })
+    await boundary(ctx, primary, 'pre-step')
+    expect(ctx.planMode.get(primary)).toEqual({ active: false })
+    expect(ctx.planMode.get(other)).toEqual({ active: true })
+  })
+
   it('is inert when no selection is pending', async () => {
     const ctx = await setup()
     const agent = await agentWithSession(ctx)

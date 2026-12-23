@@ -349,6 +349,15 @@ describe('PlanReviewPanel', () => {
     expect(screen.getByRole('button', { name: zh['plan.approve'] }).hasAttribute('title')).toBe(false)
   })
 
+  it('sends an explicit project refusal separately from dismissing a review', () => {
+    const id = 'project-plan-31'
+    const { carrier, answer, cancel } = wait([{ ...questions()[0]!, id }])
+    render(<QuestionComposer matched={carrier} {...kit} />)
+    fireEvent.click(screen.getByRole('button', { name: zh['plan.decline'] }))
+    expect(answer).toHaveBeenCalledWith({ answers: [{ id, selected: ['Keep planning'] }] })
+    expect(cancel).not.toHaveBeenCalled()
+  })
+
   it('hides the decline action when the asker offered approve alone', () => {
     const { carrier } = wait([{
       ...questions()[0] as object, options: [{ label: 'Approve' }],

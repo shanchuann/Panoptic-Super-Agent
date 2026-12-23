@@ -102,6 +102,8 @@ A tool can retain pure `presentCall()` and `presentResult()` methods for Host-lo
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
+The Host and PTC executor share `projectControlCall` to recognize one literal project control call with strict JSON arguments.
+
 <details>
 <summary>Implementation internals — click to expand</summary>
 

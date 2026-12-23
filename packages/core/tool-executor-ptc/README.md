@@ -46,6 +46,8 @@ Shared dispatch events and the `ptc-mode` message-source declaration live in `@d
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
+With `project_plan` available, a single literal question, inspection, plan or task call such as `return await tools.project_task({"action":"start","revision":1,"step":0})` uses nested policy and logging without evaluating program text. Extra statements or escalation arguments do not qualify.
+
 <details>
 <summary>Implementation internals — click to expand</summary>
 
