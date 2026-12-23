@@ -11,6 +11,7 @@ PR #156 最新评审新增的固定工具空参数、只读沙箱 receipt 和取
 PR #156 已合入 `main`。随后从合入后的 `main` 创建 `codex/q001-standard`，并接入 Q-001 Standard 的项目域记录、Worker 变更追踪、累计冻结差异、Find/Verify 调度、Rank/Report、主会话收口触发和客户端展示。真实 provider 合成缺陷评测因当前 CLI 缺少 `DEEPSEEK_API_KEY` 未能运行，不能把当前增量当作 Q-001 验收通过。
 
 Q-001 Standard 当前增量已接入 Router 的 Worker 和主会话收口点。Worker Session 由 Router 在激活前显式登记到现有 `workspace-changes`，评审使用任务基线提交到轮末树的累计冻结差异。五个只读 Find lens 并行运行，并为每个候选启动独立 Verify。路径越界、差异截断、遗漏文件、不可读文件、模型失败和不确定结果都会写入项目域并阻塞。Rank/Report 结果保存到项目域，任务图和 BeUI 详情展示报告。`automaticCodeReview` 默认开启，关闭时跳过评审模型调用。真实 provider 合成缺陷评测因当前 CLI 缺少 `DEEPSEEK_API_KEY` 未能运行，Q-001 Standard 仍不能宣称验收完成。
+PR #157 已创建并推送，GitHub `verify` 已通过，Devin Review 因 trial/credits 耗尽跳过完整评审，Copilot 因额度不足未完成评审。当前 PR 保持打开，未将缺失的外部评审当作通过，也未合入 main。
 
 ## 首版合入记录
 
