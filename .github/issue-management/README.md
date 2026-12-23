@@ -20,4 +20,4 @@ The only maintained hosted workflow is [ci.yml](../workflows/ci.yml). It verifie
 
 ## Verification
 
-Run the local checks selected by [dsh-pre-push-checks](../../.agents/skills/dsh-pre-push-checks/SKILL.md), then inspect the PR's checks and review state. [CI policy](../../.ome/CI-POLICY.md) records this repository's runner and runtime choices.
+Run the local checks selected by [pcs-pre-push-checks](../../.agents/skills/pcs-pre-push-checks/SKILL.md), then inspect the PR's checks and review state. [CI policy](../../.ome/CI-POLICY.md) records this repository's runner and runtime choices.
