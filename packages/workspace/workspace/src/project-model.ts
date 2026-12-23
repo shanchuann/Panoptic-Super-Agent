@@ -4,6 +4,7 @@ import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   ProjectArtifactId, ProjectArtifactStatus, ProjectGoalId, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, WorkspaceId,
+  ProjectReviewId,
 } from './types.ts'
 
 /** Validates a persisted primary or evidence Session reference. */
@@ -15,6 +16,7 @@ const goalId = z.string().min(1).transform(value => brandString<ProjectGoalId>(v
 const taskId = z.string().min(1).transform(value => brandString<ProjectTaskId>(value))
 const runId = z.string().min(1).transform(value => brandString<ProjectRunId>(value))
 const artifactId = z.string().min(1).transform(value => brandString<ProjectArtifactId>(value))
+const reviewId = z.string().min(1).transform(value => brandString<ProjectReviewId>(value))
 const sha256 = z.string().regex(/^[a-f0-9]{64}$/)
 const timestamp = z.int().nonnegative()
 const teamActor = z.object({ sessionId, teamId: sessionId, role: z.enum(['lead', 'member']) })
@@ -30,7 +32,7 @@ const runStates = z.enum([
 ]) satisfies z.ZodType<ProjectRunStatus>
 const artifactStates = z.enum(['draft', 'candidate', 'verified', 'delivered', 'rejected']) satisfies z.ZodType<ProjectArtifactStatus>
 const relativePath = z.string().min(1).max(4096).refine(value =>
-  !value.includes('\\') && !value.includes(':') && [...value].every(char => char.charCodeAt(0) >= 32) && value.split('/').every(part => part !== '' && part !== '.' && part !== '..'),
+  !value.includes('\\') && !value.includes(':') && Array.from(value).every(char => char.charCodeAt(0) >= 32) && value.split('/').every(part => part !== '' && part !== '.' && part !== '..'),
 { message: 'Use a project-relative path with slash separators' })
 
 /** Validates the ordered plan accepted by the project conversation. */
@@ -146,6 +148,33 @@ export const artifact = command.extend({
   path: relativePath, status: artifactStates, version: z.int().positive(),
   sha256, bytes: timestamp.optional(), evidence: sourceEvidence, createdAt: timestamp,
 })
+const reviewSeverity = z.enum(['blocker', 'major', 'minor', 'nit'])
+const reviewFinding = z.object({
+  id: text, severity: reviewSeverity, origin: z.enum(['introduced', 'pre-existing']),
+  confidence: z.enum(['high', 'medium', 'low']), file: relativePath, line: z.int().positive().nullable(),
+  title: text, evidence: text, impact: text, suggestion: text, lens: text,
+  verification: z.enum(['confirmed', 'rejected', 'uncertain']),
+  status: z.enum(['open', 'fixed', 'dismissed']),
+})
+const reviewCandidate = z.object({
+  id: text, reviewer: text, verifier: text.optional(), lens: text, file: text, line: z.int().positive().nullable(),
+  title: text, evidence: text, confidence: z.enum(['high', 'medium', 'low']),
+  verification: z.enum(['confirmed', 'rejected', 'uncertain']),
+  origin: z.enum(['introduced', 'pre-existing']).optional(), severity: reviewSeverity.optional(), rationale: text,
+})
+const reviewAgent = z.object({ id: text, role: z.enum(['reviewer', 'verifier']), lens: text, runId: runId.optional() })
+const reviewStates = z.enum(['pending', 'finding', 'verifying', 'ranking', 'reported', 'passed', 'needs-fix', 'uncertain', 'resolved'])
+const reviewVerdicts = z.enum(['pass', 'needs-fix', 'uncertain'])
+/** Validates one durable Standard automatic code review round. */
+export const codeReview = command.extend({
+  id: reviewId, projectId: workspaceId, taskId, runId: runId.optional(), baseCommit: text, diffHash: sha256,
+  round: z.int().positive(), reviewLevel: z.literal('standard'), state: reviewStates,
+  verdict: reviewVerdicts, rulesVersion: text, files: z.array(relativePath).max(200),
+  reviewers: z.array(reviewAgent).max(32), candidates: z.array(reviewCandidate).max(200),
+  findings: z.array(reviewFinding).max(200), elapsedMs: timestamp,
+  usage: z.object({ calls: z.int().nonnegative(), inputTokens: z.int().nonnegative(), outputTokens: z.int().nonnegative() }),
+  createdAt: timestamp,
+})
 /** Validates metadata retained for a project command. */
 export const auditEntry = command.extend({
   action: text, target: text, at: timestamp,
@@ -156,7 +185,7 @@ export const project = z.object({
   sessionId, createdAt: z.number(),
   plans: z.array(plan).default([]), decisions: z.array(decision).default([]), operations: z.array(operation).default([]),
   goals: z.array(goal).default([]), tasks: z.array(task).default([]), runs: z.array(run).default([]),
-  artifacts: z.array(artifact).default([]), audit: z.array(auditEntry).default([]),
+  artifacts: z.array(artifact).default([]), reviews: z.array(codeReview).default([]), audit: z.array(auditEntry).default([]),
 })
 /** Validates the portable v1 project data envelope. */
 export const projectArchive = project.omit({ operations: true }).extend({
@@ -180,12 +209,59 @@ export type ProjectTask = z.infer<typeof task>
 export type ProjectRun = z.infer<typeof run>
 /** Immutable artifact version and its receipt. */
 export type ProjectArtifact = z.infer<typeof artifact>
+/** Durable automatic code review round. */
+export type ProjectCodeReview = z.infer<typeof codeReview>
+/** One normalized finding emitted by Find, Verify and Rank. */
+export type ProjectReviewFinding = z.infer<typeof reviewFinding>
+/** One unverified candidate emitted by a Find reviewer. */
+export type ProjectReviewCandidate = z.infer<typeof reviewCandidate>
+
+const REVIEW_SEVERITY_RANK: Readonly<Record<ProjectReviewFinding['severity'], number>> = {
+  blocker: 0, major: 1, minor: 2, nit: 3,
+}
+
+/**
+ * Merge repeated findings by file, line and root-cause title, retaining the
+ * strongest severity and all distinct evidence sources.
+ * @param findings - Findings from independent verifiers.
+ * @returns Stable severity-ranked findings.
+ */
+export function rankCodeReviewFindings(findings: readonly ProjectReviewFinding[]): ProjectReviewFinding[] {
+  const merged = new Map<string, ProjectReviewFinding>()
+  for (const finding of findings) {
+    const key = `${finding.file}:${String(finding.line ?? 0)}:${finding.title.toLowerCase()}`
+    const previous = merged.get(key)
+    if (previous === undefined) {
+      merged.set(key, finding)
+      continue
+    }
+    const stronger = REVIEW_SEVERITY_RANK[finding.severity] < REVIEW_SEVERITY_RANK[previous.severity] ? finding : previous
+    const evidence = previous.evidence === finding.evidence ? previous.evidence : `${previous.evidence}\n${finding.evidence}`.slice(0, 600)
+    merged.set(key, { ...stronger, evidence, confidence: previous.confidence === 'high' || finding.confidence === 'high' ? 'high' : stronger.confidence })
+  }
+  return [...merged.values()].sort((left, right) => REVIEW_SEVERITY_RANK[left.severity] - REVIEW_SEVERITY_RANK[right.severity]
+    || left.file.localeCompare(right.file) || (left.line ?? 0) - (right.line ?? 0) || left.id.localeCompare(right.id))
+}
+
+/**
+ * Compute the report verdict after Verify and Rank.
+ * @param findings - Ranked findings for one frozen snapshot.
+ * @returns A blocking verdict only for introduced blocker or major findings.
+ */
+export function codeReviewVerdict(findings: readonly ProjectReviewFinding[]): 'pass' | 'needs-fix' | 'uncertain' {
+  if (findings.some(finding => finding.verification === 'uncertain' && finding.status === 'open')) return 'uncertain'
+  return findings.some(finding => finding.origin === 'introduced'
+    && (finding.severity === 'blocker' || finding.severity === 'major')
+    && finding.verification === 'confirmed' && finding.status === 'open') ? 'needs-fix' : 'pass'
+}
 /** Immutable audit entry for a command or a rejected transition. */
 export type ProjectAudit = z.infer<typeof auditEntry>
 /** Session result with its original session identity. */
 export type ProjectEvidence = z.infer<typeof sourceEvidence>
 /** Requested artifact fields; the service assigns identity, version, and audit metadata. */
 export type ProjectArtifactInput = Pick<ProjectArtifact, 'runId' | 'path' | 'status' | 'sha256' | 'evidence'>
+/** Input for a Standard automatic code review round. */
+export type ProjectCodeReviewInput = Omit<ProjectCodeReview, 'id' | 'projectId' | 'commandId' | 'correlationId' | 'actor' | 'sessionId' | 'turn' | 'step' | 'createdAt'>
 /** Task creation fields owned by the project service. */
 export type ProjectTaskInput = Pick<ProjectTask, 'goalId' | 'title' | 'acceptance' | 'role' | 'limits'> & {
   blockedBy?: ProjectTaskId[]

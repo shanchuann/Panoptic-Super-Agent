@@ -6,16 +6,17 @@ import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import type { ProjectArtifactId, ProjectGoalId, ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
+import type { ProjectArtifactId, ProjectGoalId, ProjectReviewId, ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
 
 import {
   ARTIFACT_EDGES, RUN_EDGES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
-  decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation, project, projectArchive,
+  codeReview as codeReviewSchema, decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation, project, projectArchive,
   routing, run as runSchema, sourceEvidence, task as taskSchema, text,
 } from './project-model.ts'
 import type {
   ProjectArchive, ProjectArtifact, ProjectArtifactInput, ProjectAudit, ProjectCommand,
-  ProjectEvidence, ProjectGoal, ProjectPlan, ProjectPosition, ProjectRecord, ProjectRouting, ProjectRun,
+  ProjectCodeReview, ProjectCodeReviewInput, ProjectEvidence, ProjectGoal, ProjectPlan, ProjectPosition, ProjectRecord,
+  ProjectRouting, ProjectRun,
   ProjectRunOutcome, ProjectTask, ProjectTaskInput, ProjectTaskTransition, ProjectToolReference,
 } from './project-model.ts'
 
@@ -87,7 +88,7 @@ function reviewBlock(id: WorkspaceId, record: ProjectRecord, now: number, task?:
   if (steps.length !== plan.steps.length || !steps.every((item, index) => item.plan?.step === index
     && item.projectId === id && item.sessionId === record.sessionId && item.commandId === row.commandId
     && item.id === ['plan', plan.revision, index].join('-') && item.title === plan.steps[index]?.title
-    && item.acceptance.length === 1 && item.acceptance[0] === plan.steps[index]?.acceptance)) return 'plan-review.changed'
+     && item.acceptance.length === 1 && item.acceptance[0] === plan.steps[index].acceptance)) return 'plan-review.changed'
   const standalone = task?.routing && !task.plan && !task.teamTask && task.sessionId === record.sessionId
   if ((task === undefined || standalone) && steps.every(item => item.status === 'done')) return
   if (now < row.at || !(now < Number(row.reason))) return 'plan-review.expired'
@@ -101,6 +102,7 @@ interface RunLimits {
   readonly maxStepsPerRun: number
   readonly maxRunDurationMs: number
   readonly maxRetriesPerTask: number
+  readonly automaticCodeReview: boolean
 }
 
 /** Owns project state, task attempts, and the primary Session identity of each registered Workspace. */
@@ -148,6 +150,39 @@ export class ProjectRegistry {
       if (!detail) throw new ProjectCommandError(task.status, 'worker.test', 'test-summary-required')
       return [appendAudit(current, command, 'worker.test', runId, undefined, undefined, detail), undefined]
     })
+  }
+
+  /**
+   * Persist one complete Standard automatic code review round.
+   * @param id - Project Workspace identity.
+   * @param input - Frozen snapshot and Find/Verify/Rank/Report result.
+   * @param command - Durable command attribution.
+   * @returns The stored review, or the existing identical round on retry.
+   */
+  recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview> {
+    const reviewId = brandString<ProjectReviewId>(randomUUID())
+    return this.change(id, command, 'review', reviewId, (current) => {
+      const task = requireTask(current, input.taskId, 'review')
+      if (input.runId !== undefined) requireRun(current, input.runId, 'review')
+      const existing = current.reviews.findLast(item => item.taskId === task.id && item.diffHash === input.diffHash
+        && item.round === input.round)
+      if (existing !== undefined) return [current, existing]
+      const parsed = codeReviewSchema.safeParse({ ...input, ...command, id: reviewId, projectId: id, createdAt: this.now() })
+      if (!parsed.success) throw new ProjectCommandError(task.status, 'review', 'invalid-review')
+      const item = parsed.data
+      const next = { ...current, reviews: [...current.reviews, item] }
+      return [appendAudit(next, command, 'review.reported', item.id, undefined, item.verdict), item]
+    })
+  }
+
+  /**
+   * List persisted code review rounds for one task, newest first.
+   * @param id - Project Workspace identity.
+   * @param taskId - Optional task filter.
+   * @returns Durable review rounds in reverse creation order.
+   */
+  listCodeReviews(id: WorkspaceId, taskId?: ProjectTaskId): readonly ProjectCodeReview[] {
+    return (this.readProject(id)?.reviews ?? []).filter(item => taskId === undefined || item.taskId === taskId).toReversed()
   }
 
   /**
@@ -1090,6 +1125,9 @@ export class ProjectRegistry {
 
   /** P-005 ceilings also bound routing checks. */
   get routingLimits(): Readonly<RunLimits> { return this.limits }
+
+  /** Whether Worker file writes should enter the Standard automatic review gate. */
+  get automaticCodeReview(): boolean { return this.limits.automaticCodeReview }
 
   /**
    * Atomically audit selection and create at most one task for the owner request.

@@ -214,12 +214,15 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       if (reason === 'completed' && !isMember) {
         const state = projects.readProject(projectId)
         const attempts = state?.runs.filter(run => run.sessionId === agent.id && run.turn === turn && run.status === 'running'
-          && state.tasks.some(task => task.id === run.taskId && task.routing?.decision && !task.routing.worker)) ?? []
+          && state.tasks.some(task => task.id === run.taskId && !task.routing?.worker)) ?? []
         if (attempts.length) {
           using observation = await scope.sessionQuery.observeSession(agent.id, { projectionMode: 'none' })
           const entry = observation.events.findLast(row => row.type === 'assistant/message' && row.data.turn === turn)
           if (entry?.type === 'assistant/message' && entry.data.message.content.some(part => part.type === 'text')) {
             for (const run of attempts) {
+              const review = await ctx.get('projectRouter')?.reviewPrimaryRun(agent, projectId, run, observation.events,
+                AbortSignal.timeout(projects.routingLimits.maxRunDurationMs))
+              if (review?.verdict === 'needs-fix' || review?.verdict === 'uncertain') continue
               await projects.endRun(projectId, run.id, 'succeeded', {
                 commandId: agent.id + ':' + String(entry.seq), correlationId: run.taskId, actor: agent.id, sessionId: agent.id, turn,
               }, { sessionId: agent.id, tool: 'assistant/message', seq: entry.seq,

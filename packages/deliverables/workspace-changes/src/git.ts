@@ -171,6 +171,27 @@ export async function snapshotTree(git: GitRunner, workspace: GitWorkspace, sign
   }
 }
 
+/**
+ * Read the full commit id checked out at one turn's start.
+ * @param git - command runner.
+ * @param workspace - addressed repository.
+ * @param signal - cancellation.
+ * @returns the current commit id, or undefined for an unborn repository.
+ * @throws when git cannot resolve a valid repository HEAD.
+ */
+export async function headCommit(git: GitRunner, workspace: GitWorkspace, signal: AbortSignal): Promise<string | undefined> {
+  const result = await git.run(['rev-parse', '--verify', 'HEAD'], { cwd: workspace.root, env: workspace.env, signal })
+  if (result.exitCode === 0) {
+    if (result.truncated) throw new Error('git rev-parse HEAD output exceeded its configured cap')
+    const commit = result.stdout.trim()
+    if (/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(commit)) return commit
+    throw new Error('git rev-parse HEAD returned an invalid object id')
+  }
+  if (result.exitCode === 128
+    && /needed a single revision|unknown revision|ambiguous argument 'HEAD'/iu.test(result.stderr)) return undefined
+  return ok(result, 'git rev-parse HEAD').stdout.trim()
+}
+
 /** A blob one snapshot tree holds at a path. */
 export interface TreeBlob {
   oid: string

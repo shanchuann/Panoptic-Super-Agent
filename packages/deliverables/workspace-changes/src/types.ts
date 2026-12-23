@@ -35,8 +35,8 @@ export interface WorkspaceChangesSummary {
   added: number
   /** Lines deleted over every changed file, including files omitted by the cap. */
   deleted: number
-  /** Git tree ids of the turn-start and turn-end snapshots; absent when no snapshot was taken. */
-  snapshot?: { before: string; after: string }
+  /** Turn-start and turn-end git tree ids plus the commit checked out at turn start. */
+  snapshot?: { before: string; after: string; baseCommit?: string }
 }
 
 /** One unified-diff hunk with three context lines; every line keeps its `+`, `-`, or space prefix. */
@@ -75,8 +75,31 @@ export type WorkspaceFileDiff =
   /** A side larger than the plugin's `maxFileBytes`; no lines are served. */
   | { kind: 'oversized'; path: string; display: string }
 
+/** Frozen cumulative project diff from one commit to a recorded turn's end tree. */
+export interface WorkspaceChangesReviewSnapshot {
+  /** Commit selected as the review baseline. */
+  baseCommit: string
+  /** Git tree id frozen at the end of the recorded turn. */
+  endTree: string
+  /** Complete changed-file count before the configured listing cap. */
+  total: number
+  /** Changed files in display order, capped by the recorder's `maxFiles`. */
+  files: Array<{ path: string; display: string; diff: WorkspaceFileDiff }>
+}
+
 /** Serves the summaries and file comparisons the recorder keeps for live Sessions. */
 export interface WorkspaceChanges {
+  /**
+   * Opt a reserved Host-owned delegated Session identity into change recording
+   * before activation so its first turn cannot race registration.
+   * @param sessionId - delegated Session identity whose working-directory changes are owned by the caller.
+   */
+  track?(sessionId: SessionId): void
+  /**
+   * Remove an identity whose activation failed before a Session was published.
+   * @param sessionId - delegated Session identity previously passed to `track`.
+   */
+  untrack?(sessionId: SessionId): void
   /**
    * The summary announced by one `workspace/changes` event.
    * @param sessionId - the Session that appended the event.
@@ -94,6 +117,19 @@ export interface WorkspaceChanges {
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
+  /**
+   * Compare the frozen end tree against a task's commit baseline, including
+   * changes from earlier Worker attempts.
+   * @param sessionId - the Session that appended the `workspace/changes` event.
+   * @param seq - the event's sequence number.
+   * @param baseCommit - full commit object id captured when the task began.
+   * @param signal - cancels the snapshot reads.
+   * @returns the cumulative diff, or undefined when the Session or git snapshot is unavailable.
+   * @throws when git or a live snapshot read fails.
+   */
+  compareFromCommit(
+    sessionId: SessionId, seq: number, baseCommit: string, signal: AbortSignal,
+  ): Promise<WorkspaceChangesReviewSnapshot | undefined>
 }
 
 declare module '@deepseek-ai/dsh-session/types' {

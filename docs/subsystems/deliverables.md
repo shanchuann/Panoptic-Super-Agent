@@ -59,8 +59,8 @@ interface WorkspaceChangesSummary {
   added: number
   /** Lines deleted over every changed file, including files omitted by the cap. */
   deleted: number
-  /** Git tree ids of the turn-start and turn-end snapshots; absent when no snapshot was taken. */
-  snapshot?: { before: string; after: string }
+  /** Turn-start and turn-end git tree ids plus the commit checked out at turn start. */
+  snapshot?: { before: string; after: string; baseCommit?: string }
 }
 ```
 
@@ -108,11 +108,38 @@ type WorkspaceFileDiff =
   | { kind: 'oversized'; path: string; display: string }
 ```
 
+## `WorkspaceChangesReviewSnapshot` — cumulative frozen review input
+
+```ts type-equiv
+/** Frozen cumulative project diff from one commit to a recorded turn's end tree. */
+interface WorkspaceChangesReviewSnapshot {
+  /** Commit selected as the review baseline. */
+  baseCommit: string
+  /** Git tree id frozen at the end of the recorded turn. */
+  endTree: string
+  /** Complete changed-file count before the configured listing cap. */
+  total: number
+  /** Changed files in display order, capped by the recorder's `maxFiles`. */
+  files: Array<{ path: string; display: string; diff: WorkspaceFileDiff }>
+}
+```
+
 ## `WorkspaceChanges` — the Host service serving summaries and comparisons
 
 ```ts type-equiv
 /** Serves the summaries and file comparisons the recorder keeps for live Sessions. */
 interface WorkspaceChanges {
+  /**
+   * Opt a reserved Host-owned delegated Session identity into change recording
+   * before activation so its first turn cannot race registration.
+   * @param sessionId - delegated Session identity whose working-directory changes are owned by the caller.
+   */
+  track?(sessionId: SessionId): void
+  /**
+   * Remove an identity whose activation failed before a Session was published.
+   * @param sessionId - delegated Session identity previously passed to `track`.
+   */
+  untrack?(sessionId: SessionId): void
   /**
    * The summary announced by one `workspace/changes` event.
    * @param sessionId - the Session that appended the event.
@@ -130,12 +157,25 @@ interface WorkspaceChanges {
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
+  /**
+   * Compare the frozen end tree against a task's commit baseline, including
+   * changes from earlier Worker attempts.
+   * @param sessionId - the Session that appended the `workspace/changes` event.
+   * @param seq - the event's sequence number.
+   * @param baseCommit - full commit object id captured when the task began.
+   * @param signal - cancels the snapshot reads.
+   * @returns the cumulative diff, or undefined when the Session or git snapshot is unavailable.
+   * @throws when git or a live snapshot read fails.
+   */
+  compareFromCommit(
+    sessionId: SessionId, seq: number, baseCommit: string, signal: AbortSignal,
+  ): Promise<WorkspaceChangesReviewSnapshot | undefined>
 }
 ```
 
 ## Durable events and the served summary
 
-`tool-present` declaration-merges `deliverables/presented: { turn; callId; files: PresentedFile[] }` into `SessionEventMap`, appended once per successful final `present` result. `workspace-changes` merges `workspace/changes: { turn }`, appended when a top-level turn stops; the summary that event announced is not in the log but is returned by `workspaceChanges.summary(sessionId, seq)` for the event's sequence until the Session is disposed, so a conversation reopened after a Host restart has no changed-files card for its earlier turns. `workspaceChanges.diff(sessionId, seq, index, signal)` compares one listed file on the same terms. A later event for the same turn replaces the earlier one, so a client keeps only the latest. The generated [persistence catalog](../persistence-catalog.md#deliverablespresented--log-only) records both declaration sites. Neither event reaches the model.
+`tool-present` declaration-merges `deliverables/presented: { turn; callId; files: PresentedFile[] }` into `SessionEventMap`, appended once per successful final `present` result. `workspace-changes` merges `workspace/changes: { turn }`, appended when a top-level turn stops; the summary that event announced is not in the log but is returned by `workspaceChanges.summary(sessionId, seq)` for the event's sequence until the Session is disposed, so a conversation reopened after a Host restart has no changed-files card for its earlier turns. `workspaceChanges.diff(sessionId, seq, index, signal)` compares one listed file on the same terms. `workspaceChanges.compareFromCommit(sessionId, seq, baseCommit, signal)` reconstructs a cumulative frozen diff from a task baseline commit and the recorded turn-end tree. A later event for the same turn replaces the earlier one, so a client keeps only the latest. The generated [persistence catalog](../persistence-catalog.md#deliverablespresented--log-only) records both declaration sites. Neither event reaches the model.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -152,6 +192,19 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 Serves the summaries and file comparisons the recorder keeps for live Sessions.
 
 ```ts cordis-catalog
+/**
+ * Opt a reserved Host-owned delegated Session identity into change recording
+ * before activation so its first turn cannot race registration.
+ * @param sessionId - delegated Session identity whose working-directory changes are owned by the caller.
+ */
+track?(sessionId: SessionId): void
+
+/**
+ * Remove an identity whose activation failed before a Session was published.
+ * @param sessionId - delegated Session identity previously passed to `track`.
+ */
+untrack?(sessionId: SessionId): void
+
 /**
  * The summary announced by one `workspace/changes` event.
  * @param sessionId - the Session that appended the event.
@@ -170,6 +223,18 @@ summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
  * @throws when a snapshot read fails for a live Session.
  */
 diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
+
+/**
+ * Compare the frozen end tree against a task's commit baseline, including
+ * changes from earlier Worker attempts.
+ * @param sessionId - the Session that appended the `workspace/changes` event.
+ * @param seq - the event's sequence number.
+ * @param baseCommit - full commit object id captured when the task began.
+ * @param signal - cancels the snapshot reads.
+ * @returns the cumulative diff, or undefined when the Session or git snapshot is unavailable.
+ * @throws when git or a live snapshot read fails.
+ */
+compareFromCommit( sessionId: SessionId, seq: number, baseCommit: string, signal: AbortSignal, ): Promise<WorkspaceChangesReviewSnapshot | undefined>
 ```
 
 Types: [SessionId](core.md)

@@ -22,6 +22,7 @@ import WorkspaceRegistry, {
 import type { Config, WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
 import * as workspacePaths from '../src/paths.ts'
+import { codeReviewVerdict, rankCodeReviewFindings } from '../src/project-model.ts'
 
 const DOMAIN_VERSION = 2
 
@@ -763,11 +764,12 @@ describe('project tasks and runs', () => {
     ])
   })
 
-  it('defaults to 64 admitted steps, a thirty-minute duration, and three total attempts', () => {
+  it('defaults to 64 admitted steps, a thirty-minute duration, three total attempts and Standard review', () => {
     expect(WorkspaceRegistry.Config.parse(undefined)).toEqual({
-      maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRetriesPerTask: 3,
+      maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRetriesPerTask: 3, automaticCodeReview: true,
     })
     expect(WorkspaceRegistry.Config.safeParse({ maxRetriesPerTask: 0 }).success).toBe(false)
+    expect(WorkspaceRegistry.Config.parse({ automaticCodeReview: false }).automaticCodeReview).toBe(false)
   })
 
   it('honors a task step override and settles the Run and task in one write', async () => {
@@ -882,6 +884,39 @@ describe('project tasks and runs', () => {
     expect(projects.readProject(id)?.tasks.find(item => item.id === task.id)).toMatchObject({
       status: 'blocked', missing: ['Test receipt missing'],
     })
+  })
+
+  it('persists an idempotent Standard code review round in the project domain', async () => {
+    const { projects, workspace } = await open('standard-code-review')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const input = {
+      taskId: task.id, baseCommit: 'main-head', diffHash: 'a'.repeat(64), round: 1, reviewLevel: 'standard' as const,
+      state: 'reported' as const, verdict: 'pass' as const, rulesVersion: 'review-rules-v1', files: ['README.md'],
+      reviewers: [{ id: 'reviewer-1', role: 'reviewer' as const, lens: 'correctness' }], candidates: [], findings: [],
+      elapsedMs: 12, usage: { calls: 2, inputTokens: 40, outputTokens: 20 },
+    }
+    const first = await projects.recordCodeReview(id, input, command)
+    const second = await projects.recordCodeReview(id, input, command)
+    expect(second.id).toBe(first.id)
+    expect(projects.listCodeReviews(id, task.id)).toMatchObject([{ id: first.id, verdict: 'pass', reviewLevel: 'standard' }])
+  })
+
+  it('ranks duplicate findings and blocks only confirmed introduced important defects', () => {
+    const findings = rankCodeReviewFindings([
+      { id: 'b', severity: 'minor', origin: 'introduced', confidence: 'medium', file: 'src/a.ts', line: 4,
+        title: 'Unchecked result', evidence: 'second lens', impact: 'may hide failure', suggestion: 'check it', lens: 'safety', verification: 'confirmed', status: 'open' },
+      { id: 'a', severity: 'major', origin: 'introduced', confidence: 'high', file: 'src/a.ts', line: 4,
+        title: 'Unchecked result', evidence: 'first lens', impact: 'may hide failure', suggestion: 'check it', lens: 'correctness', verification: 'confirmed', status: 'open' },
+      { id: 'c', severity: 'blocker', origin: 'pre-existing', confidence: 'high', file: 'src/b.ts', line: 2,
+        title: 'Old defect', evidence: 'baseline', impact: 'existing', suggestion: 'track separately', lens: 'security', verification: 'confirmed', status: 'open' },
+    ])
+    expect(findings).toHaveLength(2)
+    expect(findings[0]).toMatchObject({ severity: 'blocker', file: 'src/b.ts' })
+    expect(findings[1]).toMatchObject({ severity: 'major', file: 'src/a.ts' })
+    expect(codeReviewVerdict(findings)).toBe('needs-fix')
+    expect(codeReviewVerdict(findings.map(item => ({ ...item, origin: 'pre-existing' as const })))).toBe('pass')
   })
 
   it('rejects starting a ready task with a lowered attempt limit after restart', async () => {

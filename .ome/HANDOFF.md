@@ -8,6 +8,10 @@
 
 PR #156 最新评审新增的固定工具空参数、只读沙箱 receipt 和取消后审计缺口已修复。若 Vite 在只读沙箱中需要临时写入而无法启动，系统保持拒绝并将任务阻塞，不通过放宽写域解决。
 
+PR #156 已合入 `main`。随后从合入后的 `main` 创建 `codex/q001-standard`，并接入 Q-001 Standard 的项目域记录、Worker 变更追踪、累计冻结差异、Find/Verify 调度、Rank/Report、主会话收口触发和客户端展示。真实 provider 合成缺陷评测因当前 CLI 缺少 `DEEPSEEK_API_KEY` 未能运行，不能把当前增量当作 Q-001 验收通过。
+
+Q-001 Standard 当前增量已接入 Router 的 Worker 和主会话收口点。Worker Session 由 Router 在激活前显式登记到现有 `workspace-changes`，评审使用任务基线提交到轮末树的累计冻结差异。五个只读 Find lens 并行运行，并为每个候选启动独立 Verify。路径越界、差异截断、遗漏文件、不可读文件、模型失败和不确定结果都会写入项目域并阻塞。Rank/Report 结果保存到项目域，任务图和 BeUI 详情展示报告。`automaticCodeReview` 默认开启，关闭时跳过评审模型调用。真实 provider 合成缺陷评测因当前 CLI 缺少 `DEEPSEEK_API_KEY` 未能运行，Q-001 Standard 仍不能宣称验收完成。
+
 ## 首版合入记录
 
 2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。#154 已处理五条初审和两条复审意见，验证与失败复跑见 [A-001](evidence/A-001/README.md) 和 [U-005](evidence/U-005/README.md)。主检出 D:/Code/SuperAgent 已快进；从最新 main 另开工作分支。pcs-p002 和 pcs-skills 已从 Git 注销，Windows 删除时报错，两个目录仍有残留。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。设计工作树 SuperAgent-design-v2（69999041）与 #146 草稿分支（112d844c）保留。未改动旧检出：workbench-m2、workbench-permissions、pcs-npm-pr98、SuperAgent-workbench-design、SuperAgent-workbench-mvp 有本地改动，其中 pcs-npm-pr98 有一个本地提交。

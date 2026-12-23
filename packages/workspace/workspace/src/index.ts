@@ -31,6 +31,8 @@ export { realpathNormalize } from './paths.ts'
 export { projectDecisionInput, projectPlanInput } from './projects.ts'
 export { routeTask, skills, type Skill } from './roles.ts'
 export { ProjectCommandError } from './project-model.ts'
+export { codeReviewVerdict, rankCodeReviewFindings } from './project-model.ts'
+export type { ProjectReviewCandidate, ProjectReviewFinding } from './project-model.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */
 export type WorkspaceId = WorkspaceIdBrand
@@ -173,12 +175,15 @@ export interface Config {
   readonly maxRunDurationMs?: number
   /** Total attempts per task ID, including the first. Defaults to 3. */
   readonly maxRetriesPerTask?: number
+  /** Automatically run Standard code review after Worker file writes. Defaults to true. */
+  readonly automaticCodeReview?: boolean
 }
 
 const projectLimits = z.object({
   maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
   maxRetriesPerTask: z.int().positive().default(3).describe('Total Run attempts per task ID, including the first.'),
+  automaticCodeReview: z.boolean().default(true).describe('Run the Standard automatic code review after Worker file writes.'),
 }).prefault({})
 
 /**

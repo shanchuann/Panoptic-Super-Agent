@@ -81,6 +81,25 @@ export function ProjectTaskDetails({ card, byTask, openRecord, recordLabel, onCl
         </li>)}</ul>}
       </section>
       <section><h3>{t('boardTaskFiles')}</h3><ArtifactList values={card.artifacts} t={t} /></section>
+      {card.task.review && <section>
+        <h3>{t('boardCodeReview')}</h3>
+        <p className={css.state} data-review-verdict={card.task.review.verdict}>{t(`codeReviewVerdict.${card.task.review.verdict}`)}</p>
+        <ul className={css.detailList}>
+          <li>{t('codeReviewRound', { round: card.task.review.round })} · {t('codeReviewLevel', { level: card.task.review.reviewLevel })}</li>
+          <li>{t('codeReviewFiles', { count: card.task.review.files.length })} · {t('codeReviewReviewers', { reviewers: card.task.review.reviewerCount, verifiers: card.task.review.verifierCount })}</li>
+          <li>{t('codeReviewUsage', { calls: card.task.review.usage.calls, input: card.task.review.usage.inputTokens, output: card.task.review.usage.outputTokens })}</li>
+          <li><code title={card.task.review.diffHash}>{card.task.review.diffHash.slice(0, 16)}</code></li>
+        </ul>
+        {card.task.review.findings.length === 0 ? <p>{noRecords}</p> : <ul className={css.detailList}>
+          {card.task.review.findings.map(finding => <li key={finding.id}>
+            <strong>{finding.title}</strong>
+            <span>{t('codeReviewFindingMeta', { severity: finding.severity, verification: finding.verification, origin: finding.origin })}</span>
+            <span>{finding.file}{finding.line === null ? '' : `:${finding.line}`}</span>
+            <span>{finding.evidence}</span>
+            <span>{finding.suggestion}</span>
+          </li>)}
+        </ul>}
+      </section>}
       {recordLabel === undefined && <Button variant="outline" onClick={() => { openRecord(card.position) }}>{t('boardSource')}</Button>}
     </>}
   </TaskDetailDialog>
