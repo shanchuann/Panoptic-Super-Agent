@@ -49,6 +49,12 @@ pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests
 
 Devin Review 的三个有效问题已修复。恢复现有队列时只唤醒持久消息，不删除再追加，因此保留后续普通提示的顺序。带反引号的已登记产物仍按摘要匹配自动回答。排队查证使用独立的 Host 文件读取能力，不受上一回合的文本响应守卫影响。专项 Host 4/4，Web 相关回放 4/4，类型检查 5/5，build:artifacts 8/8。
 
-Worker 的受控测试能力只接受固定命令 pnpm exec vitest run packages/api/session-controller/tests/router.host.spec.ts --maxWorkers=2，仅在任务明确要求聚焦项目测试、已有沙箱执行器且 Run 仍有效时登记 test 工具。命令、退出码、标准输出摘要、标准错误摘要、耗时、超时和取消事实进入工具结果。非白名单命令在 Worker 内拒绝，沙箱缺失时不执行。Web 回放覆盖了非白名单拒绝，任务保持阻塞并交由收件箱核对，未把拒绝当成成功。
+Worker 的受控测试能力只登记固定命令 `pnpm exec vitest run packages/api/session-controller/tests/router.host.spec.ts --maxWorkers=2`，Host 以无参数工具提供该命令，仅在任务明确要求聚焦项目测试、已有沙箱执行器且 Run 仍有效时登记 test 工具。执行显式使用只读项目沙箱，并要求完整执行事实。命令、退出码、标准输出摘要、标准错误摘要、耗时、超时和取消事实进入工具结果，同时以 `worker.test` 审计写入项目域。非白名单参数、拒绝、缺失回执、沙箱不完整、取消、超时和非零退出均不能完成任务。Web 回放覆盖了非白名单拒绝与普通 Worker 总结，任务保持失败未完成，未把拒绝当成成功。
 
-跨文件查证回放读取 first.ts 与 second.ts，记录两个 SHA-256 和字面量核对结果，确认两者均包含 marker。文件越界、敏感路径、写操作和 Shell 工具仍拒绝。工作区没有 DEEPSEEK_API_KEY、DEEPSEEK_BASE_URL 或其他已授权模型凭据，真实模型边界样本无法在本机发送，未将脚本模型结果冒充真实模型准确率，A-001 的真实模型 20 条样本门槛保持未验收。
+跨文件查证回放读取 first.ts 与 second.ts，记录两个 SHA-256 和字面量核对结果，确认两者均包含 marker。带反引号的 `deliverable.txt` 产物即使不在源码扩展名白名单内，仍使用独立的 hash 比对证据自动决定。文件越界、敏感路径、写操作和 Shell 工具仍拒绝。明确拒绝测试不会登记 test 能力。工作区没有 DEEPSEEK_API_KEY、DEEPSEEK_BASE_URL 或其他已授权模型凭据，真实模型边界样本无法在本机发送，未将脚本模型结果冒充真实模型准确率，A-001 的真实模型 20 条样本门槛保持未验收。
+
+## 2026-12-23 评审收口复验
+
+修复 Devin Review 最新五条意见。`project_test` 改为无参数固定命令，Worker 从工具描述得到完整命令。执行前固定只读沙箱，执行后要求 `mode=read-only` 且 `enforcement=full`，并以 `worker.test` 审计保存一次尝试的 bounded receipt。Worker 的普通文本只有在成功的零退出测试 receipt 存在时才会进入成功交接。
+
+新增三条 Web 回放 3/3 通过，完整 `project-conversation.e2e.ts` 43/43 通过。类型检查 5/5、build:artifacts 8/8、build:check 2/2 通过。真实模型 20 条边界样本仍因缺少已授权 provider 凭据未运行。

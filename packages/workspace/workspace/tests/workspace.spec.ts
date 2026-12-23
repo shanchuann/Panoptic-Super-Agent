@@ -869,6 +869,21 @@ describe('project tasks and runs', () => {
     expect(projects.readProject(id)?.runs).toHaveLength(2)
   })
 
+  it('ends an uncertain Worker run atomically and leaves the task blocked', async () => {
+    const { projects, workspace, primary } = await open('worker-unknown-result')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const worker = { ...command, sessionId: primary, actor: 'host' as const }
+    const run = await projects.startRun(id, task.id, { executor: primary }, worker)
+    await expect(projects.endRunBlocked(id, run.id, worker, 'Test receipt missing')).resolves.toMatchObject({
+      id: run.id, status: 'failed',
+    })
+    expect(projects.readProject(id)?.tasks.find(item => item.id === task.id)).toMatchObject({
+      status: 'blocked', missing: ['Test receipt missing'],
+    })
+  })
+
   it('rejects starting a ready task with a lowered attempt limit after restart', async () => {
     const first = await open('ready-after-cap-change', { config: { maxRetriesPerTask: 2 } })
     const id = first.workspace.id

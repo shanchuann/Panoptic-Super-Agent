@@ -373,11 +373,45 @@ it('rejects a Worker command outside the fixed project-test allowlist', async ()
   await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
     content: [{ type: 'text', text: 'Ask the reviewer to run the focused project test' }] }, new AbortController().signal)
   const projects = host.ctx.workspaceRegistry.projects
-  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 15_000 }).toBe('blocked')
+  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 15_000 }).toBe('failed')
   expect(projects.listTasks(id)[0]?.routing?.worker?.tools).toEqual(['test'])
   const run = projects.readProject(id)!.runs[0]!
   using observation = await host.ctx.sessionQuery.observeSession(run.sessionId!, { projectionMode: 'none' })
   expect(observation.events.some(row => row.type === 'tool/result' && row.data.message.isError === true)).toBe(true)
+}, 45_000)
+
+it('does not grant the test capability when the owner explicitly declines the test', async () => {
+  const adapter = new ProjectAdapter(['The review is complete.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Ask the reviewer to review this note, but do not run the focused project test' }] }, new AbortController().signal)
+  const task = host.ctx.workspaceRegistry.projects.listTasks(id)[0]!
+  expect(task.routing?.worker?.tools).toEqual([])
+}, 45_000)
+
+it('uses the artifact hash receipt for a backticked non-source artifact', async () => {
+  const path = 'deliverable.txt'
+  const content = 'immutable evidence\n'
+  const adapter = new ProjectAdapter([
+    recoveryPlan, startTask, { name: 'write', args: { file_path: path, content } },
+    { name: 'project_artifact', args: { path } }, 'Saved.',
+  ])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const first = submitProjectFixture(host, sessionId, 'Save the evidence.')
+  await first.accepted
+  await first.settled
+  await expect.poll(() => projects.readProject(workspace.id)?.artifacts.length).toBe(1)
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Not sure whether `deliverable.txt` matches the recorded hash' }] }, new AbortController().signal)
+  const task = projects.listTasks(workspace.id).at(-1)!
+  expect(task.routing?.decision).toMatchObject({ source: 'router', confidence: 1, value: expect.stringContaining('matches ') })
 }, 45_000)
 
 it('keeps a judgment answer mentioning a plan from blocking the next handoff', async () => {

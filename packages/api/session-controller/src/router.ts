@@ -6,7 +6,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
-import type { SessionId, UserMessage } from '@deepseek-ai/dsh-session'
+import type { SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-shell'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
@@ -22,6 +22,55 @@ type Choice = Pick<Route, 'kind' | 'reason'> & { role?: string; consult?: true; 
 
 const CONTROLLED_TEST = 'pnpm exec vitest run packages/api/session-controller/tests/router.host.spec.ts --maxWorkers=2'
 const CONTROLLED_TEST_REQUEST = /(?:run|运行)(?: the)? (?:focused )?(?:project|repository) test|(?:运行|执行)(?:仓库|项目)测试/iu
+const NEGATED_CONTROLLED_TEST_REQUEST = /(?:\b(?:do not|don't|never|must not)\s+(?:run|execute)\b|(?:不要|不得|禁止|不许|切勿|不能)(?:运行|执行))/iu
+
+function controlledTestRequested(text: string): boolean {
+  return !NEGATED_CONTROLLED_TEST_REQUEST.test(text) && CONTROLLED_TEST_REQUEST.test(text)
+}
+
+const controlledTestReceipt = z.strictObject({
+  command: z.literal(CONTROLLED_TEST), exitCode: z.number().int().optional(),
+  stdout: z.string(), stderr: z.string(), timedOut: z.boolean(), aborted: z.boolean(), durationMs: z.number().int(),
+})
+
+type ControlledTestVerdict = { ok: true; summary: string } | { ok: false; reason: string; summary: string }
+
+function testSummary(value: {
+  command: string
+  exitCode?: number | undefined
+  stdout: string
+  stderr: string
+  timedOut: boolean
+  aborted: boolean
+  durationMs: number
+}): string {
+  return JSON.stringify({ ...value, stdout: value.stdout.slice(0, 160), stderr: value.stderr.slice(0, 160) }).slice(0, 600)
+}
+
+function controlledTestVerdict(events: readonly SessionEvent[]): ControlledTestVerdict {
+  const call = events.findLast(event => event.type === 'tool/call' && event.data.name === 'project_test')
+  if (call?.type !== 'tool/call') return { ok: false, reason: 'Worker did not attempt the fixed project test.', summary: JSON.stringify({ status: 'not-attempted' }) }
+  const result = events.findLast(event => event.type === 'tool/result'
+    && event.data.message.toolCallId === call.data.callId && event.seq > call.seq)
+  if (result?.type !== 'tool/result') return { ok: false, reason: 'The fixed project test has no saved result.', summary: JSON.stringify({ status: 'unknown' }) }
+  if (result.data.message.isError === true || result.data.error !== undefined) {
+    return { ok: false, reason: 'The fixed project test was rejected or did not start.', summary: JSON.stringify({ status: 'rejected' }) }
+  }
+  const text = result.data.message.content.map(block => block.type === 'text' ? block.text : '').join('')
+  let value: unknown
+  try {
+    value = JSON.parse(text)
+  } catch {
+    return { ok: false, reason: 'The fixed project test returned an unreadable result.', summary: JSON.stringify({ status: 'unreadable' }) }
+  }
+  const receipt = controlledTestReceipt.safeParse(value)
+  if (!receipt.success) return { ok: false, reason: 'The fixed project test returned an incomplete result.', summary: JSON.stringify({ status: 'incomplete' }) }
+  const summary = testSummary(receipt.data)
+  if (receipt.data.timedOut) return { ok: false, reason: 'The fixed project test timed out.', summary }
+  if (receipt.data.aborted) return { ok: false, reason: 'The fixed project test was cancelled.', summary }
+  if (receipt.data.exitCode !== 0) return { ok: false, reason: 'The fixed project test exited with code ' + String(receipt.data.exitCode ?? 'unknown') + '.', summary }
+  return { ok: true, summary }
+}
 
 const adviceSchema = z.strictObject({
   preferred: z.enum(['analyze', 'compare']), alternative: z.enum(['analyze', 'compare']),
@@ -144,6 +193,7 @@ async function checkContext(ctx: Context, parent: Agent, id: WorkspaceId, title:
   }
   const referenced = record?.artifacts.filter(item => title.includes(item.path)) ?? []
   let verified = false
+  let artifactVerdict: string | undefined
   if (withinBudget() && referenced.length === 0) checks.push('No registered artifact referenced.')
   const fs = ctx.get('fs')
   for (const artifact of referenced) {
@@ -169,7 +219,8 @@ async function checkContext(ctx: Context, parent: Agent, id: WorkspaceId, title:
     } catch (error) {
       result = error instanceof Error ? error.name : 'inspection failed'
     }
-    checks.push((result + ': ' + artifact.path).slice(0, 600))
+    artifactVerdict = (result + ': ' + artifact.path).slice(0, 600)
+    checks.push(artifactVerdict)
   }
   const paths = codePaths(title)
   let verdict: string | undefined
@@ -198,7 +249,7 @@ async function checkContext(ctx: Context, parent: Agent, id: WorkspaceId, title:
   if (choice.kind === 'worker' && choice.role) {
     const workerTools: ('read' | 'test')[] = []
     if (snapshot) workerTools.push('read')
-    if (CONTROLLED_TEST_REQUEST.test(title)) workerTools.push('test')
+    if (controlledTestRequested(title)) workerTools.push('test')
     if (!paths.length || (paths.length === 1 && snapshot && !signal.aborted)) {
       return { ...base, kind: 'worker', worker: { role: choice.role, context: checks,
         tools: workerTools, ...(snapshot && { source: snapshot }), writeScope: [], approval: 'no-effects' } }
@@ -215,7 +266,7 @@ async function checkContext(ctx: Context, parent: Agent, id: WorkspaceId, title:
     { label: 'Compare alternatives', reason: 'Keep the final choice open.' },
   ]
   const value = verdict ?? (referenced.length === 1 && verified && /是否一致|matches the recorded hash/iu.test(title)
-    ? checks.at(-1) : match.length === 1 && !referenced.length && /沿用|reuse recorded/iu.test(title) ? match[0]?.value : undefined
+    ? artifactVerdict : match.length === 1 && !referenced.length && /沿用|reuse recorded/iu.test(title) ? match[0]?.value : undefined
   )
   if (value && !signal.aborted && checks.length >= 3 && choice.verify
     && !/权限|授权|冲突|取舍|请我决定|permission|authoriz|conflict|ask me to choose/iu.test(title)) {
@@ -330,27 +381,32 @@ export class ProjectRouter {
         })))
       }
       if (testAllowed) {
+        let used = false
         scope.effect(() => tools.register(defineTool({
           name: 'project_test',
-          description: 'Run the one allowlisted project verification command. The command and working directory are fixed.',
-          parameters: { command: { type: 'string', required: true } },
+          description: 'Run the one allowlisted project verification command. The Host supplies this exact command: ' + CONTROLLED_TEST + '. The working directory and file policy are fixed.',
+          parameters: {},
           output: { schema: { type: 'object', additionalProperties: false, properties: {
             command: { type: 'string', required: true }, exitCode: { type: 'integer' },
             stdout: { type: 'string', required: true }, stderr: { type: 'string', required: true },
             timedOut: { type: 'boolean', required: true }, aborted: { type: 'boolean', required: true },
             durationMs: { type: 'integer', required: true },
           } }, render: (_args, value) => [{ type: 'text', text: JSON.stringify(value) }] },
-          execute: async (args, exec) => {
-            if (args.command !== CONTROLLED_TEST || !testPermitted(exec)) invalid('Only the fixed project test is available.')
+          execute: async (_args, exec) => {
+            if (used || !testPermitted(exec)) invalid('Only one fixed project test is available.')
+            used = true
             const shell = this.ctx.get('shell')
             if (!shell || shell.sandboxMode === undefined) invalid('The project test requires the configured sandbox executor.')
             const started = Date.now()
             if (!workspace) invalid('Project workspace is unavailable.')
             const spec = shell.resolve({ command: CONTROLLED_TEST, workdir: workspace.path,
               timeoutMs: Math.min(projects.routingLimits.maxRunDurationMs, 30_000), stdoutMaxBytes: 8_000,
-              signal: exec.signal })
+              signal: exec.signal, sandboxPolicy: { mode: 'read-only', workspaceRoot: workspace.path, sessionId: agent.session.id } })
             const result = await (await shell.execute(spec)).result()
             exec.signal.throwIfAborted()
+            if (result.sandbox?.mode !== 'read-only' || result.sandbox.enforcement !== 'full' || result.sandbox.runnerFailed === true) {
+              invalid('The project test did not run under a fully enforced read-only sandbox.')
+            }
             return { command: CONTROLLED_TEST, ...(result.exitCode === null ? {} : { exitCode: result.exitCode }),
               stdout: result.stdout.text.slice(0, 8_000),
               stderr: result.stderr.text.slice(0, 8_000), timedOut: result.timedOut, aborted: result.aborted,
@@ -616,6 +672,14 @@ export class ProjectRouter {
       })()
       if (result.stopReason !== 'completed') throw new Error('Worker stopped: ' + result.stopReason)
       using observation = await this.ctx.sessionQuery.observeSession(child, { projectionMode: 'none' })
+      if (task.routing?.worker?.tools.includes('test')) {
+        const test = controlledTestVerdict(observation.events)
+        await projects.recordWorkerTest(id, run.id, command, test.summary)
+        if (!test.ok) {
+          await projects.endRunBlocked(id, run.id, command, test.reason)
+          return
+        }
+      }
       const entry = observation.events.findLast(event => event.type === 'assistant/message')
       if (entry?.type !== 'assistant/message') throw new Error('Missing Worker receipt')
       const output = entry.data.message.content.map(block => block.type === 'text' ? block.text : '').join('\n').trim()

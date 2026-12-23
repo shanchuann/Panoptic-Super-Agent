@@ -133,6 +133,24 @@ export class ProjectRegistry {
   }
 
   /**
+   * Record one controlled Worker test attempt and its bounded result summary.
+   * @param id - Project Workspace identity.
+   * @param runId - Active Worker Run that owns the test.
+   * @param command - Durable Session position for the Worker.
+   * @param summary - Bounded command, status and output summary.
+   */
+  async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void> {
+    await this.change(id, command, 'run', runId, (current) => {
+      const run = requireRun(current, runId, 'worker.test')
+      const task = requireTask(current, run.taskId, 'worker.test')
+      if (!task.routing?.worker) throw new ProjectCommandError(task.status, 'worker.test', 'worker-required')
+      const detail = summary.trim().slice(0, 600)
+      if (!detail) throw new ProjectCommandError(task.status, 'worker.test', 'test-summary-required')
+      return [appendAudit(current, command, 'worker.test', runId, undefined, undefined, detail), undefined]
+    })
+  }
+
+  /**
    * Record an accepted workbench command on the owning project.
    * @param id - Project Workspace identity.
    * @param command - Authenticated owner and command identity.
@@ -1442,6 +1460,26 @@ export class ProjectRegistry {
       const reason = 'duration-limit'
       const next = moveRun(current, run, 'limit_stopped', command, reason, at)
       return [moveTask(next.record, task, { to: 'failed' }, command, { at, reason }).record, undefined]
+    })
+  }
+
+  /**
+   * End a Worker run while keeping its task blocked for owner inspection.
+   * @param id - Workspace identity.
+   * @param runId - Worker attempt.
+   * @param command - Command attribution.
+   * @param missing - Bounded explanation that must be resolved before retry.
+   * @returns the ended attempt.
+   */
+  endRunBlocked(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, missing: string): Promise<ProjectRun> {
+    const detail = missing.trim().slice(0, 600)
+    if (!detail) throw new ProjectCommandError('running', 'blocked', 'missing-reason-required')
+    return this.change(id, command, 'run', runId, (current) => {
+      const run = requireRun(current, runId, 'failed')
+      const task = requireTask(current, run.taskId, 'failed')
+      const next = moveRun(current, run, 'failed', command, 'verification-unknown')
+      const blocked = moveTask(next.record, task, { to: 'blocked', missing: [detail] }, command)
+      return [blocked.record, next.run]
     })
   }
 
