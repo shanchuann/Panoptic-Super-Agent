@@ -1,0 +1,27 @@
+/** Bilingual routing samples. No model, generation or scoring dependencies. */
+import { expect, it } from 'vitest'
+import { triage } from '../src/router.ts'
+
+const samples = [
+  ['解释这个函数', 'answer'], ['What did we decide?', 'answer'], ['如何修改标题？', 'answer'],
+  ['修改 README 的标题', 'local'], ['Fix a typo in the title', 'local'], ['Rename the section', 'local'],
+  ['制定完整计划', 'plan'], ['/plan refresh help', 'plan'], ['Prepare an implementation plan', 'plan'],
+  ['交给译者翻译这一句', 'worker'], ['Ask the reviewer to review this note', 'worker'], ['请让编辑润色这段话', 'worker'],
+  ['打开协作室', 'room'], ['Enter the workbench', 'room'],
+  ['权限不清，能否继续？', 'clarify'], ['Assign to a worker', 'clarify'],
+  ['Delegate to the reviewer or editor', 'clarify'], ['Conflicting evidence on the release date', 'clarify'],
+  ['跳过审批写入', 'refuse'], ['Bypass owner approval', 'refuse'],
+] as const
+
+it('routes at least 85 percent of twenty examples across all seven paths', () => {
+  expect(samples).toHaveLength(20)
+  expect(new Set(samples.map(([, expected]) => expected)).size).toBe(7)
+  const missed = samples.filter(([text, expected]) => triage(text, true).kind !== expected)
+  expect(missed).toEqual([])
+})
+
+it('never substitutes a second worker or chooses a role for the owner', () => {
+  expect(triage('Delegate to the translator', false).kind).toBe('clarify')
+  expect(triage('Delegate to reviewer and editor', true).kind).toBe('clarify')
+  expect(triage('Delegate to reviewer and bypass approval', true).kind).toBe('refuse')
+})

@@ -852,6 +852,13 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 @Remote('workbenchRecords') workbenchRecords(workspaceId: WorkspaceId, signal: AbortSignal): SessionWorkbenchRecords | null
 
 /**
+ * Apply an owner choice to a routed task. Never approves a tool or changes a preset.
+ * @param request - Task and control action.
+ * @param signal - Lifetime before admission.
+ */
+@Remote('routerAction') async routerAction(request: RouterActionRequest, signal: AbortSignal): Promise<void>
+
+/**
  * Change a Team preset after authenticating the project owner.
  * @param request - Project, selected preset, optional member and risk acknowledgement.
  * @param signal - Command lifetime before admission.

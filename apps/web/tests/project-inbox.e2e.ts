@@ -67,7 +67,7 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   expect(await launcher.getAttribute('aria-current')).toBe('page')
   const inbox = page.getByRole('main', { name: 'Inbox', exact: true })
   await inbox.getByText('Needs attention: 5', { exact: true }).waitFor()
-  const groups = ['Needs review', 'Blocked', 'Waiting for input', 'Awaiting verification', 'Interrupted or failed']
+  const groups = ['Needs review', 'Blocked', 'Waiting for input', 'Awaiting verification', 'Interrupted or failed', 'Needs judgment']
   expect(await inbox.getByRole('region').locator('h2').allTextContents()).toEqual(groups)
   await inbox.getByText('Review unsettled operations before continuing work.').waitFor()
   await inbox.getByText(/Run status: Failed.*interrupted/).waitFor()

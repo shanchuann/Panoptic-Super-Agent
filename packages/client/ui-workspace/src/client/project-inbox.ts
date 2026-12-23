@@ -3,7 +3,7 @@ import type { WorkspaceProjectGraph } from '@deepseek-ai/dsh-api-workspace-contr
 import type { BoardCard, buildProjectBoard } from './project-board.ts'
 
 /** Inbox categories in reading order. */
-export const inboxCategories = ['review', 'blocked', 'waiting', 'verifying', 'interrupted'] as const
+export const inboxCategories = ['review', 'blocked', 'waiting', 'verifying', 'interrupted', 'judgment'] as const
 
 type Category = typeof inboxCategories[number]
 type Recovery = NonNullable<WorkspaceProjectGraph['recovery']>
@@ -16,7 +16,7 @@ type Reason = {
   key: 'inboxReason.run'
   status: RunStatus
 } | {
-  key: 'inboxReason.review' | 'inboxReason.blocked' | 'inboxReason.waiting' | 'inboxReason.verifying' | 'inboxReason.interrupted'
+  key: 'inboxReason.review' | 'inboxReason.blocked' | 'inboxReason.waiting' | 'inboxReason.verifying' | 'inboxReason.interrupted' | 'inboxReason.judgment'
 }
 type Review = WorkspaceProjectGraph['pending'][number]
 
@@ -55,7 +55,9 @@ const taskCategories: Partial<Record<BoardCard['task']['status'], 'blocked' | 'w
 
 function findTaskItem(card: BoardCard): InboxItem | undefined {
   const { task, latestRun } = card
-  const category = task.status === 'failed' ? 'interrupted' : taskCategories[task.status]
+  const judgment = task.status === 'waiting_input' && task.routing?.kind === 'clarify' && !task.routing.decision
+  if (judgment && task.routing?.deferred) return
+  const category = judgment ? 'judgment' : task.status === 'failed' ? 'interrupted' : taskCategories[task.status]
   if (category === undefined) return undefined
   const missing = task.missing?.join(' · ')
   const reason: Reason = category === 'blocked' && missing
@@ -82,7 +84,7 @@ function findTaskItem(card: BoardCard): InboxItem | undefined {
 export function buildProjectInbox(
   graph: WorkspaceProjectGraph | undefined, board: ReturnType<typeof buildProjectBoard>, now: number,
 ): InboxData {
-  const groups: Record<Category, InboxItem[]> = { review: [], blocked: [], waiting: [], verifying: [], interrupted: [] }
+  const groups: Record<Category, InboxItem[]> = { review: [], blocked: [], waiting: [], verifying: [], interrupted: [], judgment: [] }
   const operations = new Map<string, Review>()
   for (const { id, tool } of graph?.recovery?.outstanding ?? []) operations.set(id, { id, tool })
   for (const operation of graph?.pending ?? []) operations.set(operation.id, operation)
@@ -98,7 +100,7 @@ export function buildProjectInbox(
     const item = findTaskItem(card)
     if (item !== undefined) groups[item.category].push(item)
   }
-  const counts: Record<Category, number> = { review: 0, blocked: 0, waiting: 0, verifying: 0, interrupted: 0 }
+  const counts: Record<Category, number> = { review: 0, blocked: 0, waiting: 0, verifying: 0, interrupted: 0, judgment: 0 }
   const items = inboxCategories.flatMap((category) => {
     const group = groups[category]
     counts[category] = group.length

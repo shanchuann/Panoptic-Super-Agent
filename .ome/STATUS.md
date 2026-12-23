@@ -1,5 +1,6 @@
 # STATUS ， 万象超级智能体（Panoptic Super）
 
+- **v2.1**：#140 与 #153 已按序合入 main。[A-001](evidence/A-001/README.md) 接入七类规则分诊和单个只读文本 Worker；[U-005](evidence/U-005/README.md) 接入项目查证、待判断、答复与撤销。固定样本 20/20，专项 549 项、Web 回放 14 项通过。P3 暂停，M5 0/18。
 - **端侧主线**已完成 P-005 运行守卫。P-002 在 PR #140 中将[计划确认绑定到任务修订与执行](evidence/P-002/README.md)。审批前、派发前和重启后都检查执行资格。已复查预设隔离、暂停恢复、请求修改和 PTC 子调用审批。
 - **协作工作台对话与审批**随 PR #134 合入 main。PR #137 按 DEC-40 将协作接入 PCS Web，参见[路由验证](evidence/C-001/pcs-router.md)。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 - 日期：2026-12-14

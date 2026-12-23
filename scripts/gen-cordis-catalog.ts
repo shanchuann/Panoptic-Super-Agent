@@ -278,6 +278,7 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
   'command/executed': 'client-face local command acknowledgment — packages/client/ui-commands/README.md owns the API',
   'connection/reset': 'client-face transport signal — packages/api/session-controller/README.md owns the API',
   'locale/change': 'client-face locale switch signal — packages/client/locale/README.md owns the API',
+  'session/open-room': 'client-only owner navigation — packages/client/ui-workspace/README.md owns the API',
   'workspace/team-message-sent': 'client-only team chat navigation — packages/client/ui-workspace/README.md owns the API',
   'slash/input-begin-command': 'client-face slash-input protocol — packages/client/ui-input-trigger/README.md owns the API',
   'slash/input-consume-token': 'client-face slash-input protocol — packages/client/ui-input-trigger/README.md owns the API',
@@ -912,6 +913,7 @@ export const FOUNDATION_TYPE_NAMES: ReadonlySet<string> = new Set([
 
 /** Project types deliberately documented outside the subsystems catalog. */
 export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
+  RouterActionRequest: 'packages/api/session-controller/src/types.ts',
   SessionWorkbenchRecords: 'packages/api/session-controller/src/types.ts',
   SessionWorkbenchPermissionRequest: 'packages/api/session-controller/src/types.ts',
   SessionWorkbenchWriteGrantRequest: 'packages/api/session-controller/src/types.ts',

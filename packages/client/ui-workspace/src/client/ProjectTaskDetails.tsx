@@ -49,6 +49,17 @@ export function ProjectTaskDetails({ card, byTask, openRecord, recordLabel, onCl
   return <TaskDetailDialog title={card?.task.title} closeLabel={t('boardClose')} onClose={onClose}>
     {card !== undefined && <>
       <p className={css.state} data-task-state={card.task.status}>{t(`taskStatus.${card.task.status}`)}</p>
+      {card.task.routing && <details>
+        <summary>{t('routerDetails')}</summary>
+        <p>{card.task.routing.reason}</p>
+        <p>{t('routerMetrics', { steps: card.latestRun?.steps ?? card.task.routing.checks.length,
+          seconds: card.durationSeconds ?? card.task.routing.elapsedMs / 1000 })}</p>
+        <ul className={css.detailList}>{card.task.routing.checks.map((item, i) => <li key={i}>{item}</li>)}</ul>
+        {card.task.routing.worker && <>
+          <p>{card.task.routing.worker.role} · {t('routerReadOnly')}</p>
+          <p>{card.task.routing.worker.output}</p>
+        </>}
+      </details>}
       <Entries heading={t('boardChecks')} rows={card.criteria} empty={noRecords} />
       <Entries heading={t('boardDependencies')} rows={dependencies} empty={noRecords} />
       {card.task.missing !== undefined && <Entries heading={t('boardMissing')} rows={card.task.missing} empty={noRecords} />}

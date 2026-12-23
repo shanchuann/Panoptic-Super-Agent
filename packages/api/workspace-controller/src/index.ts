@@ -118,6 +118,7 @@ export class WorkspaceController extends TypertRemoteService {
       .map(task => [task.plan?.step, task]))
     const taskFields = (task: typeof tasks[number]) => ({
       id: task.id, status: task.status, ...(task.runId === undefined ? {} : { runId: task.runId }),
+      ...(task.routing ? { routing: task.routing } : {}),
       criteria: task.acceptance, blockedBy: task.blockedBy, updatedAt: task.updatedAt,
       ...(task.role === undefined ? {} : { role: task.role }),
       ...(task.missing === undefined ? {} : { missing: task.missing }),
@@ -146,7 +147,8 @@ export class WorkspaceController extends TypertRemoteService {
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
       ...(state === undefined || tasks.length === 0 ? {} : {
-        runs: state.runs.map(({ id, taskId, status, executor, startedAt, endedAt, reason, artifactIds }) => ({
+        runs: state.runs.map(({ id, taskId, status, executor, startedAt, endedAt, reason, artifactIds, steps: count }) => ({
+          ...(count === undefined ? {} : { steps: count }),
           id, taskId, status, executor, startedAt, ...(endedAt === undefined ? {} : { endedAt }),
           ...(reason === undefined ? {} : { reason }),
           ...(artifactIds === undefined ? {} : { artifactIds }),

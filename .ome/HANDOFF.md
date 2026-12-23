@@ -2,6 +2,8 @@
 
 ## 当前状态
 
+基于 main@3c96eb24 的 [A-001](evidence/A-001/README.md) 和 [U-005](evidence/U-005/README.md) 已完成首个常规模式切片。使用工作区主对话，输入“交给译者翻译这一句：Hello”验证独立文本 Worker；输入“证据冲突，请比较两份说明”后从收件箱处理待判断。自动结论可以在执行与决定记录中撤销。后续补充更广的查证策略和决定提交到执行入队间的恢复；Q-001 后再接评审结果。#146 保持草稿，外部 CLI 不开放写入、命令与审批。
+
 PR #134 已合入 main。团队群聊、Lead 与成员会话切换和审批反馈的验收见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 
 依据 DEC-40，PCS Web 使用[统一入口和路由](evidence/C-001/pcs-router.md)。项目主 composer 已支持 Lead 与活动成员寻址；Lead 和成员之间可以通信，成员间直发会拒绝并写入项目审计。M4 本地验收已完成：Host 阻止重叠写域任务同时进入进行中状态，并为拒绝写入项目审计；C-002c 八项判据的证据交叉表见 [最终验收](evidence/C-002c/final-acceptance.md)，M4 测试与门禁结果见 [M4 写域治理验证](evidence/C-002c/m4-write-scope.md)。PR #126 已合入 main（`b13bfea2`）。M5 的具体方案、提示词、命令与随机顺序见 [预注册方案](evidence/C-002a/M5-preregistration.md)；基线检查见 [命令输出](evidence/C-002a/M5-command-baseline.txt)。隔离 Host 预检和零请求 dry run 均通过；每轮独立重建。正式驱动尚未验收，未发出试验提示。见 [M5 启动前检查](evidence/C-002a/m5-preflight-2026-12-10.md)。此前交付的权限、项目守卫与恢复验收见 [权限验收](evidence/C-002c/permissions.md)、[M2 验证记录](evidence/C-002c/m2-owner-commands.md) 和 [C-002b 复现与验证](evidence/C-002b/README.md)。
@@ -10,7 +12,7 @@ PR #134 已合入 main。团队群聊、Lead 与成员会话切换和审批反�
 
 P-001 的 PR #101 与 P-003 的 PR #102 已依序合入主分支。回合收口、账本与恢复见 [P-003 验收记录](evidence/P-003/README.md)。U-003 和 U-001 的图谱状态增量合用项目投影，证据见 [看板验收](evidence/U-003/README.md)。
 
-U-001b 已随 PR #110 合入主分支。从左栏打开当前项目收件箱。五类事项与看板共用待处理计数和任务详情。图谱、时间线、看板和收件箱使用同一个视图状态。检查命令和浏览器记录见 [收件箱验收](evidence/U-001b/README.md)。
+U-001b 已随 PR #110 合入主分支。从左栏打开当前项目收件箱。原五类事项与看板共用待处理计数和任务详情。图谱、时间线、看板和收件箱使用同一个视图状态。检查命令和浏览器记录见 [收件箱验收](evidence/U-001b/README.md)。
 
 P-004 修复首次从左栏新建项目后主输入框不可用。书架和左栏均可在项目图谱直接发送首条消息。复现、定位及验证见 [P-004 验收](evidence/P-004/after.md)。
 

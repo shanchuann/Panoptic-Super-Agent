@@ -44,7 +44,16 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
-.group:first-child { grid-column: 1 / -1; }
+.group:first-child, .group:last-child { grid-column: 1 / -1; }
+.history, .routing { display: grid; gap: 12px; min-width: 0; overflow-wrap: anywhere; }
+.history { margin-block-start: 20px; }
+.history h2 { font-size: 16px; font-weight: 500; }
+.history button { max-width: 100%; white-space: normal; height: auto; }
+.routing { padding: 12px; font-size: 14px; }
+.routing > div { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.routing ul { margin: 0; padding-inline-start: 20px; }
+.routing label { display: grid; gap: 6px; }
+.routing span, .routing time, .routing ul { color: var(--dsw-alias-label-secondary); }
 @container (width < 540px) {
   .groups { grid-template-columns: minmax(0, 1fr); }
 }

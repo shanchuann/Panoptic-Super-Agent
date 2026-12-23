@@ -1,5 +1,6 @@
 /** Session commands whose activation policy is explicit at each Remote method. */
 
+import { ProjectRouter } from './router.ts'
 import { modelAvailable } from './catalog.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
@@ -42,6 +43,7 @@ import type {
   SessionCreateValue,
   SessionForkRequest,
   SessionForkValue,
+  RouterActionRequest,
   SessionPromptRequest,
   SessionPromptValue,
   SessionRenameRequest,
@@ -93,7 +95,20 @@ export class SessionCommandController {
     private readonly ctx: Context,
     private readonly agents: ApiSessionAgentController,
     private readonly defaultCwd: string,
-  ) {}
+  ) { this.router = new ProjectRouter(ctx) }
+
+  /** Live handoff lifecycle for this controller. */
+  readonly router: ProjectRouter
+
+  /**
+   * Resolve the project conversation before applying an authenticated owner judgment.
+   * @param request - Workspace, task and chosen action.
+   */
+  async routerAction(request: RouterActionRequest): Promise<void> {
+    const state = this.ctx.workspaceRegistry.projects.readProject(request.workspaceId)
+    if (!state) throw new RemoteError('gateway/bad-request', 'Project unavailable.', {})
+    await this.router.act(await this.resolveAgent(state.sessionId), request)
+  }
 
   /**
    * Create one ordinary Session for a new conversation, reusing the named
@@ -374,6 +389,14 @@ export class SessionCommandController {
           )
         }
         using binding = this.ctx.fileUploads.bindPrompt(agent, admission.receiptIds, request.requestId)
+        if (request.mode === 'queue' && source.kind === 'user' && (!('principal' in source) || !source.principal
+          || source.principal.kind === 'owner')) {
+          const routed = await this.router.admit(agent, message, request.requestId)
+          if (routed) {
+            binding.commit()
+            return { accepted: true, routed }
+          }
+        }
         if (request.mode === 'steer') agent.steer(message)
         else agent.followup(message)
         binding.commit()
@@ -448,7 +471,6 @@ export class SessionCommandController {
    */
   async updateQueue(request: SessionUpdateQueueRequest): Promise<SessionUpdateQueueValue> {
     if (request.action.kind === 'edit') {
-      // oxlint-disable-next-line typescript/no-unnecessary-condition -- Remote callers can submit untyped JSON.
       if (request.action.content.some(block => block.type !== 'text')) {
         throw new RemoteError(
           'session/attachment-invalid',
@@ -537,6 +559,7 @@ export class SessionCommandController {
     if (hasApiSessionSubagentOwner(this.ctx, agent.session, agent)) {
       throw apiSessionSubagentOwnershipError(request.sessionId)
     }
+    this.router.cancel(agent.id)
     agent.cancel({ kind: 'user' }, { keepInbox: true })
     return { accepted: true }
   }
@@ -609,7 +632,6 @@ function hasPromptRequest(agent: Agent, requestId: SessionRequestId): boolean {
     return source.kind === 'user' && 'rpcId' in source && source.rpcId === requestId
   }
   if (agent.inbox.nextTurn.some(matches) || agent.inbox.nextStep.some(matches)) return true
-  // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
   return agent.session.snapshotEvents().some((event) => {
     if (event.type !== 'user/message') return false
     const source = event.data.source

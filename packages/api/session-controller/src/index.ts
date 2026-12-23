@@ -56,6 +56,7 @@ import type {
   SessionOpenWorkspacePathValue,
   SessionPage,
   SessionPageRequest,
+  RouterActionRequest,
   SessionPromptRequest,
   SessionPromptValue,
   SessionRenameRequest,
@@ -198,6 +199,7 @@ export class SessionController extends TypertRemoteService {
       if ('error' in result) throw result.error
       return result.agent
     }), 'session-controller: file-upload Agent resolver')
+    this.commands.router.install()
     this.controlState = new SessionControlController(ctx)
     // Registered before history so reverse-order teardown closes every
     // follower before waiting for already-admitted promotions.
@@ -288,6 +290,28 @@ export class SessionController extends TypertRemoteService {
       limits: identity.limits,
     })
   }
+  /**
+   * Apply an owner choice to a routed task. Never approves a tool or changes a preset.
+   * @param request - Task and control action.
+   * @param signal - Lifetime before admission.
+   */
+  @Remote('routerAction')
+  async routerAction(request: RouterActionRequest, signal: AbortSignal): Promise<void> {
+    signal.throwIfAborted()
+    const principal = principalOf(this.ctx.invocation)
+    if (principal !== undefined && principal.kind !== 'owner') {
+      throw new RemoteError('remote-access/denied', 'Only the project owner may decide.', {
+        action: 'session/routerAction', reason: 'owner-required',
+      })
+    }
+    if (!['answer', 'defer', 'cancel', 'revoke', 'pause', 'resume', 'append'].includes(request.action)
+      || (request.value !== undefined && (typeof request.value !== 'string' || request.value.length > 600))
+      || ((request.action === 'answer' || request.action === 'append') && !request.value?.trim())) {
+      throw new RemoteError('gateway/bad-request', 'Invalid task action.', {})
+    }
+    await this.commands.routerAction(request)
+  }
+
   /**
    * Change a Team preset after authenticating the project owner.
    * @param request - Project, selected preset, optional member and risk acknowledgement.

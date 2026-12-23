@@ -27,6 +27,8 @@ Use this package to keep an ordered, persistent list of project directories and 
 <a id="use-this-package"></a>
 ## Use this package
 
+The project records the selected route, alternatives and rationale per owner request. Task routing stores checks and attributable decisions. A deferred judgment stays in waiting input. Answering makes the same task ready; replay and conflicting answers fail.
+
 Use this package to give the product a project list: named directories the user works in, the sessions that ran in each, a stable order, and a way to hide sessions without losing them or bring them back. The API contracts behind each action live in the implementation section.
 
 ### When to use it

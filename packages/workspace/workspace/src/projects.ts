@@ -11,11 +11,11 @@ import type { ProjectArtifactId, ProjectGoalId, ProjectRunId, ProjectTaskId, Pro
 import {
   ARTIFACT_EDGES, RUN_EDGES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
   decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation, project, projectArchive,
-  run as runSchema, sourceEvidence, task as taskSchema, text,
+  routing, run as runSchema, sourceEvidence, task as taskSchema, text,
 } from './project-model.ts'
 import type {
   ProjectArchive, ProjectArtifact, ProjectArtifactInput, ProjectAudit, ProjectCommand,
-  ProjectEvidence, ProjectGoal, ProjectPlan, ProjectPosition, ProjectRecord, ProjectRun,
+  ProjectEvidence, ProjectGoal, ProjectPlan, ProjectPosition, ProjectRecord, ProjectRouting, ProjectRun,
   ProjectRunOutcome, ProjectTask, ProjectTaskInput, ProjectTaskTransition, ProjectToolReference,
 } from './project-model.ts'
 
@@ -702,7 +702,7 @@ export class ProjectRegistry {
    */
   async guardRun(id: WorkspaceId, position: ProjectPosition, boundary: 'step' | 'tool'): Promise<boolean> {
     const record = this.visibleRecord(id)
-    const teamTasks = new Set(record?.tasks.filter(task => task.teamTask !== undefined).map(task => task.id))
+    const teamTasks = new Set(record?.tasks.filter(task => task.teamTask !== undefined || task.routing?.worker).map(task => task.id))
     const matches = (run: ProjectRun) => run.sessionId === position.sessionId && (run.turn === position.turn
       || (run.status === 'running' && teamTasks.has(run.taskId)))
     const stopped = (run: ProjectRun) => run.status === 'limit_stopped'
@@ -1049,6 +1049,109 @@ export class ProjectRegistry {
     return current === undefined ? undefined : structuredClone(current)
   }
 
+  /** P-005 ceilings also bound routing checks. */
+  get routingLimits(): Readonly<RunLimits> { return this.limits }
+
+  /**
+   * Atomically audit selection and create at most one task for the owner request.
+   * @param id - Project workspace.
+   * @param command - Host attribution and stable request id.
+   * @param route - Path, exclusions and optional task details.
+   * @returns Task, null for an ordinary turn, undefined for a replay.
+   */
+  routeRequest(id: WorkspaceId, command: ProjectCommand, route: {
+    kind: 'answer' | 'local' | 'plan' | 'worker' | 'room' | 'clarify' | 'refuse'
+    reason: string
+    title: string
+    detail?: ProjectRouting
+  }): Promise<ProjectTask | null | undefined> {
+    return this.change<ProjectTask | null | undefined>(id, command, 'router', id, (current) => {
+      if (command.actor !== 'host' || command.sessionId !== current.sessionId) {
+        throw new ProjectCommandError('absent', route.kind, 'primary-required')
+      }
+      if (current.audit.some(row => row.action === 'router.selected' && row.commandId === command.commandId
+        && row.sessionId === current.sessionId)) return [current, undefined]
+      const at = this.now()
+      const excluded = ['answer', 'local', 'plan', 'worker', 'room', 'clarify', 'refuse'].filter(key => key !== route.kind)
+      const detail = route.detail === undefined ? undefined : routing.parse(route.detail)
+      const taskId = brandString<ProjectTaskId>(randomUUID())
+      let next = appendAudit(current, command, 'router.selected', detail ? taskId : id, excluded.join(','),
+        route.kind, route.reason, at)
+      if (!detail) {
+        if (route.kind === 'plan' && lastReview(current)?.action !== 'plan-review.pending' && !hasActivePlanRun(current)) {
+          next = appendAudit(next, command, 'plan-review.required', id, undefined, lastReview(current)?.to ?? '0', undefined, at)
+        }
+        return [next, null]
+      }
+      const blocked = reviewBlock(id, current, at)
+      if (blocked !== undefined) throw new ProjectCommandError('plan', route.kind, blocked)
+      if (detail.worker && current.tasks.some(item => item.routing?.worker && (item.status === 'ready' || item.status === 'running'))) {
+        throw new ProjectCommandError('running', route.kind, 'single-worker-required')
+      }
+      const goal: ProjectGoal = { ...command, id: brandString<ProjectGoalId>(randomUUID()), projectId: id,
+        description: text.parse(route.title), status: 'draft' }
+      const waiting = detail.kind === 'clarify'
+      const task = taskSchema.parse({
+        ...command, id: taskId, projectId: id, goalId: goal.id, title: goal.description,
+        status: waiting ? 'waiting_input' : 'ready', acceptance: [detail.question ?? goal.description],
+        blockedBy: [], evidence: [], createdAt: at, updatedAt: at, routing: detail,
+        ...(waiting ? { missing: [detail.question] } : {}),
+        ...(detail.worker ? { role: detail.worker.role, limits: {
+          steps: this.limits.maxStepsPerRun, durationMs: this.limits.maxRunDurationMs,
+        } } : {}),
+      })
+      next = appendAudit({ ...next, goals: [...next.goals, goal], tasks: [...next.tasks, task] },
+        command, 'goal.created', goal.id, undefined, goal.status, undefined, at)
+      next = appendAudit(next, command, 'task.created', task.id, undefined, task.status, undefined, at)
+      if (detail.question) next = appendAudit(next, command, waiting ? 'router.escalated' : 'router.decided',
+        task.id, undefined, task.status, detail.decision?.value ?? detail.reason, at)
+      return [next, task]
+    })
+  }
+
+  /**
+   * Record an owner decision without authorizing tools.
+   * @param id - Workspace containing the waiting task.
+   * @param taskId - Task addressed by the owner.
+   * @param command - Authenticated owner and primary conversation.
+   * @param action - Judgment action.
+   * @param value - Selected answer or clarification.
+   * @returns Updated project task.
+   */
+  judge(id: WorkspaceId, taskId: ProjectTaskId, command: ProjectCommand,
+    action: 'answer' | 'defer' | 'cancel' | 'revoke', value?: string): Promise<ProjectTask> {
+    return this.change(id, command, 'router', taskId, (current) => {
+      const task = requireTask(current, taskId, action)
+      const detail = task.routing
+      if (!detail?.question || command.actor !== 'local-owner' || command.sessionId !== current.sessionId
+        || task.sessionId !== current.sessionId) throw new ProjectCommandError(task.status, action, 'owner-required')
+      const at = this.now()
+      let updated: ProjectTask
+      if (action === 'revoke') {
+        const decision = detail.decision
+        if (!decision?.reversible || decision.revokedAt !== undefined || decision.source !== 'router') {
+          throw new ProjectCommandError(task.status, action, 'not-reversible')
+        }
+        updated = { ...task, updatedAt: at, routing: { ...detail, decision: { ...decision, revokedAt: at } } }
+      } else {
+        if (task.status !== 'waiting_input' || detail.decision || (detail.deferred && action === 'defer')) {
+          throw new ProjectCommandError(task.status, action, 'not-waiting')
+        }
+        if (action === 'answer') {
+          const blocked = reviewBlock(id, current, at, task)
+          if (blocked !== undefined) throw new ProjectCommandError(task.status, action, blocked)
+          const { missing: _missing, ...rest } = task
+          updated = { ...rest, status: 'ready', updatedAt: at, routing: { ...detail, deferred: false,
+            decision: { source: 'owner', at, value: text.parse(value), confidence: 1, reversible: false } } }
+        } else updated = { ...task, status: action === 'cancel' ? 'cancelled' : task.status, updatedAt: at,
+          routing: { ...detail, deferred: action === 'defer' } }
+      }
+      const next = appendAudit(replaceTask(current, updated), command, 'router.' + action,
+        task.id, task.status, updated.status, updated.routing?.decision?.value, at)
+      return [next, updated]
+    })
+  }
+
   /**
    * List durable project tasks in creation order.
    * @param id - Workspace identity.
@@ -1110,6 +1213,9 @@ export class ProjectRegistry {
     closeChildren?: ChildClosure): Promise<ProjectTask> {
     return this.changeWithChildClosure(id, command, 'task', taskId, closeChildren, (current, checkChildren) => {
       const task = requireTask(current, taskId, request.to)
+      if (task.routing && task.status === 'waiting_input') {
+        throw new ProjectCommandError(task.status, request.to, 'router-control-required')
+      }
       if (request.to === 'done' || request.to === 'cancelled') checkChildren(current, task, request.to)
       const active = current.runs.find(run => run.taskId === taskId && isActiveRun(run.status))
       if (request.to === 'running' && active?.status !== 'running') {
@@ -1149,6 +1255,15 @@ export class ProjectRegistry {
       const task = requireTask(current, taskId, state)
       const blocked = reviewBlock(id, current, this.now(), task)
       if (blocked !== undefined) throw new ProjectCommandError(task.status, state, blocked)
+      if (task.routing?.decision && (task.routing.decision.revokedAt !== undefined || command.actor !== 'host'
+        || command.sessionId !== current.sessionId || input.executor !== current.sessionId)) {
+        throw new ProjectCommandError(task.status, state, 'decision-inactive')
+      }
+      if (task.routing?.worker && (command.actor !== 'host' || !command.sessionId || command.sessionId === current.sessionId
+        || input.executor !== command.sessionId || current.runs.some(run => isActiveRun(run.status)
+          && run.taskId !== taskId && current.tasks.some(item => item.id === run.taskId && item.routing?.worker)))) {
+        throw new ProjectCommandError(task.status, state, 'single-worker-required')
+      }
       if (task.plan !== undefined && lastReview(current) !== undefined
         && (input.executor !== current.sessionId || command.sessionId !== current.sessionId || command.actor !== current.sessionId)) {
         throw new ProjectCommandError(task.status, state, 'plan-session-mismatch')
@@ -1276,9 +1391,32 @@ export class ProjectRegistry {
       const task = requireTask(current, run.taskId, to)
       const blocked = reviewBlock(id, current, this.now(), task)
       if (to !== 'paused' && blocked !== undefined) throw new ProjectCommandError(run.status, to, blocked)
+      if (task.routing?.worker && (command.actor !== 'local-owner' || command.sessionId !== current.sessionId)) {
+        throw new ProjectCommandError(run.status, to, 'owner-required')
+      }
       const next = moveRun(current, run, to, command)
       return [to === 'running' && task.status === 'assigned'
         ? moveTask(next.record, task, { to: 'running' }, command).record : next.record, next.run]
+    })
+  }
+
+  /**
+   * Stop an in-flight or paused handoff when its P-005 deadline elapses between steps.
+   * @param id - Workspace.
+   * @param runId - Worker attempt.
+   * @param command - Host attribution.
+   */
+  async stopWorker(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand): Promise<void> {
+    await this.change(id, command, 'run', runId, (current) => {
+      const run = requireRun(current, runId, 'limit_stopped')
+      const task = requireTask(current, run.taskId, 'limit_stopped')
+      if (!task.routing?.worker || command.sessionId !== run.sessionId || command.actor !== 'host') {
+        throw new ProjectCommandError(run.status, 'limit_stopped', 'worker-required')
+      }
+      const at = this.now()
+      const reason = 'duration-limit'
+      const next = moveRun(current, run, 'limit_stopped', command, reason, at)
+      return [moveTask(next.record, task, { to: 'failed' }, command, { at, reason }).record, undefined]
     })
   }
 
@@ -1289,10 +1427,11 @@ export class ProjectRegistry {
    * @param outcome - Terminal run status.
    * @param command - Command attribution.
    * @param receipt - Source evidence for this attempt. Required for success.
+   * @param workerOutput - Bounded text from the attested child message.
    * @returns the ended attempt.
    */
   endRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, command: ProjectCommand,
-    receipt?: ProjectEvidence): Promise<ProjectRun> {
+    receipt?: ProjectEvidence, workerOutput?: string): Promise<ProjectRun> {
     return this.change(id, command, 'run', runId, (current) => {
       const run = requireRun(current, runId, outcome)
       const task = requireTask(current, run.taskId, outcome)
@@ -1300,11 +1439,14 @@ export class ProjectRegistry {
       if (outcome === 'succeeded' && receipt === undefined) {
         throw new ProjectCommandError(run.status, outcome, 'verification-required')
       }
-      if (receipt !== undefined && receipt.sessionId !== current.sessionId) {
+      if (receipt !== undefined && receipt.sessionId !== (task.routing?.worker ? run.sessionId : current.sessionId)) {
         throw new ProjectCommandError(run.status, outcome, 'invalid-reference')
       }
       const to = outcome === 'succeeded' ? 'verifying' : outcome === 'cancelled' ? 'cancelled' : 'failed'
       const withEvidence = receipt === undefined ? task : { ...task, evidence: [...task.evidence, sourceEvidence.parse(receipt)] }
+      if (workerOutput !== undefined && withEvidence.routing?.worker && outcome === 'succeeded') {
+        withEvidence.routing = { ...withEvidence.routing, worker: { ...withEvidence.routing.worker, output: workerOutput.slice(0, 4000) } }
+      }
       return [moveTask(next.record, withEvidence, { to }, command).record, next.run]
     })
   }

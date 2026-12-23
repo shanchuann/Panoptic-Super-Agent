@@ -386,6 +386,44 @@ describe('project tasks and runs', () => {
     return { ...host, workspace, projects, primary }
   }
 
+  it('keeps owner judgments scoped, serialized and separate from execution approval', async () => {
+    const { projects, workspace: { id }, primary } = await open('judgment')
+    const host = { ...command, actor: 'host', sessionId: primary }
+    const owner = { ...host, actor: 'local-owner' }
+    const route = { title: 'Choose the audience', kind: 'clarify' as const, reason: 'No match',
+      detail: { kind: 'clarify' as const, reason: 'No match', checks: ['No prior answer'], elapsedMs: 1,
+        question: 'Which audience?', options: [] } }
+    const task = (await projects.routeRequest(id, host, route))!
+    expect(await projects.routeRequest(id, host, route)).toBeUndefined()
+    expect(projects.listTasks(id)).toHaveLength(1)
+    await expect(projects.startRun(id, task.id, { executor: primary }, host)).rejects.toMatchObject({ reason: 'task-not-ready' })
+    await expect(projects.judge(id, task.id, host, 'answer', 'yes')).rejects.toMatchObject({ reason: 'owner-required' })
+    await projects.judge(id, task.id, owner, 'defer')
+    const results = await Promise.allSettled(['Adults', 'Students'].map(value => projects.judge(id, task.id, owner, 'answer', value)))
+    expect(results.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    expect(projects.readProject(id)).toMatchObject({ operations: [], runs: [], tasks: [{ status: 'ready',
+      routing: { decision: { source: 'owner' } } }] })
+    const other = (await projects.routeRequest(id, { ...host, commandId: 'second' }, route))!
+    await projects.judge(id, other.id, owner, 'cancel')
+    await expect(projects.judge(id, other.id, owner, 'answer', 'late')).rejects.toMatchObject({ reason: 'not-waiting' })
+  })
+
+  it('binds the Worker receipt to the child and stops at the project limit with a checkpoint', async () => {
+    const { projects, workspace: { id }, primary } = await open('handoff')
+    const host = { ...command, actor: 'host', sessionId: primary }
+    const task = (await projects.routeRequest(id, host, { title: 'Review', kind: 'worker', reason: 'Reviewer',
+      detail: { kind: 'worker', reason: 'Reviewer', checks: [], elapsedMs: 0, options: [],
+        worker: { role: 'reviewer', tools: [], writeScope: [], approval: 'no-effects', context: [] } } }))!
+    await expect(projects.startRun(id, task.id, { executor: primary }, host)).rejects.toMatchObject({ reason: 'single-worker-required' })
+    const child = { ...host, sessionId: SessionId('child') }
+    const run = await projects.startRun(id, task.id, { executor: child.sessionId }, child)
+    await expect(projects.endRun(id, run.id, 'succeeded', child, { ...receipt, sessionId: primary }))
+      .rejects.toMatchObject({ reason: 'invalid-reference' })
+    await projects.guardRun(id, { sessionId: child.sessionId, turn: 1, step: 1 }, 'step')
+    await projects.stopWorker(id, run.id, child)
+    expect(projects.readProject(id)?.runs).toMatchObject([{ status: 'limit_stopped', steps: 1, checkpoint: { step: 1 } }])
+  })
+
   it('keeps a member result on its own Run and requires child closure before changing the parent', async () => {
     const { projects, workspace, primary } = await open('member-ledger')
     const id = workspace.id

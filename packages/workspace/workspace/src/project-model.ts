@@ -73,6 +73,24 @@ export const goal = command.extend({
   id: goalId, projectId: workspaceId, description: text,
   status: z.enum(['draft', 'active', 'achieved', 'failed', 'superseded']),
 })
+/** Task-scoped choices and inspection results confer no execution authority. */
+export const routing = z.object({
+  kind: z.enum(['worker', 'clarify', 'answer']),
+  reason: text, checks: z.array(text).max(8), elapsedMs: timestamp,
+  options: z.array(z.object({ label: text, reason: text })).max(6),
+  question: text.optional(), deferred: z.boolean().optional(),
+  decision: z.object({
+    source: z.enum(['owner', 'router']), value: text, at: timestamp, confidence: z.number().min(0).max(1),
+    reversible: z.boolean(), revokedAt: timestamp.optional(),
+  }).optional(),
+  worker: z.object({
+    role: text, tools: z.tuple([]), writeScope: z.tuple([]), approval: z.literal('no-effects'),
+    context: z.array(text).max(8), output: z.string().max(4000).optional(),
+  }).optional(),
+})
+/** Project routing data shared with the owner projection. */
+export type ProjectRouting = z.infer<typeof routing>
+
 /** Validates a project task and its dependency references. */
 export const task = command.extend({
   id: taskId, projectId: workspaceId, goalId, title: text, status: taskStates,
@@ -82,6 +100,7 @@ export const task = command.extend({
     attempts: z.int().positive().optional(),
   }).optional(),
   runId: runId.optional(), evidence: z.array(sourceEvidence),
+  routing: routing.optional(),
   teamTask: z.object({
     id: text, parentTaskId: taskId, closeReason: z.enum(['completed', 'superseded', 'cancelled', 'deleted']).optional(),
   }).optional(),

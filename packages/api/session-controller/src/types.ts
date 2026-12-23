@@ -367,8 +367,17 @@ export interface SessionPromptRequest {
   readonly clientTimeZone?: string
 }
 
+/** Local owner action; a judgment never changes permissions. */
+export interface RouterActionRequest {
+  readonly workspaceId: WorkspaceId
+  readonly taskId: ProjectTaskId
+  readonly action: 'answer' | 'defer' | 'cancel' | 'revoke' | 'pause' | 'resume' | 'append'
+  readonly value?: string
+}
+
 /** Receipt after one prompt enters the target Agent inbox. */
 export interface SessionPromptValue {
+  readonly routed?: { readonly kind: 'room' | 'task' | 'duplicate'; readonly workspaceId: WorkspaceId }
   readonly accepted: true
 }
 
