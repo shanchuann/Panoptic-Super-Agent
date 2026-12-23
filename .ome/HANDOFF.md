@@ -2,9 +2,15 @@
 
 ## 当前状态
 
-2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。#154 已处理五条初审和两条复审意见，验证与失败复跑见 [A-001](evidence/A-001/README.md) 和 [U-005](evidence/U-005/README.md)。主检出 D:/Code/SuperAgent 已快进；从最新 main 另开工作分支。pcs-p002 和 pcs-skills 已从 Git 注销，Windows 删除时报错，两个目录仍有残留。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。设计工作树 SuperAgent-design-v2（69999041）与 #146 草稿分支（112d844c）保留。未改动旧检出：workbench-m2、workbench-permissions、pcs-npm-pr98、SuperAgent-workbench-design、SuperAgent-workbench-mvp 有本地改动，其中 pcs-npm-pr98 有一个本地提交。
+2026-12-23，从 #155 后的 main 创建 `codex/pcs-router-recovery`。本轮实现与复验见 [A-001](evidence/A-001/recovery.md)、[U-005](evidence/U-005/inspection.md)。重开项目主会话后续接未开始的决定与单次交接。已有 Run 或主会话汇总回合且结果不明时阻塞，先核对收件箱与原会话。查证复用 read，Worker 可按绑定摘要读一个文件一次，写域为空。只有无法判断目的的窄类请求可调用一次模型辅助，建议不派发、不授权。
 
-常规模式仅按规则分诊，未引入额外模型分类器，Worker 仅接受文本。判断查证限于已有决定、任务判据和小型登记产物。下一步先验证决定提交后、主会话入队前崩溃时的恢复与去重，再评估拓宽查证。Q-001 未开始，评审结果接入留待其落地。P3 暂停，外部 CLI 只读，M5 0/18。
+本轮已处理 PR #156 的五条最新评审问题，并补上双文件只读核对、带反引号产物 hash 证据、固定测试命令无参数暴露、只读沙箱和 Worker 测试 receipt 审计。受控测试只有在现有沙箱完整执行时才会执行。拒绝、缺少成功 receipt、取消、超时和非零退出均不能完成任务，普通 Worker 文本不能掩盖测试未执行。真实 provider 已从现有 `C:\Users\15375\.pcs` profile 运行 20 条非 M5 边界样本，19/20（95%，路由别名归一后）与规则一致。权限不清样本被模型判为 `refuse`，仍未自动派发，作为安全兜底差异保留在 [A-001 真实模型证据](evidence/A-001/real-model-boundary-2026-12-23.jsonl)。A-001/U-005 的真实模型门槛已满足，待 PR #156 合入后进入 Q-001 Standard。#146 保持独立草稿，外部 CLI 只读，P3 暂停，M5 0/18。
+
+PR #156 最新评审新增的固定工具空参数、只读沙箱 receipt 和取消后审计缺口已修复。若 Vite 在只读沙箱中需要临时写入而无法启动，系统保持拒绝并将任务阻塞，不通过放宽写域解决。
+
+## 首版合入记录
+
+2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。#154 已处理五条初审和两条复审意见，验证与失败复跑见 [A-001](evidence/A-001/README.md) 和 [U-005](evidence/U-005/README.md)。主检出 D:/Code/SuperAgent 已快进；从最新 main 另开工作分支。pcs-p002 和 pcs-skills 已从 Git 注销，Windows 删除时报错，两个目录仍有残留。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。设计工作树 SuperAgent-design-v2（69999041）与 #146 草稿分支（112d844c）保留。未改动旧检出：workbench-m2、workbench-permissions、pcs-npm-pr98、SuperAgent-workbench-design、SuperAgent-workbench-mvp 有本地改动，其中 pcs-npm-pr98 有一个本地提交。
 
 PR #134 已合入 main。团队群聊、Lead 与成员会话切换和审批反馈的验收见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 

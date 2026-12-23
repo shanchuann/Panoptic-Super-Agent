@@ -78,13 +78,18 @@ export const routing = z.object({
   kind: z.enum(['worker', 'clarify', 'answer']),
   reason: text, checks: z.array(text).max(8), elapsedMs: timestamp,
   options: z.array(z.object({ label: text, reason: text })).max(6),
-  question: text.optional(), deferred: z.boolean().optional(),
+  advice: z.object({
+    sessionId, reason: text, confidence: z.number().min(0).max(1),
+    preferred: z.enum(['analyze', 'compare']), alternative: z.enum(['analyze', 'compare']),
+  }).optional(),
+  replyTurn: timestamp.optional(), question: text.optional(), deferred: z.boolean().optional(),
   decision: z.object({
     source: z.enum(['owner', 'router']), value: text, at: timestamp, confidence: z.number().min(0).max(1),
     reversible: z.boolean(), revokedAt: timestamp.optional(),
   }).optional(),
   worker: z.object({
-    role: text, tools: z.tuple([]), writeScope: z.tuple([]), approval: z.literal('no-effects'),
+    role: text, tools: z.array(z.union([z.literal('read'), z.literal('test')])).max(2),
+    source: z.object({ path: relativePath, sha256 }).optional(), writeScope: z.tuple([]), approval: z.literal('no-effects'),
     context: z.array(text).max(8), output: z.string().max(4000).optional(),
   }).optional(),
 })

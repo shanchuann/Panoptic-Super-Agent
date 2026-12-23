@@ -27,7 +27,7 @@ Desktop analytics follows the [product collection policy](../../client/product-a
 <a id="use-this-package"></a>
 ## Use this package
 
-Owner text requests in a primary workspace conversation use the PCS Router. An explicit single specialist receives a fresh, text-only session. A judgment or handoff receipt retires the local echo without starting a second conversation. Only the owner can call `session/routerAction`; decisions never grant tool permissions. A queued plan requires review only when the Agent accepts its current text for a step.
+Owner text in a primary workspace conversation uses the PCS Router. A single specialist works in a fresh Session. A source path in backticks permits one read of that exact verified file. Without a path the Worker receives text only. A bare request such as “Help with the report” can use one tool-free model step to suggest how to clarify the request. Only the owner can call `session/routerAction`. Neither advice nor an answer grants permission. Queued plans require review when the Agent accepts their current text for a step.
 
 The controller reads a Session's recorded preset through the optional `agentPresets.presetForSession(session)` service method. A null result means no preset was recorded; an absent service means preset identity is unavailable to the controller.
 

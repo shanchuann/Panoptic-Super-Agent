@@ -133,6 +133,24 @@ export class ProjectRegistry {
   }
 
   /**
+   * Record one controlled Worker test attempt and its bounded result summary.
+   * @param id - Project Workspace identity.
+   * @param runId - Active Worker Run that owns the test.
+   * @param command - Durable Session position for the Worker.
+   * @param summary - Bounded command, status and output summary.
+   */
+  async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void> {
+    await this.change(id, command, 'run', runId, (current) => {
+      const run = requireRun(current, runId, 'worker.test')
+      const task = requireTask(current, run.taskId, 'worker.test')
+      if (!task.routing?.worker) throw new ProjectCommandError(task.status, 'worker.test', 'worker-required')
+      const detail = summary.trim().slice(0, 600)
+      if (!detail) throw new ProjectCommandError(task.status, 'worker.test', 'test-summary-required')
+      return [appendAudit(current, command, 'worker.test', runId, undefined, undefined, detail), undefined]
+    })
+  }
+
+  /**
    * Record an accepted workbench command on the owning project.
    * @param id - Project Workspace identity.
    * @param command - Authenticated owner and command identity.
@@ -1050,6 +1068,26 @@ export class ProjectRegistry {
     return current === undefined ? undefined : structuredClone(current)
   }
 
+  /**
+   * Reserve the primary reply after a successful handoff, before any model call.
+   * @param id - Project workspace.
+   * @param taskId - Task holding the child receipt.
+   * @param command - Primary Host turn consuming the receipt.
+   */
+  async claimWorkerReply(id: WorkspaceId, taskId: ProjectTaskId, command: ProjectCommand): Promise<void> {
+    await this.change(id, command, 'router', taskId, (current) => {
+      const task = requireTask(current, taskId, 'reply')
+      const route = task.routing
+      if (command.actor !== 'host' || command.sessionId !== current.sessionId || command.turn === undefined
+        || task.sessionId !== current.sessionId || task.status !== 'verifying' || !route?.worker?.output
+        || route.replyTurn !== undefined || !current.runs.some(run => run.id === task.runId && run.status === 'succeeded')) {
+        throw new ProjectCommandError(task.status, 'reply', 'receipt-unavailable')
+      }
+      const updated = { ...task, routing: { ...route, replyTurn: command.turn } }
+      return [appendAudit(replaceTask(current, updated), command, 'router.reply', task.id), undefined]
+    })
+  }
+
   /** P-005 ceilings also bound routing checks. */
   get routingLimits(): Readonly<RunLimits> { return this.limits }
 
@@ -1209,7 +1247,7 @@ export class ProjectRegistry {
     closeChildren?: ChildClosure): Promise<ProjectTask> {
     return this.changeWithChildClosure(id, command, 'task', taskId, closeChildren, (current, checkChildren) => {
       const task = requireTask(current, taskId, request.to)
-      if (task.routing && task.status === 'waiting_input') {
+      if (task.routing && (task.status === 'waiting_input' || request.to === 'ready')) {
         throw new ProjectCommandError(task.status, request.to, 'router-control-required')
       }
       if (request.to === 'done' || request.to === 'cancelled') checkChildren(current, task, request.to)
@@ -1251,6 +1289,9 @@ export class ProjectRegistry {
       const task = requireTask(current, taskId, state)
       const blocked = reviewBlock(id, current, this.now(), task)
       if (blocked !== undefined) throw new ProjectCommandError(task.status, state, blocked)
+      if (task.routing && (task.sessionId !== current.sessionId || (task.runId !== undefined && task.status === 'ready'))) {
+        throw new ProjectCommandError(task.status, state, 'dispatch-unavailable')
+      }
       if (task.routing?.decision && (task.routing.decision.revokedAt !== undefined || command.actor !== 'host'
         || command.sessionId !== current.sessionId || input.executor !== current.sessionId)) {
         throw new ProjectCommandError(task.status, state, 'decision-inactive')
@@ -1344,7 +1385,9 @@ export class ProjectRegistry {
 
   private async settleRuns(id: WorkspaceId, command: ProjectCommand, matches: (run: ProjectRun) => boolean,
     reason: 'completed' | 'user' | 'error' | 'interrupted'): Promise<void> {
-    const outstanding = (run: ProjectRun) => isActiveRun(run.status) && (reason === 'user' || run.status !== 'paused') && matches(run)
+    const workers = new Set(this.visibleRecord(id)?.tasks.filter(task => task.routing?.worker).map(task => task.id))
+    const outstanding = (run: ProjectRun) => isActiveRun(run.status) && matches(run)
+      && (reason === 'user' || run.status !== 'paused' || (reason === 'interrupted' && workers.has(run.taskId)))
     if (!this.visibleRecord(id)?.runs.some(outstanding)) return
     await this.change(id, command, 'run', command.correlationId, (current) => {
       let record = current
@@ -1355,7 +1398,7 @@ export class ProjectRegistry {
         const cause = reason === 'completed' && (lastEffect?.state === 'failed' || lastEffect?.state === 'unknown' || lastEffect?.commandFailed === true)
           ? 'tool-error' : reason
         const outcome = cause === 'completed' ? 'paused' : cause === 'user' ? 'cancelled' : 'failed'
-        const taskStatus = outcome === 'paused' ? 'waiting_input' : outcome
+        const taskStatus = task.routing && cause === 'interrupted' ? 'blocked' : outcome === 'paused' ? 'waiting_input' : outcome
         const source = { ...command, ...(command.step === undefined && run.step !== undefined ? { step: run.step } : {}) }
         if (run.sessionId !== undefined && run.turn !== undefined) {
           record = checkpointRuns(record, { sessionId: run.sessionId, turn: run.turn, step: run.step ?? 0 })
@@ -1363,9 +1406,11 @@ export class ProjectRegistry {
         const saved = requireRun(record, run.id, outcome)
         record = moveRun(record, saved, outcome, source, cause).record
         if (task.status !== taskStatus) {
-          const change: ProjectTaskTransition = taskStatus === 'waiting_input'
-            ? { to: taskStatus, missing: ['Continue the task or provide verification in the next turn.'] }
-            : { to: taskStatus }
+          const change: ProjectTaskTransition = taskStatus === 'blocked'
+            ? { to: 'blocked', missing: ['Interrupted dispatch. Inspect the receipt before retrying.'] }
+            : taskStatus === 'waiting_input'
+              ? { to: taskStatus, missing: ['Continue the task or provide verification in the next turn.'] }
+              : { to: taskStatus }
           record = moveTask(record, task, change, source).record
         }
       }
@@ -1419,6 +1464,26 @@ export class ProjectRegistry {
   }
 
   /**
+   * End a Worker run while keeping its task blocked for owner inspection.
+   * @param id - Workspace identity.
+   * @param runId - Worker attempt.
+   * @param command - Command attribution.
+   * @param missing - Bounded explanation that must be resolved before retry.
+   * @returns the ended attempt.
+   */
+  endRunBlocked(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, missing: string): Promise<ProjectRun> {
+    const detail = missing.trim().slice(0, 600)
+    if (!detail) throw new ProjectCommandError('running', 'blocked', 'missing-reason-required')
+    return this.change(id, command, 'run', runId, (current) => {
+      const run = requireRun(current, runId, 'failed')
+      const task = requireTask(current, run.taskId, 'failed')
+      const next = moveRun(current, run, 'failed', command, 'verification-unknown')
+      const blocked = moveTask(next.record, task, { to: 'blocked', missing: [detail] }, command)
+      return [blocked.record, next.run]
+    })
+  }
+
+  /**
    * End a run and publish its task result in the same write. Success enters verification.
    * @param id - Workspace identity.
    * @param runId - Run in that project.
@@ -1446,7 +1511,7 @@ export class ProjectRegistry {
         withEvidence.routing = { ...withEvidence.routing, worker: { ...withEvidence.routing.worker, output: workerOutput.slice(0, 4000) } }
       }
       const moved = moveTask(next.record, withEvidence, { to }, command)
-      if (to === 'verifying' && task.routing && !task.plan && !task.teamTask && receipt?.tool === 'assistant/message') {
+      if (to === 'verifying' && task.routing && !task.routing.worker && !task.plan && !task.teamTask && receipt?.tool === 'assistant/message') {
         return [moveTask(moved.record, moved.task, { to: 'done' }, command).record, next.run]
       }
       return [moved.record, next.run]

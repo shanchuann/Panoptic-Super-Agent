@@ -8,7 +8,8 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
+import { SessionId } from '@deepseek-ai/dsh-session'
+import { createUserMessage, LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionPromptRequest, SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, launchWebScaffold,
@@ -206,6 +207,213 @@ it('requires review only for the effective plan after queued edits and removal',
   expect(projects.planBlock(id, sessionId)).toBe('plan-review.required')
 }, 45_000)
 
+it.each(['decision', 'queued', 'started', 'worker', 'receipt', 'reply', 'worker-started'] as const)(
+  'recovers a routed request once across two Host restarts at %s', async (point) => {
+    const directory = await mkdtemp(join(tmpdir(), 'pcs-dispatch-'))
+    const world = { workspaceCwd: join(directory, 'workspace'), persistenceRoot: join(directory, 'sessions') }
+    await mkdir(world.workspaceCwd)
+    await mkdir(world.persistenceRoot)
+    const adapter = new ProjectAdapter(['Verified result', 'Primary answer'])
+    let host: WebScaffold | undefined
+    try {
+      host = await bootProjectFixture(adapter, world)
+      const { id } = await host.ctx.workspaceRegistry.create(world.workspaceCwd)
+      const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+      const projects = host.ctx.workspaceRegistry.projects
+      const requestId = randomUUID() as SessionRequestId
+      const command = { actor: 'host', sessionId, commandId: requestId, correlationId: requestId }
+      const detail = { reason: 'Reviewer requested', checks: [], elapsedMs: 0, options: [] }
+      const worker = point === 'worker' || point === 'worker-started' || point === 'receipt' || point === 'reply'
+      const title = worker ? 'Ask the reviewer to review this example' : 'Conflicting evidence'
+      const task = (await projects.routeRequest(id, command, worker ? {
+        title, kind: 'worker', reason: detail.reason, detail: { ...detail, kind: 'worker',
+          worker: { role: 'reviewer', tools: [], writeScope: [], approval: 'no-effects', context: [] } },
+      } : { title, kind: 'clarify', reason: 'Missing scope', detail: { ...detail, kind: 'clarify', question: 'Scope?' } }))!
+      if (!worker) {
+        await projects.judge(id, task.id, { ...command, actor: 'local-owner' }, 'answer', 'Existing evidence only')
+        if (point === 'queued') {
+          const agent = host.ctx.agents.get(sessionId)!
+          // A process kill cannot append the normal disposal cancellation.
+          vi.spyOn(agent.inbox, 'clear').mockImplementationOnce(() => {})
+          agent.send(createUserMessage({ source: { kind: 'user', rpcId: requestId },
+            content: [{ type: 'text', text: title + '\nExisting evidence only' }] }), 'next-turn', false)
+        }
+        if (point === 'started') await projects.startRun(id, task.id, { executor: sessionId }, { ...command, turn: 1 })
+      } else if (point !== 'worker') {
+        const child = SessionId(randomUUID())
+        const run = await projects.startRun(id, task.id, { executor: child }, { ...command, sessionId: child })
+        if (point !== 'worker-started') {
+          await projects.endRun(id, run.id, 'succeeded', { ...command, sessionId: child },
+            { sessionId: child, tool: 'assistant/message', seq: 1, sha256: 'a'.repeat(64) }, 'Prior finding')
+          if (point === 'reply') await projects.claimWorkerReply(id, task.id, { ...command, turn: 1 })
+        }
+      }
+      const blocked = point === 'started' || point === 'worker-started' || point === 'reply'
+      for (let attempt = 0; attempt < 2; attempt++) {
+        await host.close()
+        host = undefined
+        const current = host = await bootProjectFixture(adapter, world)
+        const reopened = await current.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+        expect(reopened.sessionId).toBe(sessionId)
+        const registry = current.ctx.workspaceRegistry.projects
+        await expect.poll(() => registry.listTasks(id)[0]?.status, { timeout: 12_000 }).toBe(blocked ? 'blocked' : 'done')
+        await current.ctx.agents.get(sessionId)?.whenIdle()
+        expect(registry.readProject(id)?.runs).toHaveLength(1)
+        expect(registry.listTasks(id)[0]?.id).toBe(task.id)
+        if (!worker) expect(registry.listTasks(id)[0]?.routing?.decision?.value).toBe('Existing evidence only')
+        expect(adapter.requests).toHaveLength(blocked ? 0 : point === 'worker' ? 2 : 1)
+      }
+    } finally {
+      try { await host?.close() } finally { await rm(directory, { recursive: true, force: true }) }
+    }
+  }, 90_000,
+)
+
+it('checks named source without running repository code and escalates missing or forbidden sources', async () => {
+  const adapter = new ProjectAdapter(['The literal is present.', 'Invalid JSON.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  await writeFile(join(host.workspaceCwd, 'example.ts'), 'export const marker = 1\n')
+  await writeFile(join(host.workspaceCwd, 'sample.json'), '{')
+  for (const text of ['Not sure whether `example.ts` contains "marker"', '不确定，`sample.json` 是否为有效 JSON']) {
+    await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+      content: [{ type: 'text', text }] }, new AbortController().signal)
+    const route = projects.listTasks(id).at(-1)?.routing
+    expect(route?.kind, JSON.stringify(route?.checks)).toBe('answer')
+    await host.ctx.agents.get(sessionId)!.whenIdle()
+    await expect.poll(() => projects.listTasks(id).at(-1)?.status).toBe('done')
+  }
+  for (const file of ['missing.ts', '../escape.ts', 'credentials.json']) {
+    await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+      content: [{ type: 'text', text: 'Not sure whether `' + file + '` contains "marker"' }] }, new AbortController().signal)
+  }
+  const tasks = projects.listTasks(id)
+  expect(tasks.map(task => task.status)).toEqual(['done', 'done', 'waiting_input', 'waiting_input', 'waiting_input'])
+  expect(tasks[0]?.routing?.decision).toMatchObject({ value: 'Literal present: marker', confidence: 1, reversible: true })
+  expect(tasks[1]?.routing?.decision?.value).toBe('Invalid JSON: sample.json')
+  expect(tasks.slice(2).every(task => task.routing?.checks.at(-1)?.startsWith('Read unavailable'))).toBe(true)
+  expect(adapter.requests).toHaveLength(2)
+}, 60_000)
+
+it('checks two named sources together and records the cross-file evidence', async () => {
+  const host = await bootProjectFixture(new ProjectAdapter([]))
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  await writeFile(join(host.workspaceCwd, 'first.ts'), 'export const marker = "same"\n')
+  await writeFile(join(host.workspaceCwd, 'second.ts'), 'export const marker = "same"\n')
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Not sure whether `first.ts` and `second.ts` both contain "marker"' }] }, new AbortController().signal)
+  const task = host.ctx.workspaceRegistry.projects.listTasks(id)[0]!
+  expect(task.routing?.kind).toBe('answer')
+  expect(task.routing?.decision).toMatchObject({ value: 'Both files contain: marker', confidence: 1, reversible: true })
+  expect(task.routing?.checks.filter(item => item.startsWith('Read '))).toHaveLength(2)
+}, 45_000)
+
+it('uses a single tool-free advisory step only on an unresolved intent and never treats advice as permission', async () => {
+  const advice = { preferred: 'compare', alternative: 'analyze', confidence: 0.32, reason: 'The goal is missing.' }
+  const adapter = new ProjectAdapter([JSON.stringify(advice), '{"preferred":"worker","confidence":1}'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const send = (text: string) => host.ctx.sessionController.prompt({ sessionId, mode: 'queue',
+    requestId: randomUUID() as SessionRequestId, content: [{ type: 'text', text }] }, new AbortController().signal)
+  await send('Unclear permission to proceed')
+  expect(adapter.requests).toHaveLength(0)
+  await send('Help with the report')
+  await send('看看这个需求')
+  const state = host.ctx.workspaceRegistry.projects.readProject(id)!
+  expect(state.tasks[1]?.routing?.advice).toMatchObject(advice)
+  expect(state.tasks[2]?.routing?.advice).toBeUndefined()
+  expect(state.tasks.map(task => task.status)).toEqual(['waiting_input', 'waiting_input', 'waiting_input'])
+  expect(adapter.requests).toHaveLength(2)
+  expect(state.runs).toEqual([])
+}, 45_000)
+
+it('scopes a reviewer to one named source and denies wider reads, administration and approvals', async () => {
+  const adapter = new ProjectAdapter([
+    { name: 'read', args: { file_path: 'other.ts' } }, { name: 'read', args: { file_path: 'example.ts' } },
+    { name: 'spawn_teammate', args: {} }, { name: 'project_review_operation', args: {} },
+    { name: 'write', args: { file_path: 'example.ts', content: 'no' } }, 'Checked', 'Final answer',
+  ])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  await writeFile(join(host.workspaceCwd, 'example.ts'), 'export const verifiedMarker = 1\n')
+  await writeFile(join(host.workspaceCwd, 'other.ts'), 'privateMarker')
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Ask the reviewer to review `example.ts`' }] }, new AbortController().signal)
+  const projects = host.ctx.workspaceRegistry.projects
+  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 12_000 }).toBe('done')
+  expect(projects.listTasks(id)[0]?.routing?.worker).toMatchObject({ tools: ['read'], writeScope: [], output: 'Checked' })
+  const run = projects.readProject(id)!.runs[0]!
+  using observation = await host.ctx.sessionQuery.observeSession(run.sessionId!, { projectionMode: 'none' })
+  const denied = observation.events.flatMap(row => row.type === 'tool/result' ? [row.data.message.isError === true] : [])
+  expect(denied).toEqual([true, false, true, true, true])
+  expect(JSON.stringify(adapter.requests[2]?.messages)).toContain('verifiedMarker')
+  expect(JSON.stringify(adapter.requests)).not.toContain('privateMarker')
+  expect(await readFile(join(host.workspaceCwd, 'example.ts'), 'utf8')).toContain('verifiedMarker')
+  expect(projects.readProject(id)?.operations).toEqual([])
+}, 45_000)
+
+it('rejects a Worker command outside the fixed project-test allowlist', async () => {
+  const adapter = new ProjectAdapter([
+    { name: 'project_test', args: { command: 'pnpm exec vitest run packages/api/session-controller/tests/other.host.spec.ts' } },
+    'The requested command was rejected.',
+  ])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Ask the reviewer to run the focused project test' }] }, new AbortController().signal)
+  const projects = host.ctx.workspaceRegistry.projects
+  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 15_000 }).toBe('failed')
+  expect(projects.listTasks(id)[0]?.routing?.worker?.tools).toEqual(['test'])
+  const run = projects.readProject(id)!.runs[0]!
+  using observation = await host.ctx.sessionQuery.observeSession(run.sessionId!, { projectionMode: 'none' })
+  expect(observation.events.some(row => row.type === 'tool/result' && row.data.message.isError === true)).toBe(true)
+}, 45_000)
+
+it('does not grant the test capability when the owner explicitly declines the test', async () => {
+  const adapter = new ProjectAdapter(['The review is complete.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Ask the reviewer to review this note, but do not run the focused project test' }] }, new AbortController().signal)
+  const task = host.ctx.workspaceRegistry.projects.listTasks(id)[0]!
+  expect(task.routing?.worker?.tools).toEqual([])
+}, 45_000)
+
+it('uses the artifact hash receipt for a backticked non-source artifact', async () => {
+  const path = 'deliverable.txt'
+  const content = 'immutable evidence\n'
+  const adapter = new ProjectAdapter([
+    recoveryPlan, startTask, { name: 'write', args: { file_path: path, content } },
+    { name: 'project_artifact', args: { path } }, 'Saved.',
+  ])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const first = submitProjectFixture(host, sessionId, 'Save the evidence.')
+  await first.accepted
+  await first.settled
+  await expect.poll(() => projects.readProject(workspace.id)?.artifacts.length).toBe(1)
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Not sure whether `deliverable.txt` matches the recorded hash' }] }, new AbortController().signal)
+  const task = projects.listTasks(workspace.id).at(-1)!
+  expect(task.routing?.decision).toMatchObject({ source: 'router', confidence: 1, value: expect.stringContaining('matches ') })
+}, 45_000)
+
 it('keeps a judgment answer mentioning a plan from blocking the next handoff', async () => {
   const adapter = new ProjectAdapter(['Comparison', 'Hello', 'Translated'])
   const host = await bootProjectFixture(adapter)
@@ -239,7 +447,8 @@ it('routes ambiguity to one judgment and resumes the same task after the owner a
   const page = await newEnglishPage(browser, 900)
   await page.goto(host.authenticatedUrl)
   const input = page.locator('[data-composer-input][contenteditable="true"]').first()
-  await writeComposerDraft(page, input, 'Conflicting evidence about the introduction')
+  await writeFile(join(host.workspaceCwd, 'intro.ts'), 'export const introduction = true\n')
+  await writeComposerDraft(page, input, 'Conflicting evidence about `intro.ts`')
   await input.press('Enter')
   await expect.poll(() => projects.listTasks(workspace.id)[0]?.status, { timeout: 12_000 }).toBe('waiting_input')
   const task = projects.listTasks(workspace.id)[0]!
@@ -249,6 +458,7 @@ it('routes ambiguity to one judgment and resumes the same task after the owner a
   await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Inbox, 1 need attention')
   await launcher.click()
   const group = page.getByRole('region', { name: 'Needs judgment' })
+  await group.getByText(/Read intro\.ts sha256 [0-9a-f]{64}/u).waitFor()
   await group.getByRole('button', { name: 'Defer' }).click()
   await expect.poll(() => projects.listTasks(workspace.id)[0]?.routing?.deferred).toBe(true)
   await expect.poll(() => launcher.getAttribute('aria-label')).toBe('Inbox, 0 need attention')
@@ -294,7 +504,7 @@ it('routes a single text Worker with an isolated context and no file or shell to
   const state = projects.readProject(workspace.id)!
   expect(state.runs).toHaveLength(1)
   expect(state.runs[0]?.sessionId).not.toEqual(sessionId)
-  expect(state.tasks[0]?.status).toBe('done')
+  await expect.poll(() => projects.listTasks(workspace.id)[0]?.status).toBe('done')
   expect(state.tasks[0]?.routing?.worker).toMatchObject({ tools: [], writeScope: [], output: 'Worker finding' })
   expect(JSON.stringify(adapter.requests[1]?.messages)).not.toContain('Private previous turn')
   expect(JSON.stringify(adapter.requests[4]?.messages)).toContain('Worker finding')

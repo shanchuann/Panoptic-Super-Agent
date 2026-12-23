@@ -63,6 +63,27 @@ it('opens the primary conversation or task details, locates evidence and restore
   await expect.poll(() => document.activeElement).toBe(row)
 })
 
+it('keeps an interrupted handoff blocked once with its verified file and checks in collapsed details', () => {
+  const saved: WorkspaceProjectGraph = { ...empty, tasks: [{ ...graph.tasks[0], routing: {
+    kind: 'worker', reason: 'One reviewer', elapsedMs: 45, options: [], checks: ['Read confirmed'],
+    worker: { role: 'reviewer', tools: ['read'], source: { path: 'src/app.ts', sha256: 'a'.repeat(64) },
+      approval: 'no-effects', writeScope: [], context: [] },
+  } }] }
+  const board = buildProjectBoard(saved, 200)
+  const model = buildProjectInbox(saved, board, 200)
+  expect(model.total).toBe(1)
+  expect(model.counts).toMatchObject({ blocked: 1, judgment: 0, interrupted: 0 })
+  render(<ProjectInbox project={project} t={t} board={board} model={model} loading={false}
+    onBack={vi.fn()} openConversation={vi.fn()} openRecord={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', { name: /Blocked.*Release date.*View task details/ }))
+  const dialog = within(screen.getByRole('dialog'))
+  const details = dialog.getByText('Read confirmed').closest('details')
+  expect(details?.open).toBe(false)
+  fireEvent.click(dialog.getByText(graphEn.routerDetails))
+  expect(details?.open).toBe(true)
+  expect(dialog.getByText(/One read of src\/app.ts · No writes/)).toBeDefined()
+})
+
 it('tracks loading, cached failure, offline, retry, unavailable and empty without extra requests for the count', async () => {
   const publishInboxCount = vi.fn()
   let resolveInitial: (value: WorkspaceProjectGraph) => void = () => {}

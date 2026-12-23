@@ -56,7 +56,8 @@ export function ProjectTaskDetails({ card, byTask, openRecord, recordLabel, onCl
           seconds: card.durationSeconds ?? card.task.routing.elapsedMs / 1000 })}</p>
         <ul className={css.detailList}>{card.task.routing.checks.map((item, i) => <li key={i}>{item}</li>)}</ul>
         {card.task.routing.worker && <>
-          <p>{card.task.routing.worker.role} · {t('routerReadOnly')}</p>
+          <p>{card.task.routing.worker.role} · {card.task.routing.worker.source
+            ? t('routerReadSource', { path: card.task.routing.worker.source.path }) : t('routerReadOnly')}</p>
           <p>{card.task.routing.worker.output}</p>
         </>}
       </details>}

@@ -244,6 +244,12 @@ declare module './types.ts' {
     send(message: UserMessage, target: InboxTarget, wakeup: boolean): void
 
     /**
+     * Wake the driver for already-persisted inbox input without adding or
+     * reordering a message.
+     */
+    wake?(): void
+
+    /**
    * Queue an ordinary follow-up turn and wake the driver. The item becomes the
    * sole ordinary message of its own turn.
    * @param message - identified prompt content and the source that supplied it.

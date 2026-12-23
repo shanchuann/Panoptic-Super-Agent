@@ -162,6 +162,18 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       const reason = runEndReason(event.data.reason)
       if (reason === 'disposed') return
       const { turn } = event.data
+      if (!isMember) {
+        const replies = projects.readProject(projectId)?.tasks.filter(task => task.sessionId === agent.id
+          && task.status === 'verifying' && task.routing?.replyTurn === turn) ?? []
+        for (const task of replies) {
+          using observation = await scope.sessionQuery.observeSession(agent.id, { projectionMode: 'none' })
+          const delivered = reason === 'completed' && observation.events.some(row => row.type === 'assistant/message'
+            && row.data.turn === turn && row.data.message.content.some(part => part.type === 'text' && part.text.trim()))
+          await projects.transitionTask(projectId, task.id, delivered ? { to: 'done' }
+            : { to: 'blocked', missing: ['Inspect the Worker result and the incomplete primary reply.'] },
+          { commandId: agent.id + ':' + String(event.seq), actor: 'host', sessionId: agent.id, turn, correlationId: task.id })
+        }
+      }
       const jobs = scope.get('jobs')
       if ((reason === 'user' || reason === PROJECT_LIMIT || reason === projectChildClosure) && jobs !== undefined) {
         const project = projects.readProject(projectId)
@@ -242,6 +254,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       }
       if (event.type === 'turn/end') {
         if (position?.turn === event.data.turn) position = undefined
+        if (routingTurn === event.data.turn) routed = []
         if (runEndReason(event.data.reason) !== 'disposed') queueSettlement(() => finishTurn(event))
       }
     })
@@ -343,6 +356,11 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
     const activeTurns = new Set(projects.readProject(projectId)?.runs.flatMap(run =>
       run.sessionId === agent.id && run.turn !== undefined
         && (run.status === 'queued' || run.status === 'provisioning' || run.status === 'running') ? [run.turn] : []))
+    for (const task of projects.readProject(projectId)?.tasks ?? []) {
+      if (task.sessionId === agent.id && task.status === 'verifying' && task.routing?.replyTurn !== undefined) {
+        activeTurns.add(task.routing.replyTurn)
+      }
+    }
     if (activeTurns.size > 0 || projects.pending(projectId, agent.id).length > 0) {
       using observation = await scope.sessionQuery.observeSession(agent.id)
       await reconcile(agent.id, observation.events)
@@ -363,9 +381,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       const saved = projects.readProject(projectId)
       for (const run of saved?.runs ?? []) {
         if (run.sessionId && run.endedAt === undefined && saved?.tasks.some(task => task.id === run.taskId && task.routing?.worker)) {
-          if (run.status === 'paused') await projects.endRun(projectId, run.id, 'failed',
-            { actor: 'host', sessionId: run.sessionId, commandId: randomUUID(), correlationId: run.taskId })
-          else await projects.interruptRuns(projectId, run.sessionId)
+          await projects.interruptRuns(projectId, run.sessionId)
         }
       }
       if (ctx.get('projectTeamIdentity') !== undefined) {
@@ -418,10 +434,20 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           if (source.kind !== 'user' || !('rpcId' in source)) continue
           const task = projects.readProject(projectId)?.tasks.find(item => item.routing && item.commandId === source.rpcId)
           if (!task?.routing || task.sessionId !== agent.id) continue
+          const command = { actor: 'host', sessionId: agent.id, turn, step, commandId: randomUUID(), correlationId: task.id }
           if (task.status === 'ready' && task.routing.decision && task.routing.decision.revokedAt === undefined) {
-            await projects.startRun(projectId, task.id, { executor: agent.id },
-              { actor: 'host', sessionId: agent.id, turn, step, commandId: randomUUID(), correlationId: task.id })
-          }
+            try {
+              await projects.startRun(projectId, task.id, { executor: agent.id }, command)
+            } catch (error) {
+              if (!(error instanceof ProjectCommandError)) throw error
+              if (projects.listTasks(projectId).some(item => item.id === task.id && item.status === 'ready')) {
+                await projects.transitionTask(projectId, task.id, { to: 'blocked', missing: [error.reason] }, command)
+              }
+              return { kind: 'reject' }
+            }
+          } else if (task.status === 'verifying' && task.routing.worker?.output && task.routing.replyTurn === undefined) {
+            await projects.claimWorkerReply(projectId, task.id, command)
+          } else return { kind: 'reject' }
           if (!routed.includes(task.id)) routed.push(task.id)
         }
       }

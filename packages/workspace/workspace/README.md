@@ -27,7 +27,7 @@ Use this package to keep an ordered, persistent list of project directories and 
 <a id="use-this-package"></a>
 ## Use this package
 
-The project records the selected route, alternatives and rationale per owner request. Task routing stores checks and attributable decisions. A deferred judgment stays in waiting input. Answering makes the same task ready; replay and conflicting answers fail. After all plan tasks finish, standalone text handoffs and judgments can run again. A successful reply receipt closes the task without granting permission to modify the workspace.
+The project records each route, exclusions, checks and decisions by owner request. Deferral keeps the task waiting for input. One answer makes it ready. On reopening the primary Session, a ready decision or handoff with no Run resumes once. A successful Worker receipt leaves the task in verification until the primary reply completes. The Host reserves the reply turn before calling the model. Interrupted attempts without a confirmed result block for inspection in the inbox. Imported tasks retain their old Session and cannot dispatch in the destination.
 
 Use this package to give the product a project list: named directories the user works in, the sessions that ran in each, a stable order, and a way to hide sessions without losing them or bring them back. The API contracts behind each action live in the implementation section.
 
