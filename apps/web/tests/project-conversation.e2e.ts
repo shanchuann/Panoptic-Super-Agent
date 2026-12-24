@@ -11,14 +11,19 @@ import { fileURLToPath } from 'node:url'
 import { setTimeout as wait } from 'node:timers/promises'
 import { chromium, type Locator, type Page } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { SessionId } from '@deepseek-ai/dsh-session'
+import { zstdDecompressSync } from 'node:zlib'
+import { generationLogPath } from '../../../packages/session/session-persistence-jsonl/src/format.ts'
+import { scanZstdFrames } from '../../../packages/session/session-persistence-jsonl/src/zstd.ts'
+import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
 import { createUserMessage, LlmAdapter, LlmError, ReasoningEffortId, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { SessionPromptRequest, SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import {
   assertFixtureInventory, captureStableAria, compareOrRefreshGolden, launchWebScaffold,
   seedSession, selectedSessionFixture, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, pinBrowserClock, writeComposerDraft } from './support.ts'
+import {
+  connectFreshWorkspace, expandOwningTurnProcess, newEnglishPage, pinBrowserClock, writeComposerDraft,
+} from './support.ts'
 
 const PROVIDER = 'panoptic-project-test'
 const MODEL = 'scripted'
@@ -178,6 +183,336 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   await input.press('Enter')
   return await settled
 }
+
+it('retains five owner-confirmed project memory facts across Sessions and follows citations to their recorded messages', async () => {
+  const samples = ['Use citrine for the chart', 'Use indigo for the toolbar', 'Prefer a short summary',
+    'Show timestamps in UTC', 'Keep the sidebar narrow']
+  const responses = samples.flatMap(quote => [
+    { name: 'memory_write', args: { summary: quote, quote, kind: 'preference' } }, 'Saved.',
+  ])
+  const adapter = new ProjectAdapter([...responses, { name: 'memory_search', args: { query: '' } }, 'Found.'])
+  const dir = await mkdtemp(join(tmpdir(), 'pcs-memory-cold-'))
+  const world = { workspaceCwd: join(dir, 'work'), persistenceRoot: join(dir, 'sessions') }
+  await mkdir(world.workspaceCwd)
+  await mkdir(world.persistenceRoot)
+  let host = await bootProjectFixture(adapter, world)
+  onTestFinished(async () => {
+    await host.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Memory')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const confirmations: string[] = []
+  host.ctx.effect(() => host.ctx.on('user-questions/request', (request, next) => {
+    const item = request.questions[0]
+    if (!item?.id.startsWith('memory-')) return next()
+    confirmations.push(item.detail ?? '')
+    return Promise.resolve({ answers: [{ id: item.id, selected: ['Save project memory'] }] })
+  }, { prepend: true }))
+  for (const sample of samples) {
+    const action = submitProjectFixture(host, sessionId, 'Please remember this preference. ' + sample)
+    await action.accepted
+    await action.settled
+    await host.ctx.agents.get(sessionId)!.whenIdle()
+    expect(confirmations.at(-1)).toContain(sample)
+  }
+  expect(confirmations).toHaveLength(5)
+  await host.close()
+  host = await bootProjectFixture(adapter, world)
+  const { sessionId: other } = await host.ctx.sessionController.create({ workspaceId: id })
+  expect(other).not.toBe(sessionId)
+  const action = submitProjectFixture(host, other, 'List the saved project facts.')
+  await action.accepted
+  await action.settled
+  await host.ctx.agents.get(other)!.whenIdle()
+  expect(adapter.requests).toHaveLength(12)
+  const request = adapter.requests.at(-1)!
+  expect(JSON.stringify(request.tools)).toContain('memory_search')
+  expect(JSON.stringify(request.tools)).not.toContain('memory_write')
+  const hits = host.ctx.memory.recall(id, '')
+  expect(hits).toHaveLength(5)
+  using observation = await host.ctx.sessionQuery.observeSession(sessionId)
+  for (const hit of hits) {
+    expect(JSON.stringify(request.messages)).toContain(hit.evidence_id)
+    const source = host.ctx.memory.evidence(id, hit.evidence_id)!
+    const event = observation.events[source.handle.seq]
+    expect(event?.type).toBe('user/message')
+    expect(JSON.stringify(event?.data)).toContain(source.summary)
+    expect(source.handle.session).toBe(sessionId)
+  }
+}, 90_000)
+
+it('keeps project memory in the durable runtime context only on an opted-in, attached owner Session', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pcs-memory-web-'))
+  const patch = join(dir, 'memory.patch.yml')
+  onTestFinished(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(patch, '- id: memory\n  config:\n    enabled: true\n    inject: true\n')
+  const adapter = new ProjectAdapter(['Source.', 'Recalled.', 'Unrelated.', 'Deleted.'], undefined, true)
+  const host = await bootProjectFixture(adapter, undefined, patch)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Memory')
+  const controller = host.ctx.sessionController
+  const primary = await controller.create({ workspaceId: id, projectConversation: true })
+  const send = async (session: typeof primary.sessionId, text: string) => {
+    const pending = submitProjectFixture(host, session, text)
+    await pending.accepted
+    await pending.settled
+    const agent = host.ctx.agents.get(session)!
+    await agent.whenIdle()
+    expect(await host.ctx.sessions.flush(agent.session)).toBe(true)
+  }
+  const quote = 'Use citrine for charts in the winter dashboard'
+  await send(primary.sessionId, quote)
+  using source = await host.ctx.sessionQuery.observeSession(primary.sessionId)
+  const seq = source.events.find(event => event.type === 'user/message' && event.data.source.kind === 'user')!.seq
+  const item = await host.ctx.memory.remember(id, {
+    session: primary.sessionId, seq, kind: 'fact', quote, summary: 'citrine charts {{model}}',
+  })
+  const other = await controller.create({ workspaceId: id })
+  await send(other.sessionId, 'citrine')
+  const original = JSON.stringify(adapter.requests[1]?.messages)
+  expect(original).toContain(item.evidence_id)
+  expect(original).toContain('{{model}}')
+  expect(original).not.toContain(quote)
+  using saved = await host.ctx.sessionQuery.observeSession(other.sessionId)
+  const message = saved.events.find(event => event.type === 'user/message'
+    && event.data.source.kind === 'runtime-context' && JSON.stringify(event.data).includes(item.evidence_id))
+  if (message?.type !== 'user/message') throw new Error('expected saved memory context')
+  expect(original).toContain(JSON.stringify(message.data.content))
+  expect(SESSION_FORMAT_VERSION).toBe(4)
+  const file = generationLogPath(host.persistenceRoot, host.workspaceCwd, other.sessionId, SESSION_FORMAT_VERSION, 'zstd')
+  const raw = await readFile(file)
+  const { frames, tornStart } = scanZstdFrames(raw)
+  expect(tornStart).toBeUndefined()
+  const bytes = Buffer.concat(frames.map(({ start, end }) => zstdDecompressSync(raw.subarray(start, end)))).toString('utf8')
+  expect(bytes.endsWith('\n')).toBe(true)
+  const lines = bytes.trimEnd().split('\n')
+  expect(JSON.parse(lines[0]!)).toMatchObject({ type: 'session', version: 4, id: other.sessionId })
+  const savedLine = lines.find(line => line.includes(item.evidence_id))
+  if (!savedLine) throw new Error('expected recorded evidence')
+  expect(JSON.parse(savedLine)).toEqual({
+    type: 'user/message', seq: message.seq, time: message.time, surfaceOp: 'append', data: message.data,
+  })
+  expect(savedLine).toBe(JSON.stringify(JSON.parse(savedLine)))
+  const elsewhere = join(dir, 'other')
+  await mkdir(elsewhere)
+  const otherProject = await host.ctx.workspaceRegistry.create(elsewhere, 'Other')
+  const outsider = await controller.create({ workspaceId: otherProject.id, projectConversation: true })
+  await send(outsider.sessionId, 'citrine')
+  expect(JSON.stringify(adapter.requests[2]?.messages)).not.toContain(item.evidence_id)
+  await host.ctx.memory.forget(id, primary.sessionId, item.id)
+  const fresh = await controller.create({ workspaceId: id })
+  await send(fresh.sessionId, 'citrine')
+  expect(JSON.stringify(adapter.requests[3]?.messages)).not.toContain(item.evidence_id)
+}, 90_000)
+
+it('checks the quote, approval and exact owner before changing project memory', async () => {
+  const quote = 'Prefer compact tables'
+  const write = { name: 'memory_write', args: { summary: quote, quote, kind: 'preference' } }
+  const pin = { name: 'memory_pin', args: { id: '', pinned: true } }
+  const forget = { name: 'memory_forget', args: { id: '' } }
+  const adapter = new ProjectAdapter([write, 'Invalid.', write, 'Cancelled.', write, 'Saved.',
+    pin, 'Pinned.', forget, 'Keep.', forget, 'Forgotten.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Decisions')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const answers = ['Cancel', 'Save project memory', 'Pin project memory', 'Cancel', 'Forget project memory']
+  host.ctx.effect(() => host.ctx.on('user-questions/request', (request, next) => {
+    const item = request.questions[0]
+    if (!item?.id.startsWith('memory-')) return next()
+    expect(item.detail).toContain(quote)
+    return Promise.resolve({ answers: [{ id: item.id, selected: [answers.shift()!] }] })
+  }, { prepend: true }))
+  const send = async (text: string) => {
+    const action = submitProjectFixture(host, sessionId, text)
+    await action.accepted
+    await action.settled
+    await host.ctx.agents.get(sessionId)!.whenIdle()
+    return host.ctx.memory.recall(id, '')
+  }
+  expect(await send('A different quote.')).toEqual([])
+  expect(answers).toHaveLength(5)
+  expect(await send(quote)).toEqual([])
+  const hits = await send(quote)
+  expect(hits).toHaveLength(1)
+  pin.args.id = hits[0]!.id
+  forget.args.id = hits[0]!.id
+  expect(await send('Pin this preference.')).toMatchObject([{ pinned: true }])
+  expect(await send('Please forget it.')).toMatchObject([{ pinned: true }])
+  expect(await send('Forget the preference.')).toEqual([])
+  expect(answers).toEqual([])
+  expect(host.ctx.memory.receipts(id)).toHaveLength(1)
+}, 90_000)
+
+it('checks project memory again when a plan needs review and denies writes outside the main Session', async () => {
+  const quote = 'Use UTC for event reports'
+  const write = { name: 'memory_write', args: { kind: 'preference', quote, summary: quote } }
+  const adapter = new ProjectAdapter([write, 'Blocked.', write, 'Still blocked.', write, 'Unavailable.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Memory controls')
+  const projects = host.ctx.workspaceRegistry.projects
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  let confirmations = 0
+  host.ctx.effect(() => host.ctx.on('user-questions/request', async (request, next) => {
+    const question = request.questions[0]
+    if (question?.intent?.kind !== 'approval' || !question.id.startsWith('memory-')) return next()
+    confirmations++
+    await projects.requirePlanReview(id, sessionId, 'prompt:approval-changed')
+    return { answers: [{ id: question.id, selected: [question.intent.approve] }] }
+  }, { prepend: true }))
+  const ask = async (session: typeof sessionId) => {
+    const action = submitProjectFixture(host, session, quote)
+    await action.accepted
+    await action.settled
+    await host.ctx.agents.get(session)?.whenIdle()
+    expect(host.ctx.memory.recall(id, '')).toEqual([])
+  }
+  await ask(sessionId)
+  expect(projects.planBlock(id, sessionId)).toBe('plan-review.required')
+  await ask(sessionId)
+  const attached = await host.ctx.sessionController.create({ workspaceId: id })
+  await ask(attached.sessionId)
+  expect(confirmations).toBe(1)
+  expect(JSON.stringify(adapter.requests.at(-1)?.tools)).not.toContain('memory_write')
+  expect(host.ctx.memory.receipts(id)).toEqual([])
+}, 90_000)
+
+it('denies nested project memory changes before confirmation in the PTC preset', async () => {
+  const quote = 'Compact reports'
+  const code = 'return await tools.memory_write(' + JSON.stringify({ kind: 'fact', quote, summary: quote }) + ')'
+  const adapter = new ProjectAdapter([{ name: 'run_code', args: { code, description: 'Store preference' } }, 'Denied.'])
+  const host = await launchWebScaffold({ panoptic: true, agentPresets: { default: 'ptc' } })
+  onTestFinished(() => host.close())
+  host.ctx.effect(() => host.ctx.llm.registerAdapter([PROVIDER], adapter))
+  await host.ctx.agentDefaultModel.saveSelection({ provider: PROVIDER, model: MODEL })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'PTC memory')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const confirmations: string[] = []
+  const transport = vi.fn(() => Promise.resolve('allowed-once' as const))
+  host.ctx.effect(() => host.ctx.on('approval/request', (request, next) =>
+    request.toolName === 'run_code' ? transport() : next(), { prepend: true }))
+  host.ctx.effect(() => host.ctx.on('user-questions/request', (request, next) => {
+    const item = request.questions[0]
+    if (!item?.id.startsWith('memory-')) return next()
+    confirmations.push(item.id)
+    return Promise.resolve({ answers: [{ id: item.id, selected: ['Cancel'] }] })
+  }, { prepend: true }))
+  const action = submitProjectFixture(host, sessionId, quote)
+  await action.accepted
+  await action.settled
+  await host.ctx.agents.get(sessionId)?.whenIdle()
+  expect(adapter.requests).toHaveLength(2)
+  expect(host.ctx.memory.recall(workspace.id, '')).toEqual([])
+  expect(confirmations).toEqual([])
+  expect(transport).toHaveBeenCalledTimes(1)
+  using observation = await host.ctx.sessionQuery.observeSession(sessionId)
+  const results = observation.events.filter(event => event.type === 'tool/result')
+  expect(results.length).toBeGreaterThan(0)
+  expect(JSON.stringify(results)).toMatch(/MEMORY_OWNER_REQUIRED|original project conversation|[Dd]enied|[Bb]locked/)
+}, 90_000)
+
+async function expectCompactActions(page: Page) {
+  const tray = page.locator('[data-pcs-action-bar]')
+  await expect.poll(() => tray.evaluate((nav) => {
+    const frame = nav.getBoundingClientRect()
+    const buttons = [...nav.querySelectorAll('button')]
+    return buttons.length >= 6 && nav.scrollWidth <= nav.clientWidth + 1 && buttons.every((item) => {
+      const box = item.getBoundingClientRect()
+      return box.left >= frame.left && box.right <= frame.right && box.width >= 32 && box.height >= 32
+    })
+  })).toBe(true)
+  const trigger = page.locator('[data-pcs-open-left]')
+  expect(await trigger.evaluate(button => button.scrollWidth <= button.clientWidth + 1
+    && button.scrollHeight <= button.clientHeight + 1 && button.getBoundingClientRect().right <= window.innerWidth)).toBe(true)
+}
+
+it('keeps all workspace actions and a long drawer label in view at 390 pixels', async () => {
+  const host = await launchWebScaffold({ panoptic: true })
+  onTestFinished(() => host.close())
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({
+    locale: 'pt-BR', hasTouch: true, viewport: { width: 390, height: 760 }, reducedMotion: 'reduce',
+  })
+  await page.goto(host.authenticatedUrl)
+  const toggle = page.getByRole('button', { name: 'Abrir à esquerda', exact: true })
+  await toggle.waitFor({ timeout: 15_000 })
+  await expectCompactActions(page)
+  await page.locator('[data-pcs-action-bar] button').last().focus()
+  await expectCompactActions(page)
+  const dir = process.env.PCS_MEMORY_EVIDENCE_PATH
+  if (dir) {
+    await mkdir(dir, { recursive: true })
+    await page.screenshot({ path: join(dir, 'actions-390-pt.png'), animations: 'disabled' })
+  }
+}, 60_000)
+
+it('shows a localized project memory decision and honors rejection before saving or forgetting', async () => {
+  const quote = '每周报告的时间统一使用北京时间'
+  const write = { name: 'memory_write', args: { kind: 'preference', quote, summary: '周报使用北京时间' } }
+  const forget = { name: 'memory_forget', args: { id: '' } }
+  const adapter = new ProjectAdapter([write, '已取消。', write, '已保存。', forget, '已删除。'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1120, height: 760 } })
+  page.setDefaultTimeout(15_000)
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, '每周报告')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  await page.goto(host.authenticatedUrl)
+  const card = page.locator('[data-approval-key]')
+  const approve = card.getByRole('button', { name: '保存记忆', exact: true })
+  const ask = async (text: string) => {
+    const input = page.locator('[data-composer-input][contenteditable="true"]').first()
+    await writeComposerDraft(page, input, text)
+    await input.press('Enter')
+    await card.waitFor()
+    expect(await card.locator('[data-approval-scroll]').evaluate(area => area.scrollWidth <= area.clientWidth + 1)).toBe(true)
+  }
+  const remember = '请记住，' + quote
+  const pending = host.whenTurnSettled(60_000, sessionId)
+  void pending.catch(() => { /* The test awaits the turn after interacting with the card. */ })
+  await ask(remember)
+  expect(await card.innerText()).toContain(quote)
+  expect(await card.innerText()).toContain('周报使用北京时间')
+  expect(host.ctx.memory.recall(workspace.id, '')).toEqual([])
+  for (const width of [1120, 390]) {
+    await page.setViewportSize({ width, height: 760 })
+    await expect.poll(() => approve.evaluate((element) => {
+      const rect = element.getBoundingClientRect()
+      return rect.left >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight
+        && document.documentElement.scrollWidth <= window.innerWidth
+    })).toBe(true)
+    if (width === 390) await expectCompactActions(page)
+    const dir = process.env.PCS_MEMORY_EVIDENCE_PATH
+    if (dir) {
+      await mkdir(dir, { recursive: true })
+      await page.screenshot({ path: join(dir, 'decision-' + String(width) + '.png'), animations: 'disabled' })
+    }
+  }
+  await card.locator('[data-approval-scroll]').press('Escape')
+  await pending
+  expect(host.ctx.memory.recall(workspace.id, '')).toEqual([])
+  const saved = host.whenTurnSettled(60_000, sessionId)
+  void saved.catch(() => { /* Awaited after the click. */ })
+  await ask(remember)
+  await approve.click()
+  await saved
+  const facts = host.ctx.memory.recall(workspace.id, '')
+  expect(facts).toHaveLength(1)
+  forget.args.id = facts[0]!.id
+  const forgotten = host.whenTurnSettled(60_000, sessionId)
+  void forgotten.catch(() => { /* Awaited after the click. */ })
+  await ask('请遗忘这条周报偏好')
+  expect(await card.innerText()).toContain('永久删除')
+  await card.getByRole('button', { name: '遗忘记忆', exact: true }).click()
+  await forgotten
+  expect(host.ctx.memory.recall(workspace.id, '')).toEqual([])
+  expect(host.ctx.memory.receipts(workspace.id)).toHaveLength(1)
+}, 90_000)
 
 const codePath = 'math.ts'
 const goodSum = 'export const add = (a: number, b: number) => a + b\n'

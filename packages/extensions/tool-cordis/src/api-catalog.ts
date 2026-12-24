@@ -5019,6 +5019,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'info', description: 'the run\'s identity snapshot (id + meta).' }],
   },
   {
+    name: 'workspace/project-deleted',
+    mode: 'parallel',
+    signature: '\'workspace/project-deleted\'(id: WorkspaceId): Promise<void>',
+    summary: 'Remove dependent records after the deletion receipt becomes durable.',
+    description: 'Remove dependent records after the deletion receipt becomes durable. A failed listener leaves the receipt available for recovery on restart.',
+    parameters: [{ name: 'id', description: 'Deleted project.' }],
+  },
+  {
     name: 'workspace/session-activity',
     mode: 'waterfall',
     signature: '\'workspace/session-activity\'( request: SessionActivityRequest, next: () => Promise<readonly SessionActivity[]>, ): Promise<readonly SessionActivity[]>',

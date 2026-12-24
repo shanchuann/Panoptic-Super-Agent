@@ -125,6 +125,13 @@ declare module '@deepseek-ai/cordis' {
 
   interface Events {
     /**
+     * Remove dependent records after the deletion receipt becomes durable.
+     * A failed listener leaves the receipt available for recovery on restart.
+     * @param id - Deleted project.
+     * @mode parallel
+     */
+    'workspace/project-deleted'(id: WorkspaceId): Promise<void>
+    /**
      * Ask the composed providers what still runs for a session before it is
      * archived. A listener prepends its own {@link SessionActivity} entries to
      * the result of `next()`; the registry's innermost callback returns an

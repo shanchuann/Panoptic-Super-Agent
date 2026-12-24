@@ -2,7 +2,7 @@
 
 English | [中文](workspace.zh.md)
 
-A workspace is the persistent record of a directory the user works in: a stable id over a canonical path, a display title, and the ordered account of sessions that belong to it. The subsystem is one package ([dsh-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine, and invisible to models (no tools, no prompt text, no session events). It stores its records through the [storage domain form](storage.md) and validates session membership against [`SessionHeader.cwd`](persistence.md#sessionheader--metadata-beside-the-log), so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history. Design record: [domain KV storage Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md); bootstrap and GUI ordering: [Workspace UI product-flow Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md).
+A workspace is the persistent record of a directory the user works in: a stable id over a canonical path, a display title, and the ordered account of sessions that belong to it. The [registry](../../packages/workspace/workspace) provides `ctx.workspaceRegistry` to the Host. The optional [project memory service](../../packages/workspace/memory/README.md) uses this registry to scope retrieval and recover deletion. It stores its records through the [storage domain form](storage.md) and validates session membership against [`SessionHeader.cwd`](persistence.md#sessionheader--metadata-beside-the-log), so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history. Design record: [domain KV storage Agent Note](../../.agents/notes/proposed/architecture/2026-07-24-domain-kv-storage-and-workspace.md); bootstrap and GUI ordering: [Workspace UI product-flow Agent Note](../../.agents/notes/archived/feature/2026-07-25-workspace-ui-product-flow.md).
 
 Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -232,6 +232,91 @@ Host service backing the generated `ctx.remote.directoryPicker` namespace. The s
 ```
 
 Source: [`packages/api/workspace-controller/src/directory-picker.ts`](../../packages/api/workspace-controller/src/directory-picker.ts)
+
+<a id="ctxmemory--memoryservice"></a>
+
+### `ctx.memory` — `MemoryService`
+
+Project lifecycle and the domain write queue own all mutations.
+
+```ts cordis-catalog
+/**
+ * Validate a proposed summary and quote before showing the confirmation.
+ * @param summary - Proposed L2 fact.
+ * @param quote - Exact supporting excerpt.
+ * @returns Whether both fields are suitable for explicit storage.
+ */
+accepts(summary: string, quote: string): boolean
+
+/**
+ * Store one approved fact and its source together. The Host binds the excerpt to the saved owner message.
+ * @param project - Workspace identity.
+ * @param input - Approved source and fact.
+ * @returns A detached fact without raw source text.
+ */
+async remember(project: WorkspaceId, input: MemoryInput): Promise<MemoryHit>
+
+/**
+ * Search only the specified project. Every result names an L0 reference.
+ * @param project - Host-resolved project.
+ * @param query - Search terms, or empty to list current entries.
+ * @returns Pinned hits first, followed by remaining matches.
+ */
+recall(project: WorkspaceId, query: string): MemoryHit[]
+
+/**
+ * Resolve an exact fact without relying on its position in a search result.
+ * @param project - Host-resolved project.
+ * @param id - Requested fact.
+ * @returns Current summary or undefined after deletion.
+ */
+get(project: WorkspaceId, id: MemoryId): MemoryHit | undefined
+
+/**
+ * Resolve a cited source without disclosing the rest of the original message.
+ * @param project - Host-resolved project.
+ * @param id - Evidence reference.
+ * @returns The source excerpt and event handle when visible.
+ */
+evidence(project: WorkspaceId, id: EvidenceId): MemoryEvidence | undefined
+
+/**
+ * Change priority without modifying the evidence.
+ * @param project - Host-resolved project.
+ * @param owner - Confirming primary Session.
+ * @param id - Target fact.
+ * @param pinned - Desired priority.
+ */
+async pin(project: WorkspaceId, owner: SessionId, id: MemoryId, pinned: boolean): Promise<void>
+
+/**
+ * Replace the approved content and evidence with one content-free receipt.
+ * @param project - Host-resolved project.
+ * @param owner - Confirming primary Session.
+ * @param id - Target fact.
+ */
+async forget(project: WorkspaceId, owner: SessionId, id: MemoryId): Promise<void>
+
+/**
+ * List deletion receipts separately from searchable content.
+ * @param project - Host-resolved project.
+ * @returns Only identity and time for each removal.
+ */
+receipts(project: WorkspaceId): MemoryReceipt[]
+
+/**
+ * Render only complete relevant summaries for the durable request context.
+ * @param project - Host-resolved project.
+ * @param query - Current owner request.
+ * @param contextWindow - Advertised context in tokens. No injection without a known window.
+ * @returns A literal, size-bounded context section.
+ */
+context(project: WorkspaceId, query: string, contextWindow: number): string
+```
+
+Types: [SessionId](core.md)
+
+Source: [`packages/workspace/memory/src/index.ts`](../../packages/workspace/memory/src/index.ts)
 
 <a id="ctxprojectteamidentity--projectteamidentity"></a>
 
@@ -682,6 +767,24 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 <a id="workspace-events"></a>
 
 ### `workspace/*` events
+
+<a id="workspaceproject-deleted--parallel"></a>
+
+#### `workspace/project-deleted` — parallel
+
+Remove dependent records after the deletion receipt becomes durable. A failed listener leaves the receipt available for recovery on restart.
+
+```ts cordis-catalog
+/**
+ * Remove dependent records after the deletion receipt becomes durable.
+ * A failed listener leaves the receipt available for recovery on restart.
+ * @param id - Deleted project.
+ * @mode parallel
+ */
+'workspace/project-deleted'(id: WorkspaceId): Promise<void>
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
 
 <a id="workspacesession-activity--waterfall"></a>
 

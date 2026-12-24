@@ -4,7 +4,7 @@ P-005 项目运行守卫已合入。工作台群聊和审批反馈随 PR #134 �
 
 ## 当前本机队列
 
-按[本地验收条件](CI-POLICY.md)依次推进。#156 和 #158 提供 [A-001 真实分诊](evidence/A-001/provider.md)和 [U-005 判断收件箱](evidence/U-005/inspection.md)。#157 的 [Q-001 Standard](evidence/Q-001/README.md) 接入写入任务验证。[C-003](evidence/C-003/README.md) 提供按需进入的协作室和四组基础操作。之后依次验收 M-001、G-001 和 G-002、REL-001。阶段 II 与 III 以设计分支的 v2.1 后置路线图为准。下列早期队列保留依赖与历史证据，不代表当前完成度。
+按[本地验收条件](CI-POLICY.md)依次推进。#156 和 #158 提供 [A-001 真实分诊](evidence/A-001/provider.md)和 [U-005 判断收件箱](evidence/U-005/inspection.md)。#157 的 [Q-001 Standard](evidence/Q-001/README.md) 接入写入任务验证。[C-003](evidence/C-003/README.md) 提供按需进入的协作室和四组基础操作。[M-001](evidence/M-001/README.md) 提供按项目保存、召回、核对来源、置顶和遗忘。自动注入保持关闭。接下来依次验收 G-001 和 G-002、REL-001。阶段 II 与 III 以设计分支的 v2.1 后置路线图为准。下列早期队列保留依赖与历史证据，不代表当前完成度。
 
 ## DSH 基座与首批二开
 

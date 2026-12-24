@@ -14,6 +14,11 @@
 
 # ── surface-specific values the base deliberately omits ─────────────────────
 
+- id: storage-domain
+  config:
+    backend: json
+    routes: !!js "process.env.PANOPTIC_STANDALONE === '1' ? { memory: 'sqlite' } : {}"
+
 - id: system-prompt
   config:
     personaPrefix: >-
@@ -82,6 +87,19 @@
 
     - id: workspace
       name: '@deepseek-ai/dsh-workspace'
+
+    - id: storage-sqlite
+      name: '@deepseek-ai/dsh-storage-sqlite'
+      disabled: !!js process.env.PANOPTIC_STANDALONE !== '1'
+      config:
+        path: !!js dshHomePath('storages', 'memory.sqlite')
+
+    - id: memory
+      name: '@deepseek-ai/dsh-memory'
+      disabled: !!js process.env.PANOPTIC_STANDALONE !== '1'
+      config:
+        enabled: true
+        inject: false
 
     - id: session-reference
       name: '@deepseek-ai/dsh-session-reference'

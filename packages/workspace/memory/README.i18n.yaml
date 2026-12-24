@@ -1,0 +1,46 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/workspace/memory/README.md
+/:
+  en: fbd02432c41f7d06
+  zh: a3501f1ecd9b58ec
+/deepseek-ai-dsh-memory:
+  en: 171084cccd739d09
+  zh: a5e003a89a46f506
+/deepseek-ai-dsh-memory/summary:
+  en: f3238cf753f03714
+  zh: 8d9aae91f487df9c
+/deepseek-ai-dsh-memory/table-of-contents:
+  en: 51bc4fd7dbab3a75
+  zh: be08589a8d2e121d
+/deepseek-ai-dsh-memory/use-this-package:
+  en: 3273bc7ab1d1780e
+  zh: 0e10e20f319e1e3f
+/deepseek-ai-dsh-memory/understand-the-implementation:
+  en: 84a3cd85ac9f4aaf
+  zh: dd8d45d3677707fc
+/deepseek-ai-dsh-memory/further-exploration:
+  en: ccf2357306669d51
+  zh: b349714c66adcb21
+/deepseek-ai-dsh-memory/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/deepseek-ai-dsh-memory/model-experience/recall-and-explicit-updates:
+  en: 7512cbcbe8e07989
+  zh: e3f87bf04b043c54
+/deepseek-ai-dsh-memory/model-experience/recall-and-explicit-updates/what-the-model-sees:
+  en: 5a17d38f30126512
+  zh: 6f4b0329a6aadb9e
+/deepseek-ai-dsh-memory/model-experience/recall-and-explicit-updates/token-effect:
+  en: 2997e1e4e00923d4
+  zh: acd1aac9708c2143
+/deepseek-ai-dsh-memory/model-experience/recall-and-explicit-updates/kv-cache-effect:
+  en: b2bce71fef8bd434
+  zh: 60cdd6a10649c027
+/deepseek-ai-dsh-memory/known-limitations-and-deferred-work:
+  en: 8f5ca51cc94ea006
+  zh: 1afa56a4aaf6a1f6
+/deepseek-ai-dsh-memory/known-limitations-and-deferred-work/dev-note:
+  en: e67f633dc6fe7773
+  zh: b2c8f7769571d089

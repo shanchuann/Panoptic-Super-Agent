@@ -33,6 +33,8 @@ Start the GUI, open your browser, and start talking to the agent. The flags fine
 
 ### Project workbench
 
+PCS routes the [project memory](../../workspace/memory/README.md) domain to `storages/memory.sqlite` under its application home. The `memory` row enables explicit actions. Automatic injection stays off unless a deployment sets `inject`. Other storage domains keep their existing backend.
+
 PCS loads the team bundle and `workbench.patch.yml` for its standard Web profile. Open Workbench from the workspace sidebar or select Auto-route in the main composer’s `@` menu. Set `PCS_COLLABORATION=0` before launch to omit the automatic bundle and patch. Explicitly installed bundles remain under your control.
 
 ### Starting the Web GUI

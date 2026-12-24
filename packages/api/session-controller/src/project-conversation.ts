@@ -22,7 +22,7 @@ import { triage } from './router.ts'
 
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
 const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
-const INSPECTION_TOOLS = new Set(['read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
+const INSPECTION_TOOLS = new Set(['memory_search', 'read', 'glob', 'grep', 'ls', 'present', 'todo_write'])
 const OWNER_INTERACTION_TOOLS = new Set(['ask_user_question'])
 const CANCEL_TASK = z.object({ action: z.literal('cancel') })
 
@@ -37,8 +37,10 @@ function proposesPlan(name: string, args: string): boolean {
 }
 const JOB_QUERIES = new Set(['job_list', 'job_output'])
 const FILE_TOOLS = new Set(['edit', 'write'])
-const PROJECT_TOOLS = new Set(['project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
+const MEMORY_CHANGES = ['memory_write', 'memory_pin', 'memory_forget']
+const PROJECT_TOOLS = new Set([...MEMORY_CHANGES, 'project_plan', 'project_task', 'project_artifact', 'project_verify', 'project_remember', 'project_review_operation'])
 const MEMBER_ADMIN_TOOLS = new Set([
+  ...MEMORY_CHANGES, 'memory_search',
   'spawn_teammate', 'interrupt_agent', 'plugin_manager', 'plugin_market',
   'cordis_define', 'cordis_run', 'cordis_stop', 'cordis_undefine',
   'subagent', 'subagent_fork',
