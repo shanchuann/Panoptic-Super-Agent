@@ -1,5 +1,5 @@
 /**
- * Commander adapter for the `dsh` command line.
+ * Commander adapter for the `pcs` command line.
  *
  * The launcher parses only what it owns — which profile to boot, which extra
  * patch overlays to apply, and the config dumps — and hands **everything after
@@ -7,10 +7,10 @@
  * their own flag families and print their own `--help` (see
  * `@deepseek-ai/dsh-cmdline`). Launcher flags therefore come first: the first
  * token this parser does not recognize starts the inner arguments, so
- * `dsh --profile tui --resume abc` boots the tui profile with `--resume abc`,
- * and `dsh --profile web -h` prints the web app's help, not this one's.
+ * `pcs --profile tui --resume abc` boots the tui profile with `--resume abc`,
+ * and `pcs --profile web -h` prints the web app's help, not this one's.
  *
- * `dsh <name>` abbreviates `dsh --profile <name>`; `plugin` manages a profile's
+ * `pcs <name>` abbreviates `pcs --profile <name>`; `plugin` manages a profile's
  * plugin dependencies by forwarding to pnpm.
  * @module @deepseek-ai/dsh/args
  */
@@ -57,7 +57,7 @@ interface PluginInvocation {
   args: string[]
 }
 
-/** The resolved `dsh` invocation. Help, version, and errors exit inside {@link parseDshArgs}. */
+/** The resolved `pcs` invocation. Help, version, and errors exit inside {@link parseDshArgs}. */
 export type DshInvocation = ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation
 
 /** Launcher flags for profile boot and configuration dumps. */
@@ -89,14 +89,15 @@ function rejectElectronProfile(program: Command, profile: string): void {
 /** The launcher's own help text; each app prints its own. */
 const HELP_EXAMPLES = `
 Examples:
-  dsh web                                   boot the web profile (same as: dsh --profile web)
-  dsh rescue --from-default-profile web
+  pcs web                                   boot the web profile (same as: pcs --profile web)
+  pcs rescue --from-default-profile web
                                             recreate rescue from the shipped web template, then boot it
-  dsh headless "run the tests"              answer one task, print the result, and exit
-  dsh tui --patch ./extra.yml               boot a custom profile with one extra overlay
-  dsh tui --resume <session>                arguments after the launcher flags reach the app
-  dsh web --help                            the web app's own flags and help
-  dsh plugin --profile tui add <package>    install a plugin into the tui profile
+  pcs headless "run the tests"              answer one task, print the result, and exit
+  pcs tui --patch ./extra.yml               boot a custom profile with one extra overlay
+  pcs tui --resume <session>                arguments after the launcher flags reach the app
+  pcs acp --help                            show the ACP adapter’s flags and help
+  pcs web --help                            the web app's own flags and help
+  pcs plugin --profile tui add <package>    install a plugin into the tui profile
 `
 
 /**
@@ -141,33 +142,32 @@ function resolveBoot(program: Command, profile: string, options: BootOptions, ar
  * @param argv - arguments after the Node binary and script.
  * @param version - version string printed by `--version`.
  * @param manageDesktopProfile - permit Desktop's installed carrier to manage its reserved profile's plugins.
- * @param binName - public launcher whose name appears in diagnostics and examples.
+ * @param standalone - apply PCS shortcuts and display the product home for standalone launches.
  * @returns the resolved invocation.
  */
-export function parseDshArgs(argv: readonly string[], version: string, manageDesktopProfile = false, binName: 'pcs' | 'dsh' = 'dsh'): DshInvocation {
+export function parseDshArgs(argv: readonly string[], version: string, manageDesktopProfile = false, standalone = false): DshInvocation {
   const first = argv[0]
   let resolved: DshInvocation | undefined
   // Annotated, not inferred: the actions below call back into `program`, and an
   // inferred type would be circular through its own chain.
   const program: Command = new Command()
   program
-    .name(binName)
+    .name('pcs')
     .version(version, '-V, --version', 'output the version number')
-    .usage(`[--profile] <name> [options] [app-args...]\n       ${binName} plugin --profile <name> <pnpm-args...>`)
-    .description(binName === 'pcs' ? 'PCS launches a Panoptic Super profile with your plugin and configuration settings.'
-      : 'dsh: boot a DeepSeek Harness profile — an ordered stack of plugin-bundle patch layers under your own overrides.')
-    .addHelpText('after', HELP_EXAMPLES.replaceAll('dsh ', `${binName} `))
+    .usage('[--profile] <name> [options] [app-args...]\n       pcs plugin --profile <name> <pnpm-args...>')
+    .description('PCS launches a Panoptic Super profile with your plugin and configuration settings.')
+    .addHelpText('after', HELP_EXAMPLES)
     .exitOverride()
     // The launcher's flags come first and end at the first token it does not
     // know; everything from there on belongs to the booted app, including
-    // its -h. `dsh -h` with no profile still prints this help, below.
+    // its -h. `pcs -h` with no profile still prints this help, below.
     .helpOption(false)
     .helpCommand(false)
     .allowUnknownOption()
     .passThroughOptions()
     .enablePositionalOptions()
-    .argument('[args...]', `arguments for the booted profile's app (see: ${binName} --profile <name> --help)`)
-    .option('--profile <name>', `the profile under $${binName === 'pcs' ? 'PCS_HOME' : 'DSH_HOME'}/profiles to boot`, selectProfile)
+    .argument('[args...]', "arguments for the booted profile's app (see: pcs --profile <name> --help)")
+    .option('--profile <name>', `the profile under $${standalone ? 'PCS_HOME' : 'DSH_HOME'}/profiles to boot`, selectProfile)
     .option('--from-default-profile <name>', 'replace a custom profile with a fresh copy of a shipped profile template')
     .option('--patch <path>', 'extra patch-list overlay applied after the profile layer (repeatable)', collect)
     .option('--dump-config', 'print the composed profile tree and exit')
@@ -175,7 +175,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     .option('--dump-default-config', 'print the profile tree without its user layer or --patch overlays and exit')
     .action((args: string[], options: BootOptions & { profile?: string }) => {
       // With the app owning -h, the launcher's own help is what a bare
-      // `dsh -h` (no profile to hand it to) must print.
+      // `pcs -h` (no profile to hand it to) must print.
       if (options.profile === undefined) {
         if (args.some(argument => argument === '-h' || argument === '--help')) program.help()
         program.error('error: --profile <name> is required')
@@ -205,7 +205,7 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
   }
 
   try {
-    const expanded = binName === 'pcs' && (first === undefined || first === 'workbench' || first === '--no-open')
+    const expanded = standalone && (first === undefined || first === 'workbench' || first === '--no-open')
       ? ['--profile', 'web', ...argv.slice(first === 'workbench' ? 1 : 0)]
       : first !== undefined && !first.startsWith('-') && first !== 'plugin'
         ? ['--profile', ...argv]
@@ -215,6 +215,6 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     return process.exit(error instanceof CommanderError ? error.exitCode : 1)
   }
   /* v8 ignore next -- an action resolves or Commander throws */
-  if (resolved === undefined) throw new Error('dsh: no invocation resolved')
+  if (resolved === undefined) throw new Error('pcs: no invocation resolved')
   return resolved
 }

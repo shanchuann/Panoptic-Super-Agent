@@ -8,13 +8,15 @@ A-001 与 U-005 的恢复和查证已随 #156 和 #158 合入。[真实模型复
 
 [C-003](evidence/C-003/README.md) 整合工作区导航、BeUI、线程、未读、点名、搜索和成员管理。显式进入协作室时，侧栏自动收起，按需读取当前项目本机登记并播放模糊渐显。退出后侧栏展开。#146 后续只读 peer 代码须在阶段 II 保持按房间加载。外部 CLI 的写入与命令仍关闭。
 
-[M-001 项目记忆](evidence/M-001/README.md)复用现有审批卡。项目主会话保存前核对原文，关联会话只读。重启后五条记忆全部找回并核对来源。OpenCode Go 在隔离项目中完成一次保存和另一个会话的搜索，四次请求共 43,724 tokens。自动注入仍关闭，ADR-0005 D7 的一周影子观察尚未完成。
+[M-001 项目记忆](evidence/M-001/README.md)随 #160 合入，复用现有审批卡。项目主会话保存前核对原文，关联会话只读。重启后五条记忆全部找回并核对来源。OpenCode Go 在隔离项目中完成一次保存和另一个会话的搜索，四次请求共 43,724 tokens。自动注入仍关闭，ADR-0005 D7 的一周影子观察尚未完成。
+
+[PCS 命令](evidence/PCS-CLI/README.md)统一为源码 `pnpm pcs` 和安装后 `pcs`。首次运行 `pnpm pcs acp --help` 与 `pnpm pcs web --help` 不需要创建个人配置。保留插件清单、包名、内部运行时数据目录和已发布会话标识。外部只读 peer 的程序名与本机 PCS 命令分开管理。
 
 下一项为设计分支 `codex/design-super-agent-v2` 的 G-001。复用已有模型、凭据、权限、用量与资源上限服务。为 G-002 补齐可执行验收，再按发布定义核对 REL-001。旧会话格式、项目决定与执行账本各自保持原有职责。
 
 ## 首版合入记录
 
-2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。#154 已处理五条初审和两条复审意见，验证与失败复跑见 [A-001](evidence/A-001/README.md) 和 [U-005](evidence/U-005/README.md)。主检出 D:/Code/SuperAgent 已快进；从最新 main 另开工作分支。pcs-p002 和 pcs-skills 已从 Git 注销，Windows 删除时报错，两个目录仍有残留。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。设计工作树 SuperAgent-design-v2（69999041）与 #146 草稿分支（112d844c）保留。未改动旧检出：workbench-m2、workbench-permissions、pcs-npm-pr98、SuperAgent-workbench-design、SuperAgent-workbench-mvp 有本地改动，其中 pcs-npm-pr98 有一个本地提交。
+2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。#154 已处理五条初审和两条复审意见，验证与失败复跑见 [A-001](evidence/A-001/README.md) 和 [U-005](evidence/U-005/README.md)。主检出 D:/Code/SuperAgent 已快进；从最新 main 另开工作分支。pcs-p002 和 pcs-skills 已从 Git 注销，12 月 24 日复查两个目录均已不存在。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。设计工作树 SuperAgent-design-v2（69999041）与 #146 草稿分支（112d844c）保留。未改动旧检出：workbench-m2、workbench-permissions、pcs-npm-pr98、SuperAgent-workbench-design、SuperAgent-workbench-mvp 有本地改动，其中 pcs-npm-pr98 有一个本地提交。
 
 PR #134 已合入 main。团队群聊、Lead 与成员会话切换和审批反馈的验收见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
 

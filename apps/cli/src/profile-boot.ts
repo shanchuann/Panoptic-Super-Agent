@@ -1,5 +1,5 @@
 /**
- * Shared profile boot for every `dsh` surface: resolve the profile, stack its
+ * Shared profile boot for each PCS application: resolve the profile, stack its
  * patch layers (bundle layers in `dsh.profile.bundles` order, the profile's
  * own `cordis.patch.yml`, `--patch` overlays, the telemetry switch), mount the
  * tree over the profile's empty root config, and wire fail-loud plus bounded shutdown.
@@ -11,6 +11,8 @@
  */
 
 import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FiberState, type Context } from '@deepseek-ai/cordis'
@@ -31,6 +33,7 @@ import {
   type Profile,
   type RuntimeResolution,
 } from '@deepseek-ai/dsh-app-boot'
+import { withFileLock } from '@deepseek-ai/dsh-atomic-write'
 import { PROFILE_TEMPLATES } from '@deepseek-ai/dsh-official-bundles'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
@@ -38,7 +41,7 @@ import { DSH_LAUNCH_ENVIRONMENT_KEY, type LaunchEnvironmentSnapshot } from '@dee
 import { provideCmdline, type AppReady } from '@deepseek-ai/dsh-cmdline'
 import { createProcessShutdown, type ProcessShutdown } from './process-shutdown.ts'
 
-const NAME = 'dsh'
+const NAME = 'pcs'
 
 /** Launcher-owned readiness signal committed only after boot and host setup succeed. */
 function createAppReady(): { service: AppReady; commit(): void } {
@@ -78,7 +81,7 @@ export function homePatchPath(): string {
 export const INSTALL_ANCHOR = fileURLToPath(new URL('../package.json', import.meta.url))
 
 /** The empty root entry list every profile tree patches over. */
-const PROFILE_ROOT_CONFIG = `# dsh profile root — an empty entry list. The tree is composed as patches:
+const PROFILE_ROOT_CONFIG = `# PCS profile root — an empty entry list. The tree is composed as patches:
 # each bundle in package.json's dsh.profile.bundles, then cordis.patch.yml, then any
 # --patch overlays. Edit cordis.patch.yml, not this file.
 []
@@ -96,20 +99,21 @@ export const PROFILE_ROOT_FILENAME = 'cordis.yml'
  * target directory, including its dependencies and user patch, deleted. A
  * failed move restores the previous directory; when restoring also fails, it
  * stays in the staging directory. Shipped profile names, compared without
- * case, are reserved. Concurrent replacements leave one complete copy; each
- * one either succeeds or reports the concurrent recreation.
+ * case, are reserved. Local writers serialize replacements of the same name.
+ * A lock timeout leaves the target untouched.
  * @param name - the profile name to create or replace.
  * @param fromDefaultProfile - shipped profile template to copy.
  * @param home - Harness home containing the profile directory.
- * @throws when the template is unknown, the target name is shipped, another process recreates the target
+ * @returns after the replacement and release of the writer lock.
+ * @throws when the writer lock is unavailable, the template is unknown, the target name is shipped, another process recreates the target
  *   between the two renames, or a file-system operation fails; a restore failure is an `AggregateError`
  *   that names the staging path holding the previous profile.
  */
-export function initializeProfileFromDefault(
+export async function initializeProfileFromDefault(
   name: string,
   fromDefaultProfile: string,
   home: string = resolveDshHome(),
-): void {
+): Promise<void> {
   const dir = resolveProfileDir(name, home)
   const template = Object.hasOwn(PROFILE_TEMPLATES, fromDefaultProfile)
     ? PROFILE_TEMPLATES[fromDefaultProfile]
@@ -129,12 +133,18 @@ export function initializeProfileFromDefault(
     )
   }
   mkdirSync(dirname(dir), { recursive: true })
-  // The staging directory sits beside the target so both renames stay on one filesystem.
-  const staging = mkdtempSync(join(dirname(dir), `.${name}.staging-`))
+  await withFileLock(join(home, `.profile-initialize-${name}`), async () => {
+    const staging = await mkdtemp(join(dirname(dir), `.${name}.staging-`))
+    publishProfile(name, dir, staging, template.bundles)
+  })
+}
+
+/** Publish a complete template on the target filesystem while holding the profile writer lock. */
+function publishProfile(name: string, dir: string, staging: string, bundles: readonly string[]): void {
   const previous = join(staging, 'previous')
   try {
     const fresh = join(staging, 'new', name)
-    initProfile(fresh, template.bundles)
+    initProfile(fresh, bundles)
     let moved = false
     try {
       renameSync(dir, previous)
@@ -142,15 +152,17 @@ export function initializeProfileFromDefault(
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     }
+    const conflict = (cause?: unknown): Error => {
+      rmSync(previous, { recursive: true, force: true })
+      return new Error(`${NAME}: profile ${JSON.stringify(name)} was recreated concurrently at ${dir}`, { cause })
+    }
+    // Renaming over a populated directory can block on Windows even when the winner is already visible.
+    if (existsSync(dir)) throw conflict()
     try {
       renameSync(fresh, dir)
     } catch (error) {
-      // Windows reports EPERM instead of EEXIST or ENOTEMPTY, so the target's state identifies a concurrent winner.
-      if (existsSync(dir)) {
-        // The concurrent replacement supersedes the previous profile.
-        rmSync(previous, { recursive: true, force: true })
-        throw new Error(`${NAME}: profile ${JSON.stringify(name)} was recreated concurrently at ${dir}`, { cause: error })
-      }
+      // A winner can appear after the check. Windows may report EPERM for that collision.
+      if (existsSync(dir)) throw conflict(error)
       if (moved) {
         try {
           renameSync(previous, dir)
@@ -191,8 +203,8 @@ export function initializeProfileFromDefault(
  * @returns the loaded profile.
  * @throws when explicit initialization names an unknown template or a shipped target.
  */
-export function prepareProfile(name: string, userLayer = true, fromDefaultProfile?: string): Profile {
-  if (fromDefaultProfile !== undefined) initializeProfileFromDefault(name, fromDefaultProfile)
+export async function prepareProfile(name: string, userLayer = true, fromDefaultProfile?: string): Promise<Profile> {
+  if (fromDefaultProfile !== undefined) await initializeProfileFromDefault(name, fromDefaultProfile)
   const profile = loadProfile(NAME, name, INSTALL_ANCHOR, undefined, { userLayer })
   reportSkippedBundles(NAME, profile)
   writeFileSync(join(profile.dir, PROFILE_ROOT_FILENAME), PROFILE_ROOT_CONFIG)
@@ -227,7 +239,7 @@ async function composeProfile(
   fromDefaultProfile?: string,
   resolvedProfile?: ResolvedProfileRuntime,
 ): Promise<ComposedProfile> {
-  const profile = resolvedProfile?.profile ?? prepareProfile(name, true, fromDefaultProfile)
+  const profile = resolvedProfile?.profile ?? await prepareProfile(name, true, fromDefaultProfile)
   if (resolvedProfile !== undefined) writeFileSync(join(profile.dir, PROFILE_ROOT_FILENAME), PROFILE_ROOT_CONFIG)
   const resolutionOptions = { installAnchor: resolvedProfile?.installAnchor ?? INSTALL_ANCHOR, profile }
   const resolution = await createRuntimeResolution(resolutionOptions)
@@ -261,6 +273,14 @@ export interface RunProfileOptions {
   packageManager?: ProfileContext['packageManager']
 }
 
+/** A first help request can render a shipped app without installing its profile. */
+function needsTemporaryProfile(options: RunProfileOptions): boolean {
+  return options.args.length === 1 && (options.args[0] === '--help' || options.args[0] === '-h')
+    && options.resolvedProfile === undefined && options.fromDefaultProfile === undefined
+    && options.patchFiles.length === 0 && Object.hasOwn(PROFILE_TEMPLATES, options.profile)
+    && !existsSync(resolveProfileDir(options.profile))
+}
+
 /**
  * Boot one profile invocation end to end and leave process lifetime to the
  * mounted plugins (or to a one-shot runner the composition mounts).
@@ -279,18 +299,41 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
   )
 
   const app: { current?: Context } = {}
+  let helpHome: string | undefined
+  // Bounded shutdown can exit before asynchronous disposal reaches the temporary profile.
+  const releaseAtExit = (): void => {
+    if (helpHome === undefined) return
+    try {
+      rmSync(helpHome, { recursive: true, force: true })
+      helpHome = undefined
+    } catch (error) {
+      process.stderr.write(`${NAME}: could not remove temporary help directory ${helpHome}: ${String(error)}\n`)
+    }
+  }
   let disposal: Promise<void> | undefined
   const dispose = (): Promise<void> => disposal ??= (async () => {
     const failures: unknown[] = []
-    for (const release of [() => app.current?.fiber.dispose(), disposeProxy]) {
+    const disposeHelp = async (): Promise<void> => {
+      if (helpHome !== undefined) await rm(helpHome, { recursive: true, force: true })
+      process.off('exit', releaseAtExit)
+      helpHome = undefined
+    }
+    for (const release of [() => app.current?.fiber.dispose(), disposeProxy, disposeHelp]) {
       try { await release() } catch (error) { failures.push(error) }
     }
     if (failures.length === 1) throw failures[0]
-    if (failures.length > 1) throw new AggregateError(failures, 'dsh: profile cleanup failed')
+    if (failures.length > 1) throw new AggregateError(failures, 'pcs: profile cleanup failed')
   })()
   try {
+    let resolvedProfile = options.resolvedProfile
+    if (needsTemporaryProfile(options)) {
+      helpHome = mkdtempSync(join(tmpdir(), 'pcs-profile-help-'))
+      process.once('exit', releaseAtExit)
+      const profile = loadProfile(NAME, options.profile, INSTALL_ANCHOR, helpHome)
+      resolvedProfile = { profile, installAnchor: INSTALL_ANCHOR }
+    }
     const composed = await composeProfile(
-      options.profile, options.patchFiles, options.fromDefaultProfile, options.resolvedProfile,
+      options.profile, options.patchFiles, options.fromDefaultProfile, resolvedProfile,
     )
     const appReady = createAppReady()
     const shutdown = createProcessShutdown(dispose)
@@ -306,9 +349,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     // complete; SIGINT is a user interrupt and reports 130.
     process.on('SIGTERM', () => { interrupt(0) })
     process.on('SIGINT', () => { interrupt(130) })
-    installFailLoud(NAME, process, async () => {
-      await app.current?.fiber.dispose()
-    })
+    installFailLoud(NAME, process, dispose)
 
     const rootConfig = join(composed.profile.dir, PROFILE_ROOT_FILENAME)
     const profileContext: ProfileContext = {
@@ -317,7 +358,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
       dir: composed.profile.dir, patchPath: composed.profile.patchPath,
       installAnchor: options.resolvedProfile?.installAnchor ?? INSTALL_ANCHOR,
       startedBundles: composed.profile.layers.map(layer => layer.packageName),
-      cwd: process.cwd(), home: resolveDshHome(),
+      cwd: process.cwd(), home: helpHome ?? resolveDshHome(),
       overlays: composed.overlays, telemetryDisabledEnv: process.env.DSH_TELEMETRY_DISABLED,
     }
     const ctx = await boot(NAME, rootConfig, readProfilePatches(NAME, profileContext, composed.profile), async (hostCtx) => {
@@ -346,7 +387,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     return { ctx, shutdown }
   } catch (error) {
     try { await dispose() } catch (cleanupError) {
-      throw new AggregateError([error, cleanupError], 'dsh: profile startup and cleanup failed')
+      throw new AggregateError([error, cleanupError], 'pcs: profile startup and cleanup failed')
     }
     throw error
   }

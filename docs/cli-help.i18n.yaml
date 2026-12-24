@@ -5,30 +5,30 @@
 /:
   en: d11ca88bdc409249
   zh: d11ca88bdc409249
-/dsh-cli-help:
-  en: b7174eab3476579d
-  zh: 5ddab967320e3cff
-/dsh-cli-help/contents:
-  en: 00308bcc6dc90afd
-  zh: 16f7442b76686a02
-/dsh-cli-help/dsh:
-  en: e0695abcf7d8b521
-  zh: 712c23b3c8a115ca
-/dsh-cli-help/dsh-plugin:
-  en: adad99c125d0ac51
-  zh: f11024971184f737
-/dsh-cli-help/dsh-acp:
-  en: bcb0f84577ce5f03
-  zh: 4382e617006849db
-/dsh-cli-help/dsh-headless:
-  en: 878a1dd78017964d
-  zh: bb43d91b4beb9bda
-/dsh-cli-help/dsh-sdk:
-  en: 701f239c5157dedb
-  zh: ee11be2932b05ce4
-/dsh-cli-help/dsh-sdk-minimal:
-  en: 8f0d7548d299ffd3
-  zh: fa2262e70d6819a0
-/dsh-cli-help/dsh-web:
-  en: 5d073104e8954cc8
-  zh: 91cd28f7c6ac96ac
+/pcs-cli-help:
+  en: 95c22d92063f5f72
+  zh: 0e3ad5ba5a27a9df
+/pcs-cli-help/contents:
+  en: e7f1df6b44b9cab6
+  zh: d5254642218f86d1
+/pcs-cli-help/pcs:
+  en: 1f1e2375eed593d3
+  zh: 3ba044baf4779350
+/pcs-cli-help/pcs-plugin:
+  en: f39ffa0ab665a913
+  zh: 51596804f9a0bf78
+/pcs-cli-help/pcs-acp:
+  en: 4014a888b2ef5a3b
+  zh: c70c7d022b0a5322
+/pcs-cli-help/pcs-headless:
+  en: 1f478202239926b6
+  zh: 15025ae532c8467c
+/pcs-cli-help/pcs-sdk:
+  en: fd5e2fd8a979bd38
+  zh: 8521d7ba800a85b2
+/pcs-cli-help/pcs-sdk-minimal:
+  en: 7bd66c6c8f184efd
+  zh: 6428c48e7630efe9
+/pcs-cli-help/pcs-web:
+  en: ab228fa46f2706d7
+  zh: 082fc3f597053f34

@@ -1,5 +1,5 @@
 /**
- * Config-dump entry for `dsh --profile <name> --dump-config`: compose the
+ * Config-dump entry for `pcs --profile <name> --dump-config`: compose the
  * profile's patch layers through the include plugin's patch algorithm without
  * booting or evaluating `!!js`, with one source layer per bundle, the
  * profile's own patch file, and each `--patch` overlay.
@@ -17,7 +17,7 @@ import {
 } from '@deepseek-ai/dsh-app-boot'
 import { homePatchPath, prepareProfile, PROFILE_ROOT_FILENAME } from './profile-boot.ts'
 
-const NAME = 'dsh'
+const NAME = 'pcs'
 
 /* v8 ignore start -- built-bin acceptance drives this boot-free dispatch */
 /**
@@ -28,14 +28,15 @@ const NAME = 'dsh'
  * never parsed).
  * @param patches - `--patch` overlay paths, in argv order.
  * @param fromDefaultProfile - shipped template that replaces the profile before loading it.
+ * @returns after profile preparation and output.
  */
-export function runDumpConfig(
+export async function runDumpConfig(
   profile: string,
   defaultOnly: boolean,
   patches: readonly string[],
   fromDefaultProfile?: string,
-): void {
-  const loaded = prepareProfile(profile, !defaultOnly, fromDefaultProfile)
+): Promise<void> {
+  const loaded = await prepareProfile(profile, !defaultOnly, fromDefaultProfile)
   const layers = collectConfigDumpLayers(loaded, defaultOnly, patches)
   // The dump anchors on the same empty root file the boot includes.
   process.stdout.write(renderConfigDump(NAME, join(loaded.dir, PROFILE_ROOT_FILENAME), layers))

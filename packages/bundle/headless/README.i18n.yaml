@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/bundle/headless/README.md
 /:
-  en: 68ff17b596cbc6aa
-  zh: 8c6f3d309403ba81
+  en: c31e06ade934e9f1
+  zh: b3c03c4f6f2d50de
 /deepseek-ai-dsh-headless:
   en: 605b67ee9f21d085
   zh: df2687a69f362493
 /deepseek-ai-dsh-headless/summary:
-  en: 2c31f2cf129ed020
-  zh: 2b34e3640b011475
+  en: 579ad1a0502f0abf
+  zh: f1e4570132297fef
 /deepseek-ai-dsh-headless/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,11 +18,11 @@
   en: 4447012f4c84100d
   zh: faf579ae9f04c096
 /deepseek-ai-dsh-headless/use-this-package/running-a-one-shot-task:
-  en: b3d0ddfb56a1ac7f
-  zh: c1762158e49a4851
+  en: fb1847e74fbf8e4f
+  zh: aaca02f0351fef3c
 /deepseek-ai-dsh-headless/use-this-package/credentials:
-  en: ca8217837ee9c698
-  zh: fa20daf27d4e09ef
+  en: cc0012f6efc47680
+  zh: 1e0cac7059c522bf
 /deepseek-ai-dsh-headless/use-this-package/choosing-the-session-identity:
   en: 85120c2d6db2cac4
   zh: bac532df6c84e755
@@ -33,14 +33,14 @@
   en: ac060bf78cf157b6
   zh: 5e099abb8c10b96b
 /deepseek-ai-dsh-headless/use-this-package/machine-readable-output:
-  en: c8a90b16023eb04a
-  zh: 58eec3550ea70f34
+  en: 34a0d8b76877b019
+  zh: 310c1851d6101609
 /deepseek-ai-dsh-headless/use-this-package/when-to-use-it:
-  en: 5262b93dcef0d489
-  zh: 1638965b2aabcd38
+  en: 218f2870d997a66f
+  zh: bb5cc84cfbb0b2f7
 /deepseek-ai-dsh-headless/use-this-package/help-and-task-errors:
-  en: ecd381558cf7b0e7
-  zh: a351efbf4a1a2ac5
+  en: d3447b9bb5db9be8
+  zh: 2730cf2577f53ab8
 /deepseek-ai-dsh-headless/understand-the-implementation:
   en: be1b73a6d0ee3902
   zh: bdba099685d68b27
@@ -51,8 +51,8 @@
   en: e192267973792ad1
   zh: ef78428a68dff9e4
 /deepseek-ai-dsh-headless/understand-the-implementation/exit-mapping:
-  en: c2466d3d8a26177a
-  zh: b75743bfa2e7723a
+  en: df95781d7f0dee62
+  zh: 05b109bf507b3524
 /deepseek-ai-dsh-headless/understand-the-implementation/source-map:
   en: fbda2df5fd109682
   zh: 3a92aec4d9dfd9c8
@@ -66,8 +66,8 @@
   en: 0b0f74b412c7c6d8
   zh: 6e8f918d0c4bf342
 /deepseek-ai-dsh-headless/known-limitations-and-deferred-work:
-  en: 94d8c7731c1435c3
-  zh: d0ddc9dd4e030b3f
+  en: 95cc4ad45ef55b4a
+  zh: cf7fa425f6e5fdd9
 /deepseek-ai-dsh-headless/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

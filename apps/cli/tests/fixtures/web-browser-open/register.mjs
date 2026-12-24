@@ -24,7 +24,7 @@ if (process.env.DSH_BROWSER_OPEN_TEST_EXIT_ON_READY === '1') {
   const originalLog = console.log
   console.log = (...args) => {
     originalLog(...args)
-    if (typeof args[0] === 'string' && args[0].startsWith('dsh web: ')) {
+    if (typeof args[0] === 'string' && args[0].startsWith('pcs web: ')) {
       setTimeout(() => process.exit(0), 250)
     }
   }
@@ -34,7 +34,7 @@ if (process.env.DSH_BROWSER_OPEN_TEST_EXIT_ON_FAILURE === '1') {
   const originalError = console.error
   console.error = (...args) => {
     originalError(...args)
-    if (typeof args[0] === 'string' && args[0].startsWith('web-app: could not open the default browser because ')) {
+    if (typeof args[0] === 'string' && args[0].startsWith('pcs web: could not open the default browser because ')) {
       setTimeout(() => process.exit(0), 0)
     }
   }

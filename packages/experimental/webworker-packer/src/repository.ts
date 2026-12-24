@@ -31,7 +31,7 @@ const WORKSPACE_SCAN_ROOTS = ['vendor', 'packages', 'native/system/packages', 'a
 const CLI_PACKAGE = 'apps/cli'
 
 /** Diagnostic prefix for the app-boot readers this module calls. */
-const BIN_NAME = 'dsh-pack-vfs-image'
+const BIN_NAME = 'pcs-pack-vfs-image'
 
 /** Repository-owned deterministic filesystem content offered by the preview. */
 const PREVIEW_EXAMPLE_ROOT = 'packages/experimental/webworker-runtime/tests/fixtures/vfs-example'

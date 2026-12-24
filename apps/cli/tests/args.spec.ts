@@ -22,7 +22,7 @@ afterEach(() => { vi.restoreAllMocks() })
 
 describe('parseDshArgs', () => {
   it('shares the web profile between PCS and the old collaboration command', () => {
-    const pcs = (args: string[]) => parseDshArgs(args, '1.2.3', false, 'pcs')
+    const pcs = (args: string[]) => parseDshArgs(args, '1.2.3', false, true)
     expect(pcs([])).toEqual(parse(['web']))
     expect(pcs(['workbench', '--no-open'])).toEqual(pcs(['--no-open']))
     expect(pcs(['--no-open'])).toEqual(parse(['web', '--no-open']))
@@ -146,7 +146,7 @@ describe('parseDshArgs', () => {
   ])('prints the plugin forwarder help for %j', (...argv: string[]) => {
     const stdout = vi.spyOn(process.stdout, 'write').mockReturnValue(true)
     expect(exitCode(argv)).toBe(0)
-    expect(stdout.mock.calls.map(([chunk]) => String(chunk)).join('')).toContain('Usage: dsh plugin [options] [args...]')
+    expect(stdout.mock.calls.map(([chunk]) => String(chunk)).join('')).toContain('Usage: pcs plugin [options] [args...]')
   })
 
   it.each(['desktop', 'Desktop', 'DESKTOP'])('permits installed Desktop plugin commands for %s', (profile) => {

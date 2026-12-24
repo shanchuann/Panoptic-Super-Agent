@@ -7,7 +7,7 @@ const task = process.argv.slice(2).join(' ').trim()
 const child = spawn(process.execPath, [
   '--import',
   'tsx/esm',
-  'apps/cli/src/bin.ts',
+  'apps/cli/src/pcs.ts',
   '--profile',
   'headless',
   '--patch',

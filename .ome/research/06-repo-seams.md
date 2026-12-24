@@ -246,5 +246,5 @@ goal/todo/schedule/deliverables/subagent 全部按 Session 归属；唯一跨会
 1. 把 `projectId` 放进 `SessionHeader` 会破坏读端兼容，**推断**，依据是 header 类型被 `SessionHeader.version` 严格盖章（`types.ts:95-100`）与读端按版本校验；未读到"禁止新增可选 header 字段"的显式规则。
 2. 新增 `MessageSourceMap` kind 必定触发持久化类型变更记录，**推断**，依据是 `user/message` 类型指纹存在于 `docs/persistence-schema.json:65`，未实际改动验证。
 3. `agent/pre-step` 的监听按注册顺序串行 await，**推断**，`docs/cookbook/extension-cookbook.md:111` 称其为 serial，而 `runtime-types.ts:350` 声明为带 `next()` 的 waterfall；两者精确组合语义需读 agent-loop 实现确认。
-4. 记忆插件"新包 + 一行 bundle patch"即可在 `web` profile 生效，**推断**，依据是 base patch 的行插入模型与 `dsh plugin` 安装路径；未实跑。
+4. 记忆插件"新包 + 一行 bundle patch"即可在 `web` profile 生效，**推断**，依据是 base patch 的行插入模型与 插件安装路径（现用 `pcs plugin`）；未实跑。
 5. Project 域可完全复用 workspace 的表结构模式（sessionIds 数组 + 操作链 + pendingMutation 标记），**推断**，workspace README:117 描述了该形状，未读到通用模板。

@@ -27,8 +27,20 @@ async function flush(): Promise<void> {
 }
 
 describe('CLI help discovery', () => {
+  it('allows the package identifier in a profile description', async () => {
+    const pages = await collectCliHelp(async () => 'Usage: pcs\nPackage @deepseek-ai/dsh provides the runtime.\n', [])
+    expect(pages).toHaveLength(1)
+  })
+
+  it('rejects a legacy command in the help returned by an app', async () => {
+    const legacy = ['dsh', 'acp'].join(' ')
+    await expect(collectCliHelp(async args => args[0] === 'acp'
+      ? `Usage: pcs --profile acp\nExample: ${legacy}\n`
+      : 'Usage: pcs\n', ['acp'])).rejects.toThrow('pcs acp --help still advertises a legacy command')
+  })
+
   it('reads command rows while retaining wrapped descriptions and examples', () => {
-    const help = 'Usage: dsh\r\n\r\nCommands:\r\n  web [options]  Serve the browser\r\n                 with a wrapped description\r\n  plugin         Manage plugins\r\n\r\nExamples:\r\n  dsh web\r\n'
+    const help = 'Usage: pcs\r\n\r\nCommands:\r\n  web [options]  Serve the browser\r\n                 with a wrapped description\r\n  plugin         Manage plugins\r\n\r\nExamples:\r\n  pcs web\r\n'
     const result = parseCliHelp(help)
     expect(result.commands).toEqual(['web', 'plugin'])
     expect(result.output).toBe(help.replaceAll('\r\n', '\n'))
@@ -38,16 +50,16 @@ describe('CLI help discovery', () => {
     const visited: string[] = []
     const pages = await collectCliHelp(async (args) => {
       visited.push(args.join(' '))
-      if (args.length === 0) return 'Usage: dsh [--profile] <name>\n'
-      if (args[0] === 'plugin') return 'Usage: dsh plugin --profile <name> <args...>\n'
+      if (args.length === 0) return 'Usage: pcs [--profile] <name>\n'
+      if (args[0] === 'plugin') return 'Usage: pcs plugin --profile <name> <args...>\n'
       const selected = args[0] === '--profile' ? args.slice(1) : args
       if (selected[1] === 'nested') return 'Usage: nested\n'
       return `Usage: ${selected[0]} [command]\n\nCommands:\n  nested  Run the nested command\n`
     }, ['web'])
     expect(visited).toEqual(['', 'plugin', 'web', 'web nested', '--profile web'])
     expect(pages.map(page => page.invocations)).toEqual([
-      ['dsh'], ['dsh plugin'], ['dsh web', 'dsh --profile web'],
-      ['dsh web nested', 'dsh --profile web nested'],
+      ['pcs'], ['pcs plugin'], ['pcs web', 'pcs --profile web'],
+      ['pcs web nested', 'pcs --profile web nested'],
     ])
   })
 
@@ -56,15 +68,15 @@ describe('CLI help discovery', () => {
     const parent = 'Usage: web [command]\n\nCommands:\n  serve|s [options]  Serve the UI\n  help [command]     display help for command\n'
     const pages = await collectCliHelp(async (args) => {
       visited.push(args.join(' '))
-      if (args.length === 0) return 'Usage: dsh\n'
-      if (args[0] === 'plugin') return 'Usage: dsh plugin\n'
+      if (args.length === 0) return 'Usage: pcs\n'
+      if (args[0] === 'plugin') return 'Usage: pcs plugin\n'
       const selected = args[0] === '--profile' ? args.slice(1) : args
       return selected[1] === 'serve' || selected[1] === 's' ? 'Usage: web serve\n' : parent
     }, ['web'])
     expect(visited).toEqual(['', 'plugin', 'web', 'web serve', 'web s', 'web help', '--profile web'])
     expect(pages.map(page => page.invocations)).toEqual([
-      ['dsh'], ['dsh plugin'], ['dsh web', 'dsh web help', 'dsh --profile web', 'dsh --profile web help'],
-      ['dsh web serve', 'dsh web s', 'dsh --profile web serve', 'dsh --profile web s'],
+      ['pcs'], ['pcs plugin'], ['pcs web', 'pcs web help', 'pcs --profile web', 'pcs --profile web help'],
+      ['pcs web serve', 'pcs web s', 'pcs --profile web serve', 'pcs --profile web s'],
     ])
   })
 

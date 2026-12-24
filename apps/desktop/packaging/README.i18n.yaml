@@ -18,11 +18,11 @@
   en: 0b35c7471c09b27a
   zh: cc4a382b99fc3210
 /desktop-packaging/release-versions:
-  en: 3f38ab26ee195b39
-  zh: f00eddafa8f3b9ca
+  en: c1378f4068c45376
+  zh: 54d4e07c079d7ab5
 /desktop-packaging/configuration-and-local-builds:
-  en: 5b4f0f80a117f202
-  zh: ff05be196c181087
+  en: 44f57a9dc690acca
+  zh: 43ad347030a88014
 /desktop-packaging/windows-actions-packaging:
   en: 364223725374d9ac
   zh: c4d4cc58d7cbafbd
@@ -39,17 +39,17 @@
   en: 29fa6bd8919f3ec0
   zh: 9e31e037fa3d9378
 /desktop-packaging/directory-builds-and-preparation:
-  en: 5860c306375ddd63
-  zh: a76e3cdbbe25c79e
+  en: fd50f641223931f3
+  zh: 258d40464bd70a2e
 /desktop-packaging/local-official-bundles-from-a-loopback-registry:
   en: b42f103358d0dfd7
   zh: a534164ad9eb00da
 /desktop-packaging/runtime-file-selection-and-installation-checks:
-  en: 20479fa9511272af
-  zh: 0dfb62919fb9314a
+  en: d83cdf842ad38e27
+  zh: d244e24884e9d6f0
 /desktop-packaging/desktop-runtime-preparation:
-  en: ab73b67d899e611d
-  zh: d77b0525c6b81e91
+  en: 1bd9e8a1920221d0
+  zh: 019f2a480fbff3c4
 /desktop-packaging/installation-and-release-verification:
   en: eb35eb973b796643
   zh: c1c52311632b7296

@@ -51,7 +51,7 @@ async function pack(root: string, release = false, extra: string[] = []) {
       id: 'desktop-pack-fixture', label: 'Desktop packing', displayCommand: script,
       command: process.execPath,
       args: [pnpmEntry, '--dir', root, 'exec', process.execPath, '--import', tsxHook, script,
-        ...(release ? ['--family', 'dsh'] : []), '--out', 'packed', '--concurrency', '2', ...extra],
+        ...(release ? ['--family', 'pcs'] : []), '--out', 'packed', '--concurrency', '2', ...extra],
       env: { npm_execpath: pnpmEntry, DSH_CLIENT_COMMIT_HASH: metadata.DSH_CLIENT_COMMIT_HASH },
     }, controller.signal)
     activeRuns.set(controller, pending)

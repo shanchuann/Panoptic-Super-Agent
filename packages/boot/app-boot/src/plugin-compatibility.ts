@@ -23,7 +23,7 @@ function objectOf(value: unknown, field: string): Record<string, unknown> {
 
 function runtimeVersionOf(value: unknown): string {
   if (typeof value !== 'string' || semver.valid(value) === null) {
-    throw new Error(`Invalid dsh runtime version: ${JSON.stringify(value)}; expected a semantic version`)
+    throw new Error(`Invalid PCS runtime version: ${JSON.stringify(value)}; expected a semantic version`)
   }
   return value
 }
@@ -109,9 +109,9 @@ export function evaluatePluginCompatibility(
  */
 export function pluginCompatibilityWarning(issue: PluginCompatibility): string {
   const key = `${issue.name}@${issue.version}`
-  return `Plugin ${key} is incompatible with dsh ${issue.runtimeVersion}: requirements ${JSON.stringify(issue.requirements)}. `
+  return `Plugin ${key} is incompatible with PCS ${issue.runtimeVersion}: requirements ${JSON.stringify(issue.requirements)}. `
     + 'Running it may cause crashes or data loss. '
-    + 'Update the plugin or install a plugin version compatible with this dsh runtime. '
-    + `To accept this risk explicitly, grant the exact-version exemption for ${key} on dsh ${issue.runtimeVersion} with \`dsh plugin allow-version\` or the plugin manager, then retry the installation or restart dsh. `
+    + 'Update the plugin or install a plugin version compatible with this PCS runtime. '
+    + `To accept this risk explicitly, grant the exact-version exemption for ${key} on PCS ${issue.runtimeVersion} with \`pcs plugin --profile <name> allow-version\` or the plugin manager, then retry the installation or restart PCS. `
     + `Exact-version exemption: ${issue.exempted ? 'active' : 'not active'}.`
 }

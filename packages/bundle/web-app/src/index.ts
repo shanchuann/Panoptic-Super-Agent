@@ -185,7 +185,7 @@ export const internals: {
  */
 export function apply(ctx: Context, config: Config): void {
   const standalone = process.env.PANOPTIC_STANDALONE === '1'
-  const appName = standalone ? 'Panoptic Super' : 'dsh web'
+  const appName = standalone ? 'Panoptic Super' : 'pcs web'
   if (standalone) {
     ctx.on('webserver/index-inject', (table) => {
       table.push({ kind: 'global', name: '__PANOPTIC_PROJECT_HOME__', value: true })

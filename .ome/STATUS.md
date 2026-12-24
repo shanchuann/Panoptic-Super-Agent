@@ -3,11 +3,12 @@
 - A-001 与 U-005 的恢复和查证已随 #156 和 #158 合入。[真实模型复验](evidence/A-001/provider.md)区分规则、模型独立分类与产品建议。修订后规则在原样本和新增样本各命中 20/20，独立模型严格匹配 17/20。权限不清和意图不明的产品用例都进入[待判断](evidence/U-005/live-advice.json)，零派发。Windows 实际沙箱只支持部分强制，[固定测试](evidence/U-005/inspection.md)在启动命令前拒绝。
 - [Q-001 Standard](evidence/Q-001/README.md) 在 #157 接入写入后的项目验证。PCS Web 的真实评审者发现合成算术错误，修复后复评通过。独立验证者驳回了另一次测试中注入的误报。只读与关闭开关均零评审调用。
 - [C-003 协作室](evidence/C-003/README.md) 实现线程、未读和点名、成员与内容及日期筛选、本地邀请和移除。进入时收起左栏，按需读取本机登记，退出时展开左栏。整合 #143 和 #146 的导航与 BeUI 部分。按[本地验收](CI-POLICY.md)放行。真实只读 CLI 集成在阶段 II，M5 尚未正式运行。
-- [M-001 项目记忆](evidence/M-001/README.md)复用现有审批卡。项目主会话保存前核对原文，关联会话只读。重启后五条记忆全部找回并核对来源。OpenCode Go 在隔离项目中完成一次保存和另一个会话的搜索，四次请求共 43,724 tokens。自动注入仍关闭，ADR-0005 D7 的一周影子观察尚未完成。下一项为 G-001 与 G-002。
-- **v2.1 首版**：2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。 [A-001](evidence/A-001/README.md) 支持七类规则分诊、一次只读文本交接；[U-005](evidence/U-005/README.md) 支持查证、待判断、答复与撤销。修订后专项 552 项、构建 10 项、类型检查 5 项通过；首轮 15 项 Web 回放含单独复跑，复审 5 项通过。pcs-p002 和 pcs-skills 已从 Git 注销，Windows 删除时报错，两个目录仍有残留。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。#146 草稿，P3 暂停，外部 CLI 只读，M5 0/18，Q-001 未启动。
+- [M-001 项目记忆](evidence/M-001/README.md)随 #160 合入，复用现有审批卡。项目主会话保存前核对原文，关联会话只读。重启后五条记忆全部找回并核对来源。OpenCode Go 在隔离项目中完成一次保存和另一个会话的搜索，四次请求共 43,724 tokens。自动注入仍关闭，ADR-0005 D7 的一周影子观察尚未完成。下一项为 G-001 与 G-002。
+- [PCS 命令入口](evidence/PCS-CLI/README.md)统一源码与安装命令。首次查询内置帮助使用隔离的临时目录，SDK 仍使用自己的运行时目录。迁移见[升级指南](../docs/upgrade-guide/v0.2.1-rc.3/pcs-commands/guide.zh.md)。
+- **v2.1 首版**：2026-12-23，继 #140 和 #153 后，[#154](https://github.com/shanchuann/Panoptic-Super-Agent/pull/154) 已合入；合入提交及交接文档提交前的 main HEAD 为 `cc711a7b90973e5e098c7f8f14bf50c42707e782`。 [A-001](evidence/A-001/README.md) 支持七类规则分诊、一次只读文本交接；[U-005](evidence/U-005/README.md) 支持查证、待判断、答复与撤销。修订后专项 552 项、构建 10 项、类型检查 5 项通过；首轮 15 项 Web 回放含单独复跑，复审 5 项通过。pcs-p002 和 pcs-skills 已从 Git 注销，12 月 24 日复查两个目录均已不存在。已清理本轮临时日志与说明，按测试路径复核无匹配进程和监听端口。#146 草稿，P3 暂停，外部 CLI 只读，M5 0/18，Q-001 未启动。
 - **端侧主线**已完成 P-005 运行守卫。P-002 在 PR #140 中将[计划确认绑定到任务修订与执行](evidence/P-002/README.md)。审批前、派发前和重启后都检查执行资格。已复查预设隔离、暂停恢复、请求修改和 PTC 子调用审批。
 - **协作工作台对话与审批**随 PR #134 合入 main。PR #137 按 DEC-40 将协作接入 PCS Web，参见[路由验证](evidence/C-001/pcs-router.md)。证据见 [工作台对话与审批收尾](evidence/C-002c/workbench-chat.md)。
-- 日期：2026-12-23
+- 日期：2026-12-24
 - 项目库：`D:\Code\SuperAgent`（远端 **https://github.com/shanchuann/Panoptic-Super-Agent.git**）
 - 基座：已 squash 导入本仓库（基座 HEAD `22ddee3792`，上游历史未并入；`D:\Code\deepseek-harness` 保留为只读参照）
 
@@ -81,7 +82,7 @@ P-003 将 Run 收口与主会话的持久回合结果关联，登记副作用从
   - 构建 `pnpm run build`：10 gates PASS，63.38s
   - 类型检查 `pnpm run typecheck`：5 gates PASS，16.28s
   - focused 测试 `packages/core/session`：574 用例 PASS，2.85s
-  - Web 冒烟 `pnpm dsh web --no-open`：3080 端口，token 鉴权 401至200，HTML 39KB
+  - Web 冒烟（现行命令 `pnpm pcs web --no-open`）：3080 端口，token 鉴权 401至200，HTML 39KB
   - 证据：`.ome/evidence/B-001/`
 - 品牌替换：PR #60（客户端品牌与独立基线）、#63（依赖与回归修复）已合并；证据 `.ome/evidence/branding/`；
 - 文档更新：BROWNFIELD-BASELINE §4 已回填；SCOPE/PLAN/SPEC/STATUS 同步

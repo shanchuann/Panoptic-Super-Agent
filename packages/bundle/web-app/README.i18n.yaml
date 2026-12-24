@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/bundle/web-app/README.md
 /:
-  en: af2e4e5296596e8f
-  zh: 70c0b5ac93209d00
+  en: 5365348525386e44
+  zh: 5d8a1c7a0c554d59
 /deepseek-ai-dsh-web-app:
   en: a85684740ecd278a
   zh: 7c54099b9edccf01
 /deepseek-ai-dsh-web-app/summary:
-  en: 0a2a9876194543e5
-  zh: ff472776a44ae260
+  en: d141600685f056cc
+  zh: 2309fcf65302787d
 /deepseek-ai-dsh-web-app/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -18,23 +18,23 @@
   en: 3bd37b85139d2fa7
   zh: ba86c807eb83866e
 /deepseek-ai-dsh-web-app/use-this-package/project-workbench:
-  en: 49b4f7d785dea0db
-  zh: f16b0df950c73ad3
+  en: 37672a46ba9fd62d
+  zh: e616e9ee6a65fd78
 /deepseek-ai-dsh-web-app/use-this-package/starting-the-web-gui:
-  en: e3cac911f080d8ef
-  zh: 60749e9f5c39c1bc
+  en: 48d3972bba59a7f8
+  zh: bfe9f6533024fbaf
 /deepseek-ai-dsh-web-app/use-this-package/configuration:
-  en: b1787804544f2587
-  zh: ce09d2c248ffd999
+  en: 7ac2531aa456ff91
+  zh: d42739ca70260753
 /deepseek-ai-dsh-web-app/use-this-package/listening-trust-and-public-deployments:
   en: e6ddea1d2fc40501
   zh: ff08b6fa3fc24136
 /deepseek-ai-dsh-web-app/use-this-package/running-over-ssh:
-  en: df205a26b6d49168
-  zh: e46ed7cf9e06248a
+  en: 496d1add2d22d6fd
+  zh: c2f4705df3b1e273
 /deepseek-ai-dsh-web-app/use-this-package/per-session-agent-setup:
-  en: fdf38cb6e1b24464
-  zh: c14a8bcac9d4e5cd
+  en: 86b6aa2b4d59cdcc
+  zh: cfbe2b23b841df0a
 /deepseek-ai-dsh-web-app/understand-the-implementation:
   en: 323742a00cfe67b2
   zh: eff5245a82fc16e7
