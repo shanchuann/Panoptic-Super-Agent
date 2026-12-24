@@ -3004,6 +3004,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the prepared handle, including its result projection; preparation timeout yields an already-settled handle with no output.',
         throws: ['on preparation failure or caller cancellation before process publication.'],
       },
+      {
+        signature: 'runReadOnly?(spec: ShellExecSpec): Promise<ShellRunResult>',
+        description: 'Run a foreground command only if its read-only policy can be fully enforced before spawn.',
+        parameters: [{ name: 'spec', description: 'Resolved foreground spec with a read-only sandbox policy and a kill deadline.' }],
+        returns: 'The settled command result, including enforcement and denial facts.',
+        throws: ['When confinement is insufficient, before starting the command.'],
+      },
     ],
   },
   {
@@ -7013,7 +7020,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    hasGrantedTeamFullAccess(id: WorkspaceId, member: SessionId): boolean;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void>;\n    teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: ProjectTaskId;\n        title: string;\n        acceptance?: string;\n    }, command: ProjectCommand): Promise<ProjectTask>;\n     /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    hasGrantedTeamFullAccess(id: WorkspaceId, member: SessionId): boolean;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void>;\n    teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: Pro /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectRouting',
@@ -7026,10 +7033,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectRunStatus',
     declaration: 'export type ProjectRunStatus = \'queued\' | \'provisioning\' | \'running\' | \'paused\' | \'succeeded\' | \'failed\' | \'limit_stopped\' | \'cancelled\' | \'timed_out\';',
-  },
-  {
-    name: 'ProjectTask',
-    declaration: 'export type ProjectTask = z.infer<typeof task>;',
   },
   {
     name: 'ProjectTaskId',

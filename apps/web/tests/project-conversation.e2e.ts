@@ -313,9 +313,68 @@ it('checks two named sources together and records the cross-file evidence', asyn
   expect(task.routing?.checks.filter(item => item.startsWith('Read '))).toHaveLength(2)
 }, 45_000)
 
+it('compares the same exported scalar across two sources and never evaluates source expressions', async () => {
+  const host = await bootProjectFixture(new ProjectAdapter(['Match.', 'Mismatch.']))
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const original = 'export const protocol = 12\n'
+  await writeFile(join(host.workspaceCwd, 'first.ts'), original)
+  for (const [value, conclusion] of [['12', 'equal'], ['13', 'different'], ['getVersion()', undefined]] as const) {
+    const next = 'export const protocol = ' + value + ';\n'
+    await writeFile(join(host.workspaceCwd, 'second.ts'), next)
+    const text = 'Not sure whether `first.ts` and `second.ts` export the same constant "protocol"'
+    await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+      content: [{ type: 'text', text }] }, new AbortController().signal)
+    const task = host.ctx.workspaceRegistry.projects.listTasks(id).at(-1)!
+    if (!conclusion) {
+      expect(task.status).toBe('waiting_input')
+      expect(task.routing?.decision).toBeUndefined()
+      continue
+    }
+    expect(task.routing?.decision).toMatchObject({ source: 'router', confidence: 1, reversible: true,
+      value: 'Exported constant protocol: ' + conclusion })
+    for (const file of [original, next]) {
+      const digest = createHash('sha256').update(file).digest('hex')
+      expect(task.routing?.checks.some(item => item.endsWith(digest))).toBe(true)
+    }
+    await host.ctx.agents.get(sessionId)!.whenIdle()
+  }
+  expect(host.ctx.workspaceRegistry.projects.readProject(id)?.operations).toEqual([])
+}, 60_000)
+
+it('keeps changed, duplicate and out-of-scope source pairs in the inbox without invoking tools', async () => {
+  const adapter = new ProjectAdapter([])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const file = join(host.workspaceCwd, 'first.ts')
+  await writeFile(file, 'export const marker = true')
+  await writeFile(join(host.workspaceCwd, 'second.ts'), 'export const marker = true')
+  const read = host.ctx.fs.readByteRange.bind(host.ctx.fs)
+  const spy = vi.spyOn(host.ctx.fs, 'readByteRange').mockImplementation(async (...args) => {
+    const content = await read(...args)
+    if (host.ctx.fs.processPath(args[0]) === join(host.workspaceCwd, 'second.ts')) await writeFile(file, 'changed')
+    return content
+  })
+  onTestFinished(() => { spy.mockRestore() })
+  for (const path of ['second.ts', 'first.ts', '../outside.ts', 'credentials.json']) {
+    const text = 'Not sure whether `first.ts` and `' + path + '` both contain "marker"'
+    await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+      content: [{ type: 'text', text }] }, new AbortController().signal)
+    const task = host.ctx.workspaceRegistry.projects.listTasks(id).at(-1)!
+    expect(task.status, JSON.stringify(task.routing?.checks)).toBe('waiting_input')
+    expect(task.routing?.decision).toBeUndefined()
+  }
+  expect(host.ctx.workspaceRegistry.projects.readProject(id)?.operations).toEqual([])
+  expect(adapter.requests).toHaveLength(0)
+}, 45_000)
+
 it('uses a single tool-free advisory step only on an unresolved intent and never treats advice as permission', async () => {
   const advice = { preferred: 'compare', alternative: 'analyze', confidence: 0.32, reason: 'The goal is missing.' }
-  const adapter = new ProjectAdapter([JSON.stringify(advice), '{"preferred":"worker","confidence":1}'])
+  const adapter = new ProjectAdapter([JSON.stringify(advice), '{"preferred":"worker","confidence":1}',
+    { error: new LlmError('Advice unavailable', 'MISSING_CREDENTIAL') }])
   const host = await bootProjectFixture(adapter)
   onTestFinished(() => host.close())
   const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
@@ -326,11 +385,15 @@ it('uses a single tool-free advisory step only on an unresolved intent and never
   expect(adapter.requests).toHaveLength(0)
   await send('Help with the report')
   await send('看看这个需求')
+  await send('Help with the next version')
+  await send('Ask the reviewer to inspect and ask the editor to rewrite.')
+  await send('Ask the translator to edit this document if permitted.')
   const state = host.ctx.workspaceRegistry.projects.readProject(id)!
   expect(state.tasks[1]?.routing?.advice).toMatchObject(advice)
   expect(state.tasks[2]?.routing?.advice).toBeUndefined()
-  expect(state.tasks.map(task => task.status)).toEqual(['waiting_input', 'waiting_input', 'waiting_input'])
-  expect(adapter.requests).toHaveLength(2)
+  expect(state.tasks[3]?.routing?.checks.at(-1)).toContain('No usable model advice')
+  expect(state.tasks.map(task => task.status)).toEqual(Array.from({ length: 6 }, () => 'waiting_input'))
+  expect(adapter.requests).toHaveLength(3)
   expect(state.runs).toEqual([])
 }, 45_000)
 
@@ -361,6 +424,31 @@ it('scopes a reviewer to one named source and denies wider reads, administration
   expect(projects.readProject(id)?.operations).toEqual([])
 }, 45_000)
 
+it('blocks an unverified Worker answer after the source digest changes before its one permitted read', async () => {
+  let file = ''
+  const adapter = new ProjectAdapter([{ name: 'read', args: { file_path: 'example.ts' } }, 'Claimed success.', 'Summary.'],
+    async (index) => {
+      if (index === 0) await writeFile(file, 'export const changedContent = true')
+    })
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  file = join(host.workspaceCwd, 'example.ts')
+  await writeFile(file, 'export const originalContent = true')
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Ask the reviewer to review `example.ts`' }] }, new AbortController().signal)
+  const projects = host.ctx.workspaceRegistry.projects
+  await expect.poll(() => projects.readProject(id)?.runs[0]?.endedAt, { timeout: 20_000 }).toBeDefined()
+  const state = projects.readProject(id)!
+  expect(state.tasks[0]?.status).toBe('blocked')
+  expect(state.runs[0]?.status).toBe('failed')
+  expect(adapter.requests).toHaveLength(2)
+  expect(JSON.stringify(adapter.requests).includes('changedContent')).toBe(false)
+  using observation = await host.ctx.sessionQuery.observeSession(state.runs[0]!.sessionId!, { projectionMode: 'none' })
+  expect(observation.events.some(row => row.type === 'tool/result' && row.data.message.isError === true)).toBe(true)
+}, 45_000)
+
 it('rejects a Worker command outside the fixed project-test allowlist', async () => {
   const adapter = new ProjectAdapter([
     { name: 'project_test', args: { command: 'pnpm exec vitest run packages/api/session-controller/tests/other.host.spec.ts' } },
@@ -368,17 +456,72 @@ it('rejects a Worker command outside the fixed project-test allowlist', async ()
   ])
   const host = await bootProjectFixture(adapter)
   onTestFinished(() => host.close())
+  const runCommand = vi.spyOn(host.ctx.shell, 'runReadOnly')
+  onTestFinished(() => { runCommand.mockRestore() })
   const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
   const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
   await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
     content: [{ type: 'text', text: 'Ask the reviewer to run the focused project test' }] }, new AbortController().signal)
   const projects = host.ctx.workspaceRegistry.projects
-  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 15_000 }).toBe('failed')
+  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 15_000 }).toBe('blocked')
   expect(projects.listTasks(id)[0]?.routing?.worker?.tools).toEqual(['test'])
+  expect(projects.readProject(id)?.runs).toMatchObject([{ status: 'failed' }])
+  expect(projects.readProject(id)?.audit.filter(row => row.action === 'worker.test')).toMatchObject([{ reason: '{"status":"rejected"}' }])
+  expect(runCommand).not.toHaveBeenCalled()
   const run = projects.readProject(id)!.runs[0]!
   using observation = await host.ctx.sessionQuery.observeSession(run.sessionId!, { projectionMode: 'none' })
   expect(observation.events.some(row => row.type === 'tool/result' && row.data.message.isError === true)).toBe(true)
 }, 45_000)
+
+it.each(['passed', 'failed', 'timeout', 'cancelled', 'denied', 'partial'] as const)(
+  'only completes a Worker with a full read-only zero exit receipt (%s)', async (status) => {
+    const adapter = new ProjectAdapter([{ name: 'project_test', args: {} }, 'Worker response.', 'Summary.'])
+    const host = await bootProjectFixture(adapter)
+    onTestFinished(() => host.close())
+    const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+    const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+    const runCommand = vi.spyOn(host.ctx.shell, 'runReadOnly').mockImplementation(async spec => ({
+      exitCode: status === 'failed' ? 2 : 0, signal: null, timeoutMs: spec.timeoutMs,
+      timedOut: status === 'timeout', aborted: status === 'cancelled',
+      stdout: { text: 'internal output\n'.repeat(300), truncated: false }, stderr: { text: '"'.repeat(500), truncated: true },
+      sandbox: { mode: 'read-only', enforcement: status === 'partial' ? 'partial' : 'full', denied: status === 'denied' },
+    }))
+    onTestFinished(() => { runCommand.mockRestore() })
+    await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+      content: [{ type: 'text', text: 'Ask the reviewer to run the focused project test' }] }, new AbortController().signal)
+    const projects = host.ctx.workspaceRegistry.projects
+    await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 20_000 }).toBe(status === 'passed' ? 'done' : 'blocked')
+    const state = projects.readProject(id)!
+    expect(runCommand).toHaveBeenCalledOnce()
+    expect(runCommand.mock.calls[0]?.[0]).toMatchObject({
+      command: 'pnpm exec vitest run packages/api/session-controller/tests/router.host.spec.ts --maxWorkers=2',
+      sandboxPolicy: { mode: 'read-only', workspaceRoot: host.workspaceCwd, sessionId: state.runs[0]?.sessionId },
+      workdir: host.workspaceCwd, onExpiry: 'kill',
+    })
+    const receipts = state.audit.filter(row => row.action === 'worker.test')
+    expect(receipts).toHaveLength(1)
+    expect(JSON.parse(receipts[0]!.reason!)).toMatchObject({ status: ['denied', 'partial'].includes(status) ? 'rejected' : status })
+    expect(JSON.stringify(adapter.requests).includes('internal output')).toBe(false)
+  }, 60_000,
+)
+
+it.skipIf(process.platform !== 'win32')('refuses the real partial Windows sandbox before launching the fixed Worker test', async () => {
+  const host = await bootProjectFixture(new ProjectAdapter([{ name: 'project_test', args: {} }, 'Stopped.']))
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd)
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const run = vi.spyOn(host.ctx.shell, 'runReadOnly')
+  const spawn = vi.spyOn(host.ctx.subprocess, 'spawn')
+  onTestFinished(() => { run.mockRestore(); spawn.mockRestore() })
+  await host.ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Ask the reviewer to run the focused project test' }] }, new AbortController().signal)
+  const projects = host.ctx.workspaceRegistry.projects
+  await expect.poll(() => projects.listTasks(id)[0]?.status, { timeout: 20_000 }).toBe('blocked')
+  expect(run).toHaveBeenCalledOnce()
+  await expect(run.mock.results[0]?.value).rejects.toMatchObject({ code: 'SANDBOX_UNSUPPORTED_POLICY' })
+  expect(JSON.stringify(spawn.mock.calls.map(args => args[0]))).not.toContain('router.host.spec.ts')
+  expect(projects.readProject(id)?.audit.filter(row => row.action === 'worker.test')).toMatchObject([{ reason: '{"status":"rejected"}' }])
+}, 60_000)
 
 it('does not grant the test capability when the owner explicitly declines the test', async () => {
   const adapter = new ProjectAdapter(['The review is complete.'])

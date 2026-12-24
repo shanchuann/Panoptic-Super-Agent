@@ -2,6 +2,8 @@
 
 2026-12-23 从 #155 合入后的 main 开始。设计基准为 `codex/design-super-agent-v2` 的 v2.1。沿用[首轮实现](README.md)的七类路由、单项目域和原生 spawn。判断证据见 [U-005](../U-005/inspection.md)。
 
+2026-12-24 已按[独立评分和产品路径](provider.md)复验真实模型。以下为 #156 期间各次验证的历史记录。
+
 ## 恢复判据
 
 所有者重新打开项目主会话时，Host 先核对已有回合和未结束 Run，再处理本会话的就绪任务与待汇总回执。项目任务的请求标识关联 Session 持久队列，项目域串行更新限制每项交接一次。没有后台扫描。未打开的项目不会唤醒。普通回答、局部修改和计划继续使用原队列，恢复范围是带任务的决定和单次 Worker 交接。
@@ -58,3 +60,24 @@ Worker 的受控测试能力只登记固定命令 `pnpm exec vitest run packages
 修复 Devin Review 最新五条意见。`project_test` 改为无参数固定命令，Worker 从工具描述得到完整命令。执行前固定只读沙箱，执行后要求 `mode=read-only` 且 `enforcement=full`，并以 `worker.test` 审计保存一次尝试的 bounded receipt。Worker 的普通文本只有在成功的零退出测试 receipt 存在时才会进入成功交接。
 
 新增三条 Web 回放 3/3 通过，完整 `project-conversation.e2e.ts` 43/43 通过。类型检查 5/5、build:artifacts 8/8、build:check 2/2 通过。真实模型边界样本 20 条已运行，19/20（95%，路由别名归一后）达到 A-001 门槛。模型的单条 `refuse` 偏差没有造成派发，已作为安全兜底差异留证。
+
+## 2026-12-24 本地放行复核
+
+使用已配置的 PCS Web 凭据引用完成[独立分诊和产品建议](provider.md)。复核时发现，旧记录中的规则标签没有调用产品函数。相同输入在修订前实际命中 8/20，修订后命中 20/20。真实模型不作别名归一，命中 17/20。测试未使用 M5 预注册输入。受控命令与跨文件检查见[只读查证](../U-005/inspection.md)。
+
+| 检查 | 本机结果 |
+|---|---|
+| 上文 16 文件专项命令，附带 `--testTimeout=30000` | 559/559。之后增加两条分诊反例并单跑 `router.host.spec.ts`，修订前 8/10，修订后 10/10 |
+| `pnpm exec vitest run --maxWorkers=1 packages/shell/pwsh-sandbox/tests/sandbox.spec.ts packages/shell/bash-sandbox/tests/sandbox.spec.ts packages/shell/shell/tests/service.spec.ts --testTimeout=30000` | Windows 载入两个文件，26 通过、2 跳过。仓库的 Windows 矩阵排除了 Bash 执行器，未在 POSIX 上实测 |
+| 上文三文件 Web 命令去掉 `-t` | 先出现旧任务失败状态断言，52/53。修正断言后新增用例复跑 60/61，协作室取消轮询仍读到 ready。改为等待成员进入第二次请求和主持会话空闲，复跑 25/25，覆盖七个恢复点、回执、跨文件、取消和越权拒绝 |
+| `pnpm exec vitest run --root <隔离导出目录> --maxWorkers=1 --testTimeout=60000 tests/peers.spec.ts` | 10/10。用 `git archive` 导出 #146 工作区包和对应测试，以本机依赖解析。仅指草稿独立结果 |
+| `pnpm run doc-sync` | 初次 34/43。补齐目录与图后 37/43。单独修正 Agent 接口注释和四份英文 README 摘要，`verify-type-equiv` 518 对与 `verify-package-readme-summaries` 416 项通过 |
+| `pnpm run test:docs` | 17/21。残留既有工作流文档链接、ADR 与 upstream 双语配对、历史提交引用和术语。未修改历史证据及冻结记录 |
+| `pnpm run lint` | 全仓 134 条错误。触及文件中的 28 条报错原文均存在于本次分支基线，未在独立主线重新跑全仓。最后的聚焦调整由暂存规则和类型检查验证 |
+| `pnpm run verify-persistence-changes` | 65 个根匹配 18 份历史记录。生成表修正源码定位，无会话格式变更 |
+
+复跑过滤条件（上文三文件命令的 `-t` 参数）为 `shows a project task from the enabled Host|zero exit receipt|real partial Windows|changed, duplicate|compares the same exported|checks two named|outside the fixed|advisory step|checks named|does not grant|scopes a reviewer|recovers a routed|routes a single text|drains a cancelled Worker`。拒绝测试的旧断言期望任务失败，项目域实际以一次提交写入失败 Run 与阻塞任务。此处同时断言二者和唯一拒绝审计。
+
+指定源码在派发后变化的故障注入先复现了「读取拒绝但任务进入验证」的问题。现在以子会话的成功 read 回执为必要条件，缺少回执就阻塞，不能仅凭文字宣告完成。用同一 Web 配置单跑 project-conversation.e2e.ts，过滤 `source digest changes|scopes a reviewer|compares the same exported|changed, duplicate|checks two named|outside the fixed|real partial Windows|routes a single text|drains a cancelled Worker`，9/9 通过。两份 20 行样本以当前 `triage(input, true)` 重算，结果与已存路由及理由逐条相同。
+
+最终受影响代码的 `pnpm run build:artifacts` 8/8，随后 `pnpm run build:check` 2/2。类型检查由推送钩子执行。未宣称全仓通过。

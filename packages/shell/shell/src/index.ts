@@ -7,7 +7,7 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { SandboxMode } from '@deepseek-ai/dsh-sandbox'
-import type { ShellExecRequest, ShellExecSpec, ShellExecution } from './types.ts'
+import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from './types.ts'
 
 export { DSH_ENV_PREFIX } from './types.ts'
 export type {
@@ -91,6 +91,14 @@ export abstract class ShellExecutor extends Service {
    * @throws on preparation failure or caller cancellation before process publication.
    */
   abstract execute(spec: ShellExecSpec): Promise<ShellExecution>
+
+  /**
+   * Run a foreground command only if its read-only policy can be fully enforced before spawn.
+   * @param spec - Resolved foreground spec with a read-only sandbox policy and a kill deadline.
+   * @returns The settled command result, including enforcement and denial facts.
+   * @throws When confinement is insufficient, before starting the command.
+   */
+  runReadOnly?(spec: ShellExecSpec): Promise<ShellRunResult>
 }
 
 export default ShellExecutor

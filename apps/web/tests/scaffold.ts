@@ -25,7 +25,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { createHash } from 'node:crypto'
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, writeFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Page } from 'playwright'
@@ -305,6 +305,8 @@ export interface WebScaffold {
 
 /** Options for {@link launchWebScaffold}. */
 export interface LaunchOptions {
+  /** Opt-in provider evaluation only. Uses the PCS store by reference in an otherwise isolated home. */
+  livePcsGo?: true
   /** Boot the standalone project graph and account-free Web profile. */
   panoptic?: boolean
   /** Override the developer-tools preference; omitted uses the shipped default. */
@@ -480,6 +482,10 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     bundlePatchPaths,
   } = appBoot()
   const mode = webSnapshotMode()
+  if (options.livePcsGo && (process.env.PCS_LIVE_OPENCODE_GO !== '1' || !options.panoptic
+    || options.replayFixture !== undefined || options.extraOverlayPath !== undefined || mode !== 'replay')) {
+    throw new Error('Live PCS evaluation needs explicit opt-in and a standalone, fixture-free Web host.')
+  }
   const replayFixture = options.replayFixture === undefined
     ? undefined
     : await selectedSessionFixture(options.replayFixture, options.replayOverride !== undefined)
@@ -675,7 +681,17 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
           ],
         },
       }],
-    { id: 'credentials', config: { dshHome: harnessHome } },
+    { id: 'credentials', config: options.livePcsGo
+      ? { path: join(homedir(), '.pcs', '.credentials.yaml'), watch: false }
+      : { dshHome: harnessHome } },
+    ...options.livePcsGo ? [
+      { id: 'llm-pi-ai', config: { providers: { 'opencode-go': {
+        apiKeyEnv: 'OPENCODE_GO_API_KEY', baseURL: 'https://opencode.ai/zen/go/v1',
+        headers: { 'x-opencode-session': 'dsh-opencode-go' }, models: [{ id: 'deepseek-v4.1-flash' }],
+      } } } },
+      { id: 'agent-default-model', config: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' } },
+      { id: 'permission', config: { defaultPreset: 'read-only', presets: { 'read-only': { sandbox: 'read-only', approval: 'ask' } } } },
+    ] : [],
     // The shipped directory-picker row is the -auto chooser, which resolves
     // the interaction from the RUNNING host (display, SSH launch, bind). The
     // lane's goldens are interaction-specific (workspace-management drives

@@ -1,5 +1,7 @@
 # A-001 · 主会话分诊与单次交接
 
+当前验收见[真实分诊](../A-001/provider.md)、[受控执行与恢复](../A-001/recovery.md)和[跨文件查证](../U-005/inspection.md)。以下保留首版证据与当时的能力范围。
+
 起点：#140（fc6eee04）后合入 #153（3c96eb24），main 的两次 verify 成功。工作分支 codex/pcs-router-judgment。
 
 ## 实现与判据

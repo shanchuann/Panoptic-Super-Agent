@@ -27,6 +27,8 @@ English | [中文](README.zh.md)
 
 Mount this executor instead of `dsh-pwsh-local` when PowerShell commands must not run with the harness process's full file authority. It registers as `ctx.shell`, inherits `dsh-pwsh-local`'s process mechanics, and requires a `ctx.sandbox` provider plus `ctx.sandboxPolicy`.
 
+Only executors that check confinement before launch offer `ctx.shell.runReadOnly`. Supply a read-only policy and a kill deadline. Partial enforcement raises `SANDBOX_UNSUPPORTED_POLICY` before the command starts. Check exit status, cancellation, timeout and sandbox denial on the result.
+
 ### When to choose it
 
 Choose it when a deployment needs file-level confinement for PowerShell commands, typically on Windows. The confinement substance is platform-neutral: the sandbox seam picks the platform's runner — the ACL restricted-token chain on Windows, bwrap/Landlock/Seatbelt elsewhere — while this executor owns the pwsh side. The sandbox policy (mode plus workspace root) is not this package's config: it rides each call from `ctx.sandboxPolicy`, with tool calls passing the calling session's resolved policy and direct calls falling back to deployment policy.

@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { Context, Service } from '@deepseek-ai/cordis'
-import { SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
+import { SandboxProvider, SandboxUnavailableError, SandboxUnsupportedPolicyError } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, RunnerFailureRule, SandboxExecutionPolicy, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { resolvePwshPath } from '@deepseek-ai/dsh-pwsh-local'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
@@ -87,6 +87,21 @@ async function setup(
   await ctx.plugin(SandboxPwshExecutor, { graceMs: 200 })
   return { ctx, executor: ctx.shell as SandboxPwshExecutor, calls }
 }
+
+it('refuses a partial provider and a wider policy before a required read-only spawn', async () => {
+  const { ctx } = await setup(argv => ({ ...passthrough(argv), enforcement: 'partial' }))
+  const spawn = vi.spyOn(ctx.subprocess, 'spawn').mockImplementation(() => { throw new Error('Unexpected launch') })
+  try {
+    for (const mode of ['read-only', 'workspace-write', 'danger-full-access'] as const) {
+      const spec = ctx.shell.resolve({ command: 'echo ignored', sandboxPolicy: { mode, workspaceRoot: spillDir } })
+      await expect(ctx.shell.runReadOnly!(spec)).rejects.toBeInstanceOf(SandboxUnsupportedPolicyError)
+    }
+    expect(spawn).not.toHaveBeenCalled()
+  } finally {
+    spawn.mockRestore()
+    await ctx.fiber.dispose()
+  }
+})
 
 describe('helpers (pure)', () => {
   const workdir = mkdtempSync(join(tmpdir(), 'dsh-pwsh-sandbox-helpers-'))

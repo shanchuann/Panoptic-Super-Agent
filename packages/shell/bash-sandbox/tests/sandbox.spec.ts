@@ -12,7 +12,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { CollectedOutput, ShellExecSpec, ShellExecution, ShellRunResult } from '@deepseek-ai/dsh-shell'
 import SessionProjectionRegistry from '@deepseek-ai/dsh-session-projection'
-import { SANDBOX_UNAVAILABLE, SandboxProvider, SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
+import { SANDBOX_UNAVAILABLE, SandboxProvider, SandboxUnavailableError, SandboxUnsupportedPolicyError } from '@deepseek-ai/dsh-sandbox'
 import type { ConfinedArgv, SandboxExecutionPolicy, SandboxMode, SandboxPolicy } from '@deepseek-ai/dsh-sandbox'
 import { SandboxPolicyService } from '@deepseek-ai/dsh-sandbox-policy'
 import { SandboxBashExecutor } from '@deepseek-ai/dsh-bash-sandbox'
@@ -101,6 +101,21 @@ function runResult(exitCode: number | null, stderr: string): ShellRunResult {
 function executionPolicy(mode: SandboxMode, workspaceRoot = resolve(process.cwd())): SandboxExecutionPolicy {
   return { mode, workspaceRoot }
 }
+
+it('refuses a partial provider and a wider policy before a required read-only spawn', async () => {
+  const { ctx } = await setup({}, argv => ({ ...passthrough(argv), enforcement: 'partial' }))
+  const spawn = vi.spyOn(ctx.subprocess, 'spawn').mockImplementation(() => { throw new Error('Unexpected launch') })
+  try {
+    for (const mode of ['read-only', 'workspace-write', 'danger-full-access'] as const) {
+      const spec = ctx.shell.resolve({ command: 'echo ignored', sandboxPolicy: { mode, workspaceRoot: spillDir } })
+      await expect(ctx.shell.runReadOnly!(spec)).rejects.toBeInstanceOf(SandboxUnsupportedPolicyError)
+    }
+    expect(spawn).not.toHaveBeenCalled()
+  } finally {
+    spawn.mockRestore()
+    await ctx.fiber.dispose()
+  }
+})
 
 describe('the provider hand-off', () => {
   it('reports caller cancellation when a failed launch result is read after abort', async () => {
@@ -576,7 +591,6 @@ describe('background sandbox facts', () => {
       stderr: undefined,
       collected: { stdout: emptyReader, stderr: emptyReader },
       // Arbitrary subprocess providers can reject without a value or public stage.
-      // oxlint-disable-next-line typescript/prefer-promise-reject-errors
       done: Promise.reject(undefined),
       terminate: vi.fn(),
       waitForExit: async () => true,
