@@ -12,7 +12,8 @@ import type { TeamJournal } from './journal.ts'
 import type { TeamRuntimeLifecycle } from './lifecycle.ts'
 import { readPersistedSession } from './persisted.ts'
 import type { TeamState } from './projection.ts'
-import { messageAccepted } from './session-message.ts'
+import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
+import { messageAccepted, type Admission } from './session-message.ts'
 import { TeamId } from './types.ts'
 import type {
   SpawnTeammateRequest,
@@ -60,6 +61,7 @@ export class TeamRoster {
    * @param journal - authoritative Lead-log transaction owner.
    * @param lifecycle - shared Team runtime admission cutoff.
    * @param maxMembers - maximum immutable roster entries per Team.
+   * @param admission - Child identity and first-message receipt for a live Session.
    * @param initializeProjectMember - Local preset assignment for new project members.
    */
   constructor(
@@ -67,6 +69,7 @@ export class TeamRoster {
     private readonly journal: TeamJournal,
     private readonly lifecycle: TeamRuntimeLifecycle,
     private readonly maxMembers: number,
+    private readonly admission: ProjectionHandle<Admission>,
     private readonly initializeProjectMember?: (
       root: Agent, member: SessionId, permission: SpawnTeammateRequest['projectPermission'],
     ) => Promise<void>,
@@ -368,9 +371,9 @@ export class TeamRoster {
       try {
         signal.throwIfAborted()
         await this.ctx.sessions.flush(session)
-        const suffix = session.snapshotEvents(session.inheritedEventCount)
-        if (messageAccepted(suffix, message => message.id === messageId)) return
         if (this.ctx.sessions.get(childId) !== session) continue
+        const receipt = this.admission.stateOf(session)
+        if (receipt.first === messageId || receipt['next-turn'].includes(messageId) || receipt['next-step'].includes(messageId)) return
         await progress.promise
       } finally {
         signal.removeEventListener('abort', onAbort)
@@ -475,7 +478,7 @@ export class TeamRoster {
 
   /** Whether a Session's own suffix identifies a provider-owned subagent child. */
   private subagentDescriptor(agent: Agent): boolean {
-    return foldSubagentDescriptor(agent.session.snapshotEvents(agent.session.inheritedEventCount)) !== undefined
+    return this.admission.stateOf(agent.session).providerChild
   }
 }
 

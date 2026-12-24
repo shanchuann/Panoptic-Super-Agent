@@ -19,6 +19,7 @@ import { TeamRuntimeLifecycle } from './lifecycle.ts'
 import { teamProjectionDefinition } from './projection.ts'
 import { routeMember } from './routers.ts'
 import { resolveActiveMember, TeamRoster } from './roster.ts'
+import { admissionDefinition } from './session-message.ts'
 import type { TeamMembership } from './roster.ts'
 import { TeamTaskBoard } from './task-board.ts'
 import { TeamId, TeamMessageId, TeamTaskId, type TeamWorkbenchEvent } from './types.ts'
@@ -123,7 +124,8 @@ export class TeamService extends Service {
         const id = projects.ownerOf(lead)
         return id === undefined ? [] : projects.roomView(id).removed
       } : undefined)
-    this.roster = new TeamRoster(ctx, this.journal, this.lifecycle, this.config.maxMembers,
+    const admission = await ctx.sessionProjections.register(admissionDefinition)
+    this.roster = new TeamRoster(ctx, this.journal, this.lifecycle, this.config.maxMembers, admission,
       this.config.enabled ? async (root, member, permission) => {
         const projects = ctx.workspaceRegistry.projects
         const id = projects.ownerOf(root.id)

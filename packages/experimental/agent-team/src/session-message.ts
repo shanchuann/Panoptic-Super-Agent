@@ -1,7 +1,41 @@
 /** Durable Session-message acceptance checks for teammate provisioning. */
 
+import { z } from 'zod'
+import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection'
 import type { UserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
+
+/** Host-only facts needed to admit a child, excluding messages inherited by a fork. */
+const admissionSchema = z.object({
+  inherited: z.int().nonnegative(),
+  providerChild: z.boolean(),
+  first: z.string().optional(),
+  'next-turn': z.array(z.string()),
+  'next-step': z.array(z.string()),
+}).strict()
+
+/** Suffix facts used while confirming one member's initial prompt. */
+export type Admission = z.infer<typeof admissionSchema>
+
+/** A child descriptor reserves its identity even when a reader cannot decode the provider. */
+export const admissionDefinition: ProjectionDefinition<'teamAdmission', Admission> = {
+  key: 'teamAdmission',
+  stateVersion: 1,
+  stateSchema: admissionSchema,
+  init: (_header, inherited) => ({ inherited, providerChild: false, 'next-turn': [], 'next-step': [] }),
+  apply(state, event) {
+    if (event.seq < state.inherited) return state
+    if (event.type === 'subagent/descriptor' && !state.providerChild) return { ...state, providerChild: true }
+    if (state.first !== undefined) return state
+    if (event.type === 'user/message' && event.data.source.kind === 'user') {
+      return { ...state, first: event.data.id, 'next-turn': [], 'next-step': [] }
+    }
+    if (event.type !== 'agent/inbox/spliced') return state
+    const { target, start, removedCount, inserted } = event.data
+    const pending = state[target].toSpliced(start, removedCount ?? 0, ...inserted.map(item => item.id))
+    return { ...state, [target]: pending }
+  },
+}
 
 type InboxProjection = Record<'next-turn' | 'next-step', UserMessage[]>
 

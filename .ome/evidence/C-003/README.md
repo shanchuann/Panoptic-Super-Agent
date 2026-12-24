@@ -30,7 +30,9 @@
 | 构建 | 工作区构建 8/8，Host 和客户端聚合检查 2/2。 |
 | 类型与文档 | 持久化 65 个根与 18 条历史匹配。Session v4 未变。文档图、客户端文案 1,240 个文件、导出注释、CLI 帮助 7 页、配置、Cordis、检查和客户端槽位四个目录、416 个包的摘要、29 对受影响的双语文档复核通过。 |
 | 全仓文档 | `pnpm run doc-sync` 初次 34/43。CLI 帮助单独复验通过。同步 Cordis 目录、检查目录和配置目录并缩短摘要后，四项分别通过。删除本轮证据的提交号后，仓库引用复验只剩历史行。旧工作流相对链接、缺失双语配对、历史提交号和旧术语仍失败。文档站点检查通过。 |
-| 类型感知 lint | 89 个文件，修改后仍有 55 条诊断。逐行对照主线，新增行 0 条。保留既有诊断。 |
+| 类型感知 lint | 91 个文件，修改后仍有 55 条诊断。逐行对照主线，新增行 0 条。保留既有诊断。 |
+
+采用 Host 私有的成员身份与首条消息投影后，团队专项 5 个文件、118/118 通过，重新构建后的完整工作台回放 9/9 通过。覆盖子会话继承边界、消息入队和移除、冷恢复、退出、取消和成员权限。
 
 ### 命令
 
@@ -46,6 +48,8 @@ pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests
 pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts apps/web/tests/project-conversation.e2e.ts apps/web/tests/project-inbox.e2e.ts apps/web/tests/project-board.e2e.ts --reporter verbose -t 'routes a single text Worker|loads the roster|keeps room replies|keeps the standard project journey|routes a draft|lets a project owner|shows a project task|applies confirmed|records a member write|stops a member|checks Standard review boundaries for (readonly|invalid|sensitive)'
 pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts -t 'loads the roster|keeps room replies|applies confirmed member permissions' --reporter verbose
 pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts -t 'applies confirmed member permissions' --reporter verbose
+pnpm exec vitest run --maxWorkers=2 --testTimeout=30000 packages/experimental/agent-team/tests
+pnpm exec vitest run --config vitest.web.config.ts --maxWorkers=1 apps/web/tests/project-workbench.e2e.ts --reporter verbose
 pnpm run verify-persistence-changes
 pnpm run gen-doc-graphs
 pnpm run verify-doc-graphs
@@ -61,7 +65,7 @@ pnpm run verify-client-ui-i18n
 $pairs = @(git diff --name-only --diff-filter=ACMR origin/main -- 'packages/*/*/README.md' 'docs/*.md' 'docs/subsystems/*.md' | Where-Object { $_ -notlike '*.zh.md' })
 pnpm run verify-translation-pairing @pairs
 $env:DSH_OXLINT_THREADS='2'
-$pcsFiles = @(git ls-files -m -o --exclude-standard -- 'packages/**/*.ts' 'packages/**/*.tsx' 'apps/**/*.ts' 'scripts/**/*.ts' | Where-Object { Test-Path -LiteralPath $_ })
+$pcsFiles = @(git diff --name-only --diff-filter=ACMR origin/main -- 'packages/**/*.ts' 'packages/**/*.tsx' 'apps/**/*.ts' 'scripts/**/*.ts' | Where-Object { Test-Path -LiteralPath $_ })
 pnpm exec tsx scripts/run-oxlint.ts --format=json $pcsFiles
 ```
 
