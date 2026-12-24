@@ -48,6 +48,8 @@ kind: "package-library"
 
 PCS 的共享按钮、输入框、开关、标签页和用户消息气泡使用 [beUI 注册表源码](https://beui.dev/docs/ai-agents)。项目书架、时间线、面包屑、余额卡片、轮播、颜色控件和倾斜卡片使用同一来源，遵循其 [MIT 许可证](src/beui/LICENSE)。Web 入口按 PCS 主题变量编译组件的工具类。
 
+长文本需要独立滚动时，给 `BouncyAccordion` 设置 `layoutMotion={false}`。视口变化时，折叠行保留测量高度和键盘操作。
+
 | 导出 | 是什么 |
 |---|---|
 | `Button` | 可点击操作；`variant` 选择 `primary`、`ghost`、`outline` 或 `toolbar`。描边操作使用内侧细线。ref 指向原生按钮，供焦点控制与浮层锚定使用。 |

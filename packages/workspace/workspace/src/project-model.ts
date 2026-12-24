@@ -84,6 +84,7 @@ export const routing = z.object({
     sessionId, reason: text, confidence: z.number().min(0).max(1),
     preferred: z.enum(['analyze', 'compare']), alternative: z.enum(['analyze', 'compare']),
   }).optional(),
+  reviewId: reviewId.optional(),
   replyTurn: timestamp.optional(), question: text.optional(), deferred: z.boolean().optional(),
   decision: z.object({
     source: z.enum(['owner', 'router']), value: text, at: timestamp, confidence: z.number().min(0).max(1),
@@ -138,6 +139,8 @@ export interface ProjectToolReference {
 /** Validates a task attempt and its lifecycle state. */
 export const run = command.extend({
   id: runId, taskId, executor: text, model: text.optional(), status: runStates,
+  reviewBase: z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/).optional(),
+  review: z.object({ parentRunId: runId, role: z.enum(['reviewer', 'verifier']), lens: text, diffHash: sha256 }).optional(),
   startedAt: timestamp, endedAt: timestamp.optional(), startSeq: timestamp.optional(),
   steps: z.int().nonnegative().optional(),
   reason: text.optional(), checkpoint: checkpoint.optional(), artifactIds: z.array(artifactId).optional(),
@@ -148,21 +151,31 @@ export const artifact = command.extend({
   path: relativePath, status: artifactStates, version: z.int().positive(),
   sha256, bytes: timestamp.optional(), evidence: sourceEvidence, createdAt: timestamp,
 })
+/** Independent perspectives required to report a conclusive Standard review of changed code. */
+export const STANDARD_REVIEW_LENSES = ['correctness', 'boundaries', 'concurrency/resources', 'input validation', 'compatibility/tests'] as const
+
 const reviewSeverity = z.enum(['blocker', 'major', 'minor', 'nit'])
 const reviewFinding = z.object({
   id: text, severity: reviewSeverity, origin: z.enum(['introduced', 'pre-existing']),
   confidence: z.enum(['high', 'medium', 'low']), file: relativePath, line: z.int().positive().nullable(),
   title: text, evidence: text, impact: text, suggestion: text, lens: text,
   verification: z.enum(['confirmed', 'rejected', 'uncertain']),
+  lenses: z.array(text).optional(), cause: text.optional(),
   status: z.enum(['open', 'fixed', 'dismissed']),
 })
 const reviewCandidate = z.object({
   id: text, reviewer: text, verifier: text.optional(), lens: text, file: text, line: z.int().positive().nullable(),
   title: text, evidence: text, confidence: z.enum(['high', 'medium', 'low']),
   verification: z.enum(['confirmed', 'rejected', 'uncertain']),
+  checks: z.array(z.object({ verifier: text, verdict: z.enum(['confirmed', 'rejected', 'uncertain']), rationale: text })).max(2).optional(),
   origin: z.enum(['introduced', 'pre-existing']).optional(), severity: reviewSeverity.optional(), rationale: text,
 })
-const reviewAgent = z.object({ id: text, role: z.enum(['reviewer', 'verifier']), lens: text, runId: runId.optional() })
+const reviewUsage = z.object({
+  calls: timestamp, inputTokens: timestamp, outputTokens: timestamp, cachedTokens: timestamp.optional(),
+})
+const reviewAgent = z.object({
+  id: text, role: z.enum(['reviewer', 'verifier']), lens: text, runId: runId.optional(), usage: reviewUsage.optional(),
+})
 const reviewStates = z.enum(['pending', 'finding', 'verifying', 'ranking', 'reported', 'passed', 'needs-fix', 'uncertain', 'resolved'])
 const reviewVerdicts = z.enum(['pass', 'needs-fix', 'uncertain'])
 /** Validates one durable Standard automatic code review round. */
@@ -170,9 +183,13 @@ export const codeReview = command.extend({
   id: reviewId, projectId: workspaceId, taskId, runId: runId.optional(), baseCommit: text, diffHash: sha256,
   round: z.int().positive(), reviewLevel: z.literal('standard'), state: reviewStates,
   verdict: reviewVerdicts, rulesVersion: text, files: z.array(relativePath).max(200),
+  levelReason: text.optional(), scopeHash: sha256.optional(),
+  digests: z.array(z.object({ path: relativePath, sha256, changed: z.boolean().optional() })).max(200).optional(),
+  inspected: z.array(relativePath).max(200).optional(),
+  resolution: z.object({ actor: z.literal('local-owner'), answer: text, at: timestamp }).optional(),
   reviewers: z.array(reviewAgent).max(32), candidates: z.array(reviewCandidate).max(200),
   findings: z.array(reviewFinding).max(200), elapsedMs: timestamp,
-  usage: z.object({ calls: z.int().nonnegative(), inputTokens: z.int().nonnegative(), outputTokens: z.int().nonnegative() }),
+  usage: reviewUsage,
   createdAt: timestamp,
 })
 /** Validates metadata retained for a project command. */
@@ -221,23 +238,33 @@ const REVIEW_SEVERITY_RANK: Readonly<Record<ProjectReviewFinding['severity'], nu
 }
 
 /**
- * Merge repeated findings by file, line and root-cause title, retaining the
+ * Merge repeated findings by file, line and verified expression or title, retaining the
  * strongest severity and all distinct evidence sources.
  * @param findings - Findings from independent verifiers.
  * @returns Stable severity-ranked findings.
  */
 export function rankCodeReviewFindings(findings: readonly ProjectReviewFinding[]): ProjectReviewFinding[] {
   const merged = new Map<string, ProjectReviewFinding>()
+  const weight = (item: ProjectReviewFinding) => item.status !== 'open' ? 0 : item.verification === 'uncertain' ? 4
+    : item.verification !== 'confirmed' ? 1 : codeReviewVerdict([item]) === 'needs-fix' ? 3 : 2
   for (const finding of findings) {
-    const key = `${finding.file}:${String(finding.line ?? 0)}:${finding.title.toLowerCase()}`
+    const title = finding.title.toLowerCase().replace(/\s+/gu, ' ').trim()
+    const expression = finding.cause?.trim().replace(/^return\s+/u, '').replace(/;$/u, '').trim()
+    const key = JSON.stringify([finding.file, finding.line, expression || title, finding.status])
     const previous = merged.get(key)
     if (previous === undefined) {
       merged.set(key, finding)
       continue
     }
-    const stronger = REVIEW_SEVERITY_RANK[finding.severity] < REVIEW_SEVERITY_RANK[previous.severity] ? finding : previous
-    const evidence = previous.evidence === finding.evidence ? previous.evidence : `${previous.evidence}\n${finding.evidence}`.slice(0, 600)
-    merged.set(key, { ...stronger, evidence, confidence: previous.confidence === 'high' || finding.confidence === 'high' ? 'high' : stronger.confidence })
+    const difference = weight(finding) - weight(previous)
+    const stronger = difference > 0
+      || (difference === 0 && REVIEW_SEVERITY_RANK[finding.severity] < REVIEW_SEVERITY_RANK[previous.severity])
+      ? finding : previous
+    const weaker = stronger === finding ? previous : finding
+    const combined = [...new Set([stronger.evidence, weaker.evidence])].join('\n')
+    const evidence = combined.length <= 600 ? combined : stronger.evidence
+    const lenses = [...new Set([...(previous.lenses ?? [previous.lens]), ...(finding.lenses ?? [finding.lens])])]
+    merged.set(key, { ...stronger, evidence, lenses })
   }
   return [...merged.values()].sort((left, right) => REVIEW_SEVERITY_RANK[left.severity] - REVIEW_SEVERITY_RANK[right.severity]
     || left.file.localeCompare(right.file) || (left.line ?? 0) - (right.line ?? 0) || left.id.localeCompare(right.id))

@@ -11,8 +11,8 @@ import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-shell'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
-import { codeReviewVerdict, rankCodeReviewFindings, routeTask, skills, type ProjectReviewFinding, type WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
-import type { WorkspaceFileDiff, WorkspaceChangesSummary } from '@deepseek-ai/dsh-workspace-changes'
+import { routeTask, skills, type WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
+import { reviewTask } from './review.ts'
 import type { ProjectRouting, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { RouterActionRequest, SessionRequestId } from './types.ts'
 
@@ -21,77 +21,11 @@ type Task = ReturnType<Projects['listTasks']>[number]
 type Route = Parameters<Projects['routeRequest']>[2]
 type Choice = Pick<Route, 'kind' | 'reason'> & { role?: string; consult?: true; verify?: true }
 
-const REVIEW_RULES_VERSION = 'q001-standard-2026-12-23'
-const REVIEW_LENSES = ['correctness', 'boundaries', 'concurrency/resources', 'security/input', 'compatibility/tests'] as const
-const reviewCandidateOutput = z.strictObject({
-  file: z.string().trim().min(1).max(240), line: z.number().int().positive().nullable(),
-  severity: z.enum(['blocker', 'major', 'minor', 'nit']), confidence: z.enum(['high', 'medium', 'low']),
-  title: z.string().trim().min(1).max(240), evidence: z.string().trim().min(1).max(1200),
-  impact: z.string().trim().min(1).max(600), suggestion: z.string().trim().min(1).max(600),
-})
-const reviewerOutput = z.strictObject({ findings: z.array(reviewCandidateOutput).max(5) })
-const verifierOutput = z.strictObject({
-  verdict: z.enum(['confirmed', 'rejected', 'uncertain']), origin: z.enum(['introduced', 'pre-existing']),
-  severity: z.enum(['blocker', 'major', 'minor', 'nit']), confidence: z.enum(['high', 'medium', 'low']),
-  rationale: z.string().trim().min(1).max(1200),
-})
-
-type ReviewDiff = { path: string; diff: WorkspaceFileDiff }
-
-type ReviewCandidateRecord = {
-  id: string
-  reviewer: string
-  verifier?: string
-  lens: typeof REVIEW_LENSES[number] | 'infrastructure'
-  file: string
-  line: number | null
-  title: string
-  evidence: string
-  impact: string
-  suggestion: string
-  confidence: 'high' | 'medium' | 'low'
-  verification: 'confirmed' | 'rejected' | 'uncertain'
-  origin?: 'introduced' | 'pre-existing'
-  severity?: 'blocker' | 'major' | 'minor' | 'nit'
-  rationale: string
-}
-
 declare module '@deepseek-ai/cordis' {
   interface Context {
     /** Project Router used by the primary-conversation settlement path. */
     projectRouter: ProjectRouter
   }
-}
-
-function reviewUsage(events: readonly SessionEvent[]): { calls: number; inputTokens: number; outputTokens: number } {
-  let calls = 0
-  let inputTokens = 0
-  let outputTokens = 0
-  for (const event of events) {
-    if (event.type !== 'assistant/message' || event.data.usage === undefined) continue
-    calls++
-    inputTokens += event.data.usage.inputTokens
-    outputTokens += event.data.usage.outputTokens
-  }
-  return { calls, inputTokens, outputTokens }
-}
-
-function reviewText(result: { output: readonly { type: string; text?: string }[] }): string {
-  return result.output.map(part => part.type === 'text' ? part.text ?? '' : '').join('').trim()
-}
-
-function reviewDiffText(item: ReviewDiff): string {
-  if (item.diff.kind !== 'text') return `[${item.diff.kind}] ${item.path}`
-  return [
-    `FILE ${item.path}`,
-    ...item.diff.hunks.flatMap(hunk => [`@@ -${hunk.oldStart},${hunk.oldLines} +${hunk.newStart},${hunk.newLines} @@`, ...hunk.lines]),
-  ].join('\n')
-}
-
-function isReviewPath(value: string): boolean {
-  return value.length > 0 && value.length <= 4096 && !value.includes('\\') && !value.includes(':')
-    && Array.from(value).every(char => char.charCodeAt(0) >= 32)
-    && value.split('/').every(part => part !== '' && part !== '.' && part !== '..')
 }
 
 const CONTROLLED_TEST = 'pnpm exec vitest run packages/api/session-controller/tests/router.host.spec.ts --maxWorkers=2'
@@ -472,6 +406,7 @@ export class ProjectRouter {
   private readonly consultations = new Map<SessionId, { child: SessionId; controller: AbortController }>()
   private readonly live = new Map<SessionId, Live>()
   private readonly reviewParents = new Map<SessionId, SessionId>()
+  private readonly reviewing = new Map<SessionId, { controller: AbortController; done: Promise<void> }>()
 
   /** @param ctx - Session controller context. */
   constructor(private readonly ctx: Context) { ctx.provide('projectRouter', this) }
@@ -506,6 +441,13 @@ export class ProjectRouter {
         if (!tools) invalid('Missing execution guards.')
         tools.restrict({ allow: [] })
         tools.guard(() => 'Automatic reviewers are read-only and receive a frozen diff.')
+        let entered = false
+        agent.ctx.on('agent/pre-step', async ({ agent: current }, next) => {
+          if (current !== agent) return next()
+          if (entered || !this.reviewParents.has(current.id)) return { kind: 'reject' }
+          entered = true
+          return next()
+        })
         agent.ctx.on('tools/pre-execute', async ({ agent: current }, next) => current === agent
           ? { kind: 'deny', reason: 'Automatic reviewers cannot use tools.' } : next())
         return
@@ -620,9 +562,11 @@ export class ProjectRouter {
     this.ctx.on('agent/disposed', ({ agent }) => { this.cancel(agent.id) })
     this.ctx.effect(() => async () => {
       for (const item of this.consultations.values()) item.controller.abort()
+      const reviews = [...this.reviewing.values()]
+      for (const item of reviews) item.controller.abort()
       const jobs = [...this.live.values()]
       for (const id of this.live.keys()) this.cancel(id)
-      await Promise.allSettled(jobs.map(job => job.done))
+      await Promise.allSettled([...jobs, ...reviews].map(job => job.done))
     })
   }
 
@@ -631,6 +575,7 @@ export class ProjectRouter {
    * @param id - Parent session.
    */
   cancel(id: SessionId): void {
+    this.reviewing.get(id)?.controller.abort()
     this.consultations.get(id)?.controller.abort()
     this.live.get(id)?.controller.abort()
   }
@@ -772,217 +717,25 @@ export class ProjectRouter {
   }
 
   /**
-   * Run the Standard Find, Verify, Rank and Report stages over a completed
-   * Worker turn. The input is the Host-owned workspace snapshot, so reviewers
-   * never receive a live write capability or an unfrozen path.
-   * @param parent - Primary project conversation that owns the review children.
-   * @param id - Project workspace identity.
-   * @param task - Task whose Worker just completed.
-   * @param run - Durable Worker Run.
-   * @param child - Worker Session identity.
-   * @param events - Worker observation captured before task settlement.
-   * @param signal - Combined Run cancellation and timeout signal.
-   * @returns The durable review verdict, or undefined when the turn changed no files.
+   * Review a verified inspection's task before it can publish success.
+   * @param parent - Active author.
+   * @param id - Owning Workspace.
+   * @param task - Ordered task with its author Run.
+   * @param signal - Verification cancellation.
+   * @returns The report for this frozen scope, or undefined for read-only work.
    */
-  private async runAutomaticCodeReview(parent: Agent, id: WorkspaceId, task: Task, run: ReturnType<Projects['startRun']> extends Promise<infer Value> ? Value : never,
-    child: SessionId, events: readonly SessionEvent[], signal: AbortSignal): Promise<{ verdict: 'pass' | 'needs-fix' | 'uncertain'; summary: string } | undefined> {
-    const projects = this.ctx.workspaceRegistry.projects
-    const workspaceChanges = this.ctx.get('workspaceChanges')
-    const changesEvent = events.findLast(event => event.type === 'workspace/changes')
-    const changesSeq = changesEvent?.seq
-    const turnSummary: WorkspaceChangesSummary | undefined = changesEvent?.type === 'workspace/changes'
-      ? workspaceChanges?.summary(child, changesEvent.seq) : undefined
-    if (changesEvent === undefined || changesSeq === undefined) return undefined
-    if (turnSummary !== undefined && turnSummary.files.length === 0) return undefined
-
-    const previous = projects.listCodeReviews(id, task.id)[0]
-    const baseCommit = previous?.baseCommit ?? turnSummary?.snapshot?.baseCommit
-    const startedAt = Date.now()
-    const failures: ProjectReviewFinding[] = []
-    const candidates: ReviewCandidateRecord[] = []
-    const reviewers: { id: string; role: 'reviewer' | 'verifier'; lens: string; usage: { calls: number; inputTokens: number; outputTokens: number } }[] = []
-    const addFailure = (title: string, evidence: string, file = 'review-infrastructure', lens: typeof REVIEW_LENSES[number] | 'infrastructure' = 'infrastructure'): void => {
-      failures.push({ id: 'review-failure-' + randomUUID(), severity: 'major', origin: 'introduced', confidence: 'high',
-        file, line: null, title, evidence: evidence.slice(0, 1200),
-        impact: 'The Standard review cannot establish a safe result.', suggestion: 'Resolve the review input or infrastructure failure and rerun the task.',
-        lens, verification: 'uncertain', status: 'open' })
+  async reviewPrimaryRun(parent: Agent, id: WorkspaceId, task: Task,
+    signal: AbortSignal): Promise<ReturnType<Projects['listCodeReviews']>[number] | undefined> {
+    if (this.reviewing.has(parent.id)) invalid('Review already in progress.')
+    const controller = new AbortController()
+    const drained = Promise.withResolvers<void>()
+    this.reviewing.set(parent.id, { controller, done: drained.promise })
+    try {
+      return await reviewTask(this.ctx, parent, id, task, this.reviewParents, AbortSignal.any([signal, controller.signal]))
+    } finally {
+      this.reviewing.delete(parent.id)
+      drained.resolve()
     }
-
-    if (turnSummary === undefined) addFailure('Workspace change summary unavailable', 'The Host announced a change event but could not serve its frozen summary.')
-    if (workspaceChanges === undefined || baseCommit === undefined || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(baseCommit)) {
-      addFailure('Frozen review baseline unavailable', 'The Host could not provide a valid commit baseline for the cumulative task diff.')
-    }
-
-    const files: ReviewDiff[] = []
-    let reviewSnapshot: Awaited<ReturnType<NonNullable<typeof workspaceChanges>['compareFromCommit']>>
-    if (workspaceChanges !== undefined && baseCommit !== undefined && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(baseCommit)) {
-      try {
-        reviewSnapshot = await workspaceChanges.compareFromCommit(child, changesSeq, baseCommit, signal)
-      } catch (error) {
-        addFailure('Frozen review diff failed', error instanceof Error ? error.message : 'Unknown snapshot comparison failure')
-      }
-      if (reviewSnapshot === undefined) addFailure('Frozen review diff unavailable', 'The Host could not reconstruct the cumulative task diff from the selected commit.')
-      else {
-        if (reviewSnapshot.total !== reviewSnapshot.files.length) {
-          addFailure('Frozen review diff is incomplete', 'The review listed ' + String(reviewSnapshot.files.length) + ' of ' + String(reviewSnapshot.total) + ' changed files.')
-        }
-        for (const item of reviewSnapshot.files) {
-          if (!isReviewPath(item.path)) addFailure('Changed path is outside the review scope', item.path, item.path)
-          else files.push({ path: item.path, diff: item.diff })
-          if (item.diff.kind !== 'text') addFailure('Changed file could not be inspected', 'The workspace change service returned ' + item.diff.kind + '.', item.path)
-        }
-      }
-    }
-
-    const snapshot = reviewSnapshot
-    const diffHash = createHash('sha256').update(JSON.stringify({ baseCommit, snapshot })).digest('hex')
-    const round = Math.max(0, ...projects.listCodeReviews(id, task.id).map(item => item.round)) + 1
-    const identical = projects.listCodeReviews(id, task.id).find(item => item.diffHash === diffHash)
-    if (identical !== undefined) return { verdict: identical.verdict, summary: 'Reused Standard review ' + identical.id + ' for ' + diffHash + '.' }
-    const text = files.map(reviewDiffText).join('\n\n')
-    if (text.length > 400_000) addFailure('Frozen review diff exceeds the review budget', 'The cumulative diff was truncated before model review.')
-
-    const subagents = this.ctx.get('subagents')
-    const provider = subagents?.getProvider('spawn')
-    if (files.length > 0 && (!subagents || !provider?.prepareContinuable || provider.inheritsParentContext)) {
-      addFailure('Reviewer provider unavailable', 'The configured spawn provider could not create a read-only reviewer.')
-    } else if (files.length > 0) {
-      const reviewerService = subagents
-      if (reviewerService === undefined) throw new Error('Reviewer provider unavailable')
-      await Promise.all(REVIEW_LENSES.map(async (lens) => {
-        const reviewer = brandString<SessionId>('pcs-review-' + randomUUID())
-        this.reviewParents.set(reviewer, parent.id)
-        try {
-          const activation = await reviewerService.startActivation({
-            provider: 'spawn', childId: reviewer, label: 'Q-001 Find · ' + lens, delivery: 'caller', signal,
-            request: { parent, maxDepth: 1, prompt: [{ type: 'text', text:
-              'You are a read-only Standard code reviewer. Do not use tools, write files, run commands, delegate, approve, or change project state. '
-              + 'Review only the frozen cumulative diff through the ' + lens + ' lens. Return JSON exactly as {"findings":[...]}. '
-              + 'Each finding must include file, line (number or null), severity, confidence, title, evidence, impact and suggestion. '
-              + 'Use an empty findings array when no concrete issue exists. Do not mention files outside the frozen diff.\n'
-              + 'BASE_COMMIT=' + String(baseCommit) + '\nDIFF_HASH=' + diffHash + '\n' + text.slice(0, 400_000) }] },
-          })
-          try {
-            const result = await activation.result
-            using observation = await this.ctx.sessionQuery.observeSession(reviewer, { projectionMode: 'none' })
-            reviewers.push({ id: reviewer, role: 'reviewer', lens, usage: reviewUsage(observation.events) })
-            if (result.stopReason !== 'completed') throw new Error('reviewer stopped: ' + result.stopReason)
-            let parsed: unknown
-            try { parsed = JSON.parse(reviewText(result)) } catch { throw new Error('reviewer returned invalid JSON') }
-            const output = reviewerOutput.safeParse(parsed)
-            if (!output.success) throw new Error('reviewer returned an invalid finding list')
-            for (const value of output.data.findings) candidates.push({ id: 'candidate-' + randomUUID(), reviewer, lens, ...value,
-              verification: 'uncertain', rationale: 'Awaiting independent verification.' })
-          } finally {
-            await activation.dispose()
-          }
-        } catch (error) {
-          addFailure('Find failed for ' + lens, error instanceof Error ? error.message : 'Unknown reviewer failure', 'review-infrastructure', lens)
-        } finally {
-          this.reviewParents.delete(reviewer)
-        }
-      }))
-    }
-
-    const verified: ProjectReviewFinding[] = []
-    await Promise.all(candidates.slice(0, 25).map(async (candidate) => {
-      const verifier = brandString<SessionId>('pcs-review-' + randomUUID())
-      this.reviewParents.set(verifier, parent.id)
-      try {
-        if (subagents === undefined || provider === undefined) throw new Error('Verifier provider unavailable')
-        if (!isReviewPath(candidate.file) || !files.some(item => item.path === candidate.file)) {
-          candidate.verification = 'uncertain'
-          candidate.rationale = 'The candidate path is not present in the frozen changed-file set.'
-          addFailure('Reviewer cited a file outside the frozen diff', candidate.file, candidate.file, candidate.lens)
-          return
-        }
-        const activation = await subagents.startActivation({
-          provider: 'spawn', childId: verifier, label: 'Q-001 Verify · ' + candidate.lens, delivery: 'caller', signal,
-          request: { parent, maxDepth: 1, prompt: [{ type: 'text', text:
-            'You are an independent read-only verifier. Do not use tools, write files, run commands, delegate, approve, or change project state. '
-            + 'Check the candidate against the frozen cumulative diff. Return JSON exactly as {"verdict":"confirmed|rejected|uncertain","origin":"introduced|pre-existing",'
-            + '"severity":"blocker|major|minor|nit","confidence":"high|medium|low","rationale":"..."}.\n'
-            + 'CANDIDATE=' + JSON.stringify(candidate) + '\nBASE_COMMIT=' + String(baseCommit) + '\nDIFF_HASH=' + diffHash + '\n' + text.slice(0, 400_000) }] },
-        })
-        try {
-          const result = await activation.result
-          using observation = await this.ctx.sessionQuery.observeSession(verifier, { projectionMode: 'none' })
-          reviewers.push({ id: verifier, role: 'verifier', lens: candidate.lens, usage: reviewUsage(observation.events) })
-          if (result.stopReason !== 'completed') throw new Error('verifier stopped: ' + result.stopReason)
-          let parsed: unknown
-          try { parsed = JSON.parse(reviewText(result)) } catch { throw new Error('verifier returned invalid JSON') }
-          const output = verifierOutput.safeParse(parsed)
-          if (!output.success) throw new Error('verifier returned an invalid verdict')
-          candidate.verifier = verifier
-          candidate.verification = output.data.verdict
-          candidate.origin = output.data.origin
-          candidate.severity = output.data.severity
-          candidate.confidence = output.data.confidence
-          candidate.rationale = output.data.rationale
-          if (output.data.verdict !== 'rejected') {
-            verified.push({ id: 'finding-' + randomUUID(), severity: output.data.severity, origin: output.data.origin,
-              confidence: output.data.confidence, file: candidate.file, line: candidate.line, title: candidate.title,
-              evidence: (candidate.evidence + '\nVerifier: ' + output.data.rationale).slice(0, 1200), impact: candidate.impact,
-              suggestion: candidate.suggestion, lens: candidate.lens, verification: output.data.verdict, status: 'open' })
-          }
-        } finally {
-          await activation.dispose()
-        }
-      } catch (error) {
-        candidate.verification = 'uncertain'
-        candidate.rationale = error instanceof Error ? error.message : 'Unknown verifier failure'
-        verified.push({ id: 'verify-failure-' + randomUUID(), severity: 'major', origin: 'introduced', confidence: 'high',
-          file: candidate.file, line: candidate.line, title: 'Independent verification failed',
-          evidence: candidate.rationale, impact: 'The candidate could not be independently verified.',
-          suggestion: 'Rerun the review after the verifier failure is resolved.', lens: candidate.lens,
-          verification: 'uncertain', status: 'open' })
-      } finally {
-        this.reviewParents.delete(verifier)
-      }
-    }))
-
-    const findings = rankCodeReviewFindings([...failures, ...verified])
-    const verdict = codeReviewVerdict(findings)
-    const usage = reviewers.reduce((total, item) => ({ calls: total.calls + item.usage.calls,
-      inputTokens: total.inputTokens + item.usage.inputTokens, outputTokens: total.outputTokens + item.usage.outputTokens }),
-    { calls: 0, inputTokens: 0, outputTokens: 0 })
-    const review = await projects.recordCodeReview(id, { taskId: task.id, runId: run.id,
-      baseCommit: baseCommit ?? 'unavailable', diffHash, round, reviewLevel: 'standard',
-      state: verdict === 'pass' ? 'passed' : verdict === 'needs-fix' ? 'needs-fix' : 'uncertain', verdict,
-      rulesVersion: REVIEW_RULES_VERSION, files: files.map(item => item.path),
-      reviewers: reviewers.map(({ id: reviewerId, role, lens }) => ({ id: reviewerId, role, lens })),
-      candidates: candidates.map(({ id: candidateId, reviewer, verifier, lens, file, line, title, evidence, confidence,
-        verification, origin, severity, rationale }) => ({
-        id: candidateId, reviewer, ...(verifier === undefined ? {} : { verifier }), lens, file, line, title, evidence, confidence,
-        verification, ...(origin === undefined ? {} : { origin }), ...(severity === undefined ? {} : { severity }), rationale,
-      })),
-      findings, elapsedMs: Date.now() - startedAt, usage },
-    { commandId: parent.id + ':review:' + String(run.id), correlationId: task.id, actor: 'host', sessionId: parent.id })
-    return { verdict: review.verdict, summary: 'Standard review ' + review.id + ': ' + review.verdict + '; ' + String(findings.length) + ' findings; ' + String(files.length) + ' files.' }
-  }
-
-  /**
-   * Review one primary-conversation Run before its turn settlement can mark it
-   * successful. Worker Runs use the existing execution path instead.
-   * @param parent - Primary project Agent.
-   * @param id - Project workspace identity.
-   * @param run - Active primary Run.
-   * @param events - Primary Session events through turn end.
-   * @param signal - Settlement lifetime.
-   * @returns The review result, or undefined when no files changed.
-   */
-  async reviewPrimaryRun(parent: Agent, id: WorkspaceId, run: ReturnType<Projects['startRun']> extends Promise<infer Value> ? Value : never,
-    events: readonly SessionEvent[], signal: AbortSignal): Promise<{ verdict: 'pass' | 'needs-fix' | 'uncertain'; summary: string } | undefined> {
-    const task = this.ctx.workspaceRegistry.projects.readProject(id)?.tasks.find(item => item.id === run.taskId)
-    if (task === undefined || task.routing?.worker) return undefined
-    const review = this.ctx.workspaceRegistry.projects.automaticCodeReview
-      ? await this.runAutomaticCodeReview(parent, id, task, run, parent.id, events, signal) : undefined
-    if (review?.verdict === 'needs-fix' || review?.verdict === 'uncertain') {
-      await this.ctx.workspaceRegistry.projects.endRunBlocked(id, run.id, {
-        commandId: parent.id + ':review:' + String(run.id), correlationId: task.id, actor: 'host', sessionId: parent.id,
-      }, review.summary)
-    }
-    return review
   }
 
   /**
@@ -1034,6 +787,15 @@ export class ProjectRouter {
     if (action === 'append' || action === 'pause' || action === 'resume') invalid('Worker unavailable.')
     const task = await projects.judge(id, taskId, command, action, value)
     if (action === 'answer') {
+      if (task.plan && !task.routing) {
+        const decision = task.missing?.[0]
+        if (!decision) invalid('Missing review decision.')
+        parent.followup(createUserMessage({ source: { kind: 'user', rpcId: brandString<SessionRequestId>(command.commandId) },
+          content: [{ type: 'text', text: 'Review decision for ' + task.title + ': ' + decision
+            + (task.status === 'blocked' ? '\nPropose a revised plan for owner confirmation. No permissions changed.'
+              : '\nResume with project_task start and inspect again. No permissions changed.') }] }))
+        return
+      }
       const answer = task.routing?.decision?.value
       if (!answer) invalid('Missing owner decision.')
       parent.followup(createUserMessage({ source: { kind: 'user', rpcId: brandString<SessionRequestId>(task.commandId) },
@@ -1122,12 +884,6 @@ export class ProjectRouter {
       const output = entry.data.message.content.map(block => block.type === 'text' ? block.text : '').join('\n').trim()
       if (!output) throw new Error('Empty Worker result')
       signal.throwIfAborted()
-      const review = projects.automaticCodeReview
-        ? await this.runAutomaticCodeReview(parent, id, task, run, child, observation.events, signal) : undefined
-      if (review?.verdict === 'needs-fix' || review?.verdict === 'uncertain') {
-        await projects.endRunBlocked(id, run.id, command, review.summary)
-        return
-      }
       await projects.endRun(id, run.id, 'succeeded', command, { sessionId: child, tool: 'assistant/message',
         seq: entry.seq, sha256: createHash('sha256').update(output).digest('hex') }, output)
       if (controller.signal.aborted) {

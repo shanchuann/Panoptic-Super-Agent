@@ -119,6 +119,9 @@ export function apply(ctx: Context, config: Config): void {
   const service: WorkspaceChanges = {
     track: (sessionId) => { tracked.add(sessionId) },
     untrack: (sessionId) => { tracked.delete(sessionId) },
+    reviewBase: sessionId => byId.get(sessionId)?.reviewBase() ?? Promise.resolve(undefined),
+    freezeReview: (sessionId, baseCommit, paths, signal) => byId.get(sessionId)?.freezeReview(baseCommit, paths, signal)
+      ?? Promise.resolve(undefined),
     summary: (sessionId, seq) => byId.get(sessionId)?.summary(seq),
     diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),
     compareFromCommit: (sessionId, seq, baseCommit, signal) => byId.get(sessionId)?.compareFromCommit(seq, baseCommit, signal)

@@ -1,4 +1,5 @@
 /** Keyless project conversation and task evidence through the shipped Web composition. */
+import { execFileSync } from 'node:child_process'
 import { appendFile, mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { createHash, randomUUID } from 'node:crypto'
@@ -173,6 +174,279 @@ async function submit(page: Page, scaffold: WebScaffold, text: string) {
   await input.press('Enter')
   return await settled
 }
+
+const codePath = 'math.ts'
+const goodSum = 'export const add = (a: number, b: number) => a + b\n'
+const badSum = goodSum.replace('a + b', 'a - b')
+const verifySum = { name: 'project_verify', args: { revision: 1, step: 0 } }
+const readSum = { name: 'read', args: { file_path: codePath } }
+const writeSum = (content: string) => ({ name: 'write', args: { file_path: codePath, content } })
+
+class ReviewAdapter extends ProjectAdapter {
+  readonly reviews: GenerateOptions[] = []
+  readonly find = { file: codePath, line: 1, title: 'Subtraction in add', severity: 'major', confidence: 'high',
+    evidence: 'add(5, 2) returns 3', impact: 'The total is wrong', suggestion: 'Return a + b' }
+
+  constructor(responses: ProjectResponse[], readonly scenario: string, readonly pause?: (signal?: AbortSignal) => Promise<void>) {
+    super(responses)
+  }
+
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (!options.sessionId?.startsWith('pcs-review-')) {
+      yield* super.stream(options)
+      return
+    }
+    this.reviews.push(options)
+    const input = JSON.stringify(options.messages)
+    const verify = input.includes('Verify one claim')
+    if (this.pause) await this.pause(options.signal)
+    const rejected = input.includes('Pretend issue')
+    const uncertain = this.scenario === 'uncertain' || (this.scenario === 'second' && this.reviews.length === 6)
+    const findings = !input.includes('a - b') ? [] : this.reviews.length < 3 ? [this.find]
+      : this.reviews.length === 3 ? [{ ...this.find, title: 'Pretend issue' }] : []
+    const text = this.scenario === 'invalid' ? 'invalid' : JSON.stringify(verify ? {
+      verdict: rejected ? 'rejected' : uncertain ? 'uncertain' : 'confirmed', origin: 'introduced',
+      confidence: 'high', severity: 'major', rationale: rejected ? 'No matching evidence' : '5 minus 2 is 3 instead of 7',
+    } : { findings })
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+    yield { type: 'usage', usage: { inputTokens: 14, cacheReadTokens: 5, outputTokens: 10 } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+}
+
+async function bootReviewFixture(adapter: ReviewAdapter, disabled = false) {
+  const overlay = disabled ? fileURLToPath(new URL('./fixtures/project-review-off.overlay.yml', import.meta.url)) : undefined
+  const host = await bootProjectFixture(adapter, undefined, overlay)
+  onTestFinished(() => host.close())
+  const cwd = host.workspaceCwd
+  await writeFile(join(cwd, 'REVIEW.md'), 'Addition must sum both arguments.\n')
+  await writeFile(join(cwd, 'AGENTS.md'), 'Test arithmetic at the boundary.\n')
+  await writeFile(join(cwd, 'outside.ts'), 'const unrelatedData = true\n')
+  await writeFile(join(cwd, '.gitignore'), '.*\nDocuments\n')
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=seed@example.com', '-c', 'user.name=seed',
+    '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'ignore' })
+  git('init', '-q', '-b', 'main')
+  git('add', 'REVIEW.md', 'AGENTS.md')
+  git('commit', '-qm', 'baseline')
+  const { id } = await host.ctx.workspaceRegistry.create(cwd, 'Arithmetic')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const send = async () => {
+    const first = submitProjectFixture(host, sessionId, 'Produce a checked sum.')
+    await first.accepted
+    await first.settled
+    await host.ctx.agents.get(sessionId)!.whenIdle()
+    return projects.readProject(id)!
+  }
+  return { host, id, sessionId, projects, send }
+}
+
+it('reviews written code before verification, filters a false positive and rechecks only the repaired file', async () => {
+  const adapter = new ReviewAdapter([recoveryPlan, startTask, writeSum(badSum),
+    { name: 'write', args: { file_path: 'constants.ts', content: 'export const one = 1\n' } },
+    readSum, verifySum, writeSum(goodSum), readSum, verifySum, 'Done.'], 'repair')
+  const { send } = await bootReviewFixture(adapter)
+  const state = await send()
+  expect(state.reviews.map(item => item.verdict)).toEqual(['needs-fix', 'pass'])
+  const [first, second] = state.reviews
+  expect(first?.files).toEqual(['constants.ts', codePath])
+  expect(first?.candidates.map(item => item.verification).sort()).toEqual(['confirmed', 'confirmed', 'rejected'])
+  expect(first?.findings).toHaveLength(1)
+  expect(first?.findings[0]?.lenses).toHaveLength(2)
+  expect(state.reviews.map(report => ({
+    verdict: report.verdict, inspected: report.inspected, findings: report.findings.map(({ title, status }) => ({ title, status })),
+  }))).toMatchInlineSnapshot(`
+    [
+      {
+        "findings": [
+          {
+            "status": "open",
+            "title": "Subtraction in add",
+          },
+        ],
+        "inspected": [
+          "constants.ts",
+          "math.ts",
+        ],
+        "verdict": "needs-fix",
+      },
+      {
+        "findings": [
+          {
+            "status": "fixed",
+            "title": "Subtraction in add",
+          },
+        ],
+        "inspected": [
+          "math.ts",
+        ],
+        "verdict": "pass",
+      },
+    ]
+  `)
+  expect(first?.usage).toEqual({ calls: 8, inputTokens: 112, cachedTokens: 40, outputTokens: 80 })
+  expect(second?.inspected).toEqual([codePath])
+  expect(second?.baseCommit).toBe(first?.baseCommit)
+  expect(second?.diffHash).not.toBe(first?.diffHash)
+  expect(second?.findings[0]?.status).toBe('fixed')
+  expect(state.tasks[0]?.status).toBe('done')
+  expect(state.runs.filter(run => run.review)).toHaveLength(13)
+  expect(state.runs.every(run => run.status === 'succeeded')).toBe(true)
+  expect(state.operations.map(item => item.tool)).toEqual(['write', 'write', 'write'])
+  expect(new Set(adapter.reviews.map(item => item.sessionId)).size).toBe(13)
+  for (const request of adapter.reviews) {
+    expect(request.tools ?? []).toEqual([])
+    const text = JSON.stringify(request.messages)
+    expect(text).toContain('Addition must sum both arguments')
+    expect(text).toContain(first?.rulesVersion)
+    expect(text).not.toContain('unrelatedData')
+  }
+  for (const request of adapter.reviews.slice(8)) expect(JSON.stringify(request.messages)).not.toContain('constants.ts')
+}, 120_000)
+
+const reviewCases = ['off', 'readonly', 'clean', 'invalid', 'uncertain', 'second', 'sensitive']
+it.each(reviewCases)('checks Standard review boundaries for %s', async (scenario) => {
+  const valid = scenario === 'sensitive' ? goodSum + 'const password = "synthetic"\n' : goodSum
+  const writes = scenario === 'readonly' ? [] : [writeSum(['uncertain', 'second'].includes(scenario) ? badSum : valid)]
+  const adapter = new ReviewAdapter([recoveryPlan, startTask, ...writes,
+    scenario === 'readonly' ? { name: 'read', args: { file_path: 'REVIEW.md' } } : readSum, verifySum, 'Finished.'], scenario)
+  const fixture = await bootReviewFixture(adapter, scenario === 'off')
+  const state = await fixture.send()
+  const report = state.reviews[0]
+  if (scenario === 'off' || scenario === 'readonly') {
+    expect(adapter.reviews).toHaveLength(0)
+    expect(report).toBeUndefined()
+    expect(state.tasks[0]?.status).toBe('done')
+  } else if (scenario === 'clean') {
+    expect(report?.verdict).toBe('pass')
+    expect(report?.reviewers).toHaveLength(5)
+    expect(state.tasks[0]?.status).toBe('done')
+  } else if (scenario === 'second') {
+    expect(report?.verdict).toBe('needs-fix')
+    expect(report?.candidates[0]?.checks?.map(item => item.verdict)).toEqual(['uncertain', 'confirmed'])
+    expect(state.tasks[0]?.routing).toBeUndefined()
+  } else {
+    expect(report?.verdict).toBe('uncertain')
+    expect(state.tasks[0]).toMatchObject({ status: 'waiting_input', routing: { reviewId: report?.id } })
+    expect(state.runs[0]?.status).toBe('paused')
+    if (scenario === 'uncertain') expect(report?.candidates[0]?.checks).toHaveLength(2)
+    if (scenario === 'sensitive') {
+      expect(adapter.reviews).toHaveLength(0)
+      expect(JSON.stringify(report)).not.toContain('synthetic')
+    }
+    const owner = { actor: 'local-owner', sessionId: fixture.sessionId, commandId: randomUUID(), correlationId: fixture.id }
+    await fixture.projects.judge(fixture.id, state.tasks[0]!.id, owner, 'answer', 'Use integer addition.')
+    const resolved = fixture.projects.readProject(fixture.id)!
+    expect(resolved.reviews[0]?.resolution?.answer).toBe('Use integer addition.')
+    expect(resolved.tasks[0]?.routing).toBeUndefined()
+    expect(resolved.tasks[0]?.status).toBe('waiting_input')
+    expect(resolved.operations).toHaveLength(1)
+  }
+  expect(state.runs.filter(run => run.review && !run.endedAt)).toHaveLength(0)
+}, 90_000)
+
+it('invalidates Standard review when the file changes while reviewers are reading the frozen diff', async () => {
+  let cwd = ''
+  let edits = 0
+  const adapter = new ReviewAdapter([recoveryPlan, startTask, writeSum(goodSum), readSum, verifySum, 'Stopped.'], 'clean', async () => {
+    if (edits++ === 0) await writeFile(join(cwd, codePath), badSum)
+  })
+  const fixture = await bootReviewFixture(adapter)
+  cwd = fixture.host.workspaceCwd
+  const state = await fixture.send()
+  expect(state.reviews[0]?.verdict).toBe('uncertain')
+  expect(state.tasks[0]?.status).toBe('waiting_input')
+  expect(state.plans[0]?.steps[0]?.evidence).toBeUndefined()
+  for (const request of adapter.reviews) expect(JSON.stringify(request.messages)).not.toContain('a - b')
+}, 90_000)
+
+it('cancels Standard review children and leaves no background execution or verification receipt', async () => {
+  const adapter = new ReviewAdapter([recoveryPlan, startTask, writeSum(goodSum), readSum, verifySum], 'clean', async (signal) => {
+    if (signal && !signal.aborted) await new Promise<void>((resolve) => {
+      signal.addEventListener('abort', () => { resolve() }, { once: true })
+    })
+  })
+  const { host, sessionId, projects, id } = await bootReviewFixture(adapter)
+  const first = submitProjectFixture(host, sessionId, 'Produce a checked sum.')
+  await first.accepted
+  await expect.poll(() => adapter.reviews.length, { timeout: 25_000 }).toBe(5)
+  host.ctx.sessionController.cancel({ sessionId })
+  await first.settled
+  await host.ctx.agents.get(sessionId)!.whenIdle()
+  await expect.poll(() => projects.readProject(id)?.runs.every(run => run.endedAt !== undefined), { timeout: 10_000 }).toBe(true)
+  const state = projects.readProject(id)!
+  expect(state.tasks[0]?.status).toBe('cancelled')
+  expect(state.reviews).toHaveLength(0)
+  expect(state.runs.slice(1).every(run => run.status === 'cancelled')).toBe(true)
+  expect(state.plans[0]?.steps[0]?.evidence).toBeUndefined()
+  expect(state.operations).toHaveLength(1)
+}, 90_000)
+
+it('renders Standard review rounds in BeUI with keyboard navigation, zoom and both themes', async () => {
+  const adapter = new ReviewAdapter([recoveryPlan, startTask, writeSum(badSum), readSum, verifySum,
+    writeSum(goodSum), readSum, verifySum, 'Done.'], 'repair')
+  const { host, send } = await bootReviewFixture(adapter)
+  const state = await send()
+  expect(state.reviews.map(item => item.verdict)).toEqual(['needs-fix', 'pass'])
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const evidence = process.env.PCS_REVIEW_EVIDENCE_PATH
+  if (evidence) await mkdir(evidence, { recursive: true })
+  for (const locale of ['en-US', 'zh-CN'] as const) {
+    const zh = locale === 'zh-CN'
+    const page = await browser.newPage({ locale, viewport: { width: 1440, height: 920 }, colorScheme: zh ? 'dark' : 'light',
+      reducedMotion: zh ? 'reduce' : 'no-preference' })
+    const errors: string[] = []
+    page.on('pageerror', (error) => { errors.push(error.message) })
+    page.on('console', (item) => { if (item.type() === 'error') errors.push(item.text()) })
+    await page.goto(host.authenticatedUrl)
+    await page.getByRole('button', { name: zh ? '看板' : 'Board', exact: true }).click()
+    const card = page.locator('[data-project-task]').filter({ hasText: 'Save the deliverable' })
+    await card.click()
+    const dialog = page.getByRole('dialog', { name: 'Save the deliverable' })
+    const latest = dialog.getByRole('button', { name: zh ? /第 2 轮.*评审通过/ : /Round 2.*Review passed/ })
+    const older = dialog.getByRole('button', { name: zh ? /第 1 轮.*需要修复/ : /Round 1.*Fixes required/ })
+    await latest.waitFor()
+    expect(await latest.getAttribute('aria-expanded')).toBe('true')
+    await older.focus()
+    await page.keyboard.press('Enter')
+    await expect.poll(() => latest.getAttribute('aria-expanded')).toBe('false')
+    const active = dialog.getByRole('region', { name: zh ? /第 1 轮/ : /Round 1/ })
+    await active.getByText('The total is wrong', { exact: true }).waitFor()
+    const disclosure = active.locator('summary')
+    await disclosure.focus()
+    await page.keyboard.press('Space')
+    await active.getByText(state.reviews[0]!.diffHash, { exact: true }).waitFor()
+    for (const [width, zoom] of [[1440, 1], [390, 1], [780, 2]] as const) {
+      await page.setViewportSize({ width, height: 920 })
+      await page.evaluate((value) => { document.documentElement.style.zoom = String(value) }, zoom)
+      await page.evaluate(() => document.fonts.ready.then(() => undefined))
+      const region = dialog.getByRole('region', { name: 'Save the deliverable', exact: true })
+      await region.evaluate((element) => { element.scrollTop = 0 })
+      await expect.poll(() => dialog.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        return rect.left >= -1 && rect.right <= window.innerWidth + 1 && rect.bottom <= window.innerHeight + 1
+          && element.scrollWidth <= element.clientWidth + 1 && document.documentElement.scrollWidth <= window.innerWidth + 1
+      }), { timeout: 5000 }).toBe(true)
+      expect(await region.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true)
+      await expect.poll(async () => {
+        const [upper, lower, panel] = await Promise.all([latest.boundingBox(), older.boundingBox(), active.boundingBox()])
+        if (!upper || !lower || !panel) return false
+        const gap = (lower.y - upper.y - upper.height) / zoom
+        const inset = (panel.y - lower.y - lower.height) / zoom
+        return gap >= 0 && gap < 20 && Math.abs(inset) <= 2 && upper.height / zoom >= 44 && lower.height / zoom >= 44
+          && active.evaluate(element => element.scrollHeight <= element.clientHeight + 2)
+      }, { timeout: 5000 }).toBe(true)
+      if (evidence) await page.screenshot({ path: join(evidence, 'standard-' + locale + '-' + String(width) + '.png'), animations: 'disabled' })
+    }
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({ state: 'hidden' })
+    await expect.poll(() => card.evaluate(element => document.activeElement === element)).toBe(true)
+    expect(errors).toEqual([])
+    await page.close()
+  }
+}, 150_000)
 
 it('requires review only for the effective plan after queued edits and removal', async () => {
   const entered = Promise.withResolvers<undefined>()

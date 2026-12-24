@@ -243,9 +243,12 @@ export function ProjectWorkbench({
       const target = entry.sessionId === undefined ? undefined : eventTarget(entry.sessionId)
       const reference: WorkbenchEvent['reference'] = task !== undefined ? { kind: 'task', id: task.id }
         : target === undefined ? undefined : { kind: 'session', session: target, ...(entry.seq === undefined ? {} : { seq: entry.seq }) }
+      const review = entry.action === 'review.reported'
+      const summary = review && (entry.detail === 'pass' || entry.detail === 'needs-fix' || entry.detail === 'uncertain')
+        ? t(`codeReviewVerdict.${entry.detail}`) : entry.detail
       return {
-        id: entry.id, at: entry.at, recordedAt: entry.at, kind: entry.kind, title: entry.action,
-        ...(entry.detail === undefined ? {} : { summary: entry.detail }),
+        id: entry.id, at: entry.at, recordedAt: entry.at, kind: entry.kind, title: review ? t('boardCodeReview') : entry.action,
+        ...(summary === undefined ? {} : { summary }),
         ...(entry.sessionId === undefined ? {} : { from: entry.sessionId }),
         ...(reference === undefined ? {} : { reference }),
         ...(entry.severity === undefined ? {} : { severity: entry.severity }),

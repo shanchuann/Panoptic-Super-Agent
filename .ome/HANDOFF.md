@@ -4,7 +4,9 @@
 
 A-001 与 U-005 的恢复和查证已随 #156 和 #158 合入。[真实模型复验](evidence/A-001/provider.md)区分规则、模型独立分类与产品建议。修订后规则在原样本和新增样本各命中 20/20，独立模型严格匹配 17/20。权限不清和意图不明的产品用例都进入[待判断](evidence/U-005/live-advice.json)，零派发。Windows 实际沙箱只支持部分强制，[固定测试](evidence/U-005/inspection.md)在启动命令前拒绝。
 
-当前在 #157 核对[自动代码评审 Standard](evidence/Q-001/README.md)。真实模型使用本机 PCS Web 的 OpenCode Go 引用。默认 headless 未挂载凭据服务，不能据此判断 Web 不可用。合并采用[本地验收](CI-POLICY.md)，保留[恢复](evidence/A-001/recovery.md)和[只读沙箱](evidence/U-005/inspection.md)的执行约束。外部 CLI 写入保持关闭。M5 按预注册排在本机阶段 III，历史记录 0/18 保持原样。
+[自动代码评审 Standard](evidence/Q-001/README.md) 随 #157 进入项目验证路径。每项写入任务按已有账本、版本和内容摘要冻结补丁，并行查找，逐项独立核查。需要判断时在原收件箱答复，复核通过前无法完成任务。真实模型使用本机 PCS Web 的 OpenCode Go 引用。默认 headless 未挂载凭据服务，不能据此判断 Web 不可用。合并采用[本地验收](CI-POLICY.md)，保留[恢复](evidence/A-001/recovery.md)和[只读沙箱](evidence/U-005/inspection.md)的执行约束。外部 CLI 写入保持关闭。M5 按预注册排在本机阶段 III，历史记录 0/18 保持原样。
+
+下一项为 C-003 的线程、未读与点名、授权范围内的筛选和本地成员管理。#143 及其后续 #146 的工作区导航、BeUI 和只读 peer 工作要分别核对。设计依据为只读设计分支的工作台第 16 节、C-003 任务卡及 DEC-50。模板与室内文件共享在阶段 II，未经强制隔离的外部 CLI 不获得写入或命令权限。
 
 ## 首版合入记录
 

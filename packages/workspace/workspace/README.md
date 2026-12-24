@@ -9,6 +9,8 @@ The `workspace` plugin owns the deployment defaults for project execution. Set `
 
 English | [中文](README.zh.md)
 
+The project stores review rounds with their task, author Run, scoped write receipts, file digests and rule version. `automaticCodeReview` defaults to true. Each task admits up to `maxReviewRounds` (3) rounds. Each request accepts up to `maxReviewBytes` (131,072) bytes of frozen evidence. A reviewer gets one model step from the author's budget and no tool authority. Reviewer Runs have their own identities and never use author retries. An incomplete round at the step or duration limit retains its report and stops the Run. Filter `listCodeReviews` by task, base commit or diff hash.
+
 ## Summary
 
 Use this package to keep an ordered, persistent list of project directories and the sessions run in each directory. Hosts can build project sidebars, hide sessions from grouping without deleting their histories, and remove projects without deleting folders, files, or sessions. Re-adding a removed directory creates a fresh project; an existing project's sessions stay grouped when its directory disappears. Choose it for GUI or host workflows that need durable project grouping; it is invisible to models and adds no prompt or request-context cost, but requires session persistence and storage backends.

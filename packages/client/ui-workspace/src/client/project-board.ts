@@ -24,6 +24,7 @@ export interface BoardCard {
   criteria: readonly string[]
   evidenceCount: number
   artifacts: readonly Artifact[]
+  reviews: NonNullable<WorkspaceProjectGraph['reviews']>
   runs: readonly Run[]
   latestRun: Run | undefined
   durationSeconds: number | undefined
@@ -82,10 +83,11 @@ export function buildProjectBoard(data: WorkspaceProjectGraph | undefined, now: 
     const end = latestRun?.endedAt ?? (latestRun?.status === 'running' ? now : undefined)
     const durationSeconds = latestRun?.startedAt === undefined || end === undefined
       ? undefined : Math.max(0, Math.floor((end - latestRun.startedAt) / 1000))
+    const history = data.reviews?.filter(item => item.taskId === task.id && item.id !== task.review?.id) ?? []
     const card: BoardCard = { task: { ...task, id: task.id, status: task.status }, position,
       criteria: task.criteria ?? (task.acceptance ? [task.acceptance] : []),
       evidenceCount: task.evidenceCount ?? (task.evidence === undefined ? 0 : 1),
-      artifacts: taskArtifacts, runs, latestRun, durationSeconds }
+      reviews: task.review ? [task.review, ...history] : history, artifacts: taskArtifacts, runs, latestRun, durationSeconds }
     byTask.set(task.id, card)
     columns[columnOf[task.status]].push(card)
   })

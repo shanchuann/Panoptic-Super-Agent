@@ -101,6 +101,26 @@ export interface WorkspaceChanges {
    */
   untrack?(sessionId: SessionId): void
   /**
+   * Read the commit captured before tools ran in the current turn.
+   * @param sessionId - live author Session.
+   * @returns the commit, or undefined when no baseline is available.
+   */
+  reviewBase(sessionId: SessionId): Promise<string | undefined>
+  /**
+   * Compare only the ledger's named writes against the pinned commit before verification.
+   * @param sessionId - live author Session.
+   * @param baseCommit - full commit id at the start of the first attempt.
+   * @param paths - workspace-relative targets of committed file writes.
+   * @param signal - cancels the bounded file and instruction reads.
+   * @returns scoped text hunks and committed instructions, or undefined without a live repository.
+   * @throws when a target cannot be read completely and safely.
+   */
+  freezeReview(sessionId: SessionId, baseCommit: string, paths: readonly string[], signal: AbortSignal): Promise<{
+    baseCommit: string
+    instructions: Array<{ path: string; content: string }>
+    files: Array<{ path: string; digest: string; diff: Extract<WorkspaceFileDiff, { kind: 'text' }> }>
+  } | undefined>
+  /**
    * The summary announced by one `workspace/changes` event.
    * @param sessionId - the Session that appended the event.
    * @param seq - the event's sequence number.

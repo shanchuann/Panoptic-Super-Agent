@@ -31,7 +31,7 @@ export { realpathNormalize } from './paths.ts'
 export { projectDecisionInput, projectPlanInput } from './projects.ts'
 export { routeTask, skills, type Skill } from './roles.ts'
 export { ProjectCommandError } from './project-model.ts'
-export { codeReviewVerdict, rankCodeReviewFindings } from './project-model.ts'
+export { codeReviewVerdict, rankCodeReviewFindings, STANDARD_REVIEW_LENSES } from './project-model.ts'
 export type { ProjectReviewCandidate, ProjectReviewFinding } from './project-model.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */
@@ -177,7 +177,11 @@ export interface Config {
   readonly maxRoutingAdviceMs?: number
   /** Total attempts per task ID, including the first. Defaults to 3. */
   readonly maxRetriesPerTask?: number
-  /** Automatically run Standard code review after Worker file writes. Defaults to true. */
+  /** Maximum automatic review rounds per task, including repairs. Defaults to 3. */
+  readonly maxReviewRounds?: number
+  /** Maximum UTF-8 bytes of frozen evidence per review request. Defaults to 128 KiB. */
+  readonly maxReviewBytes?: number
+  /** Automatically review code writes before task verification. Defaults to true. */
   readonly automaticCodeReview?: boolean
 }
 
@@ -186,7 +190,9 @@ const projectLimits = z.object({
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
   maxRoutingAdviceMs: z.int().positive().max(2_147_483_647).default(30_000).describe('Maximum milliseconds for one routing suggestion within the project time limit.'),
   maxRetriesPerTask: z.int().positive().default(3).describe('Total Run attempts per task ID, including the first.'),
-  automaticCodeReview: z.boolean().default(true).describe('Run the Standard automatic code review after Worker file writes.'),
+  maxReviewRounds: z.int().positive().default(3).describe('Automatic review rounds per task, including repairs.'),
+  maxReviewBytes: z.int().positive().default(131072).describe('Maximum bytes of frozen evidence per review request.'),
+  automaticCodeReview: z.boolean().default(true).describe('Review code writes before task verification.'),
 }).prefault({})
 
 /**

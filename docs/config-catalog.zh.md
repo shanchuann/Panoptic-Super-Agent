@@ -4687,7 +4687,11 @@ export interface Config {
   readonly maxRoutingAdviceMs?: number
   /** Total attempts per task ID, including the first. Defaults to 3. */
   readonly maxRetriesPerTask?: number
-  /** Automatically run Standard code review after Worker file writes. Defaults to true. */
+  /** Maximum automatic review rounds per task, including repairs. Defaults to 3. */
+  readonly maxReviewRounds?: number
+  /** Maximum UTF-8 bytes of frozen evidence per review request. Defaults to 128 KiB. */
+  readonly maxReviewBytes?: number
+  /** Automatically review code writes before task verification. Defaults to true. */
   readonly automaticCodeReview?: boolean
 }
 ```

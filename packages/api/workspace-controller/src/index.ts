@@ -117,6 +117,9 @@ export class WorkspaceController extends TypertRemoteService {
     const reviews = state?.reviews.toReversed().map(review => ({
       id: review.id, taskId: review.taskId, round: review.round, reviewLevel: review.reviewLevel,
       state: review.state, verdict: review.verdict, baseCommit: review.baseCommit, diffHash: review.diffHash,
+      rulesVersion: review.rulesVersion, rejectedCount: review.candidates.filter(item => item.verification === 'rejected').length,
+      ...(review.inspected === undefined ? {} : { inspected: review.inspected }),
+      ...(review.resolution ? { resolution: review.resolution.answer } : {}),
       files: review.files, reviewerCount: review.reviewers.filter(item => item.role === 'reviewer').length,
       verifierCount: review.reviewers.filter(item => item.role === 'verifier').length, findings: review.findings,
       elapsedMs: review.elapsedMs, usage: review.usage, createdAt: review.createdAt,
@@ -126,7 +129,9 @@ export class WorkspaceController extends TypertRemoteService {
     const byStep = new Map(tasks.filter(task => task.plan?.revision === plan?.revision && task.plan !== undefined)
       .map(task => [task.plan?.step, task]))
     const taskFields = (task: typeof tasks[number]) => {
-      const review = latestReview.get(task.id)
+      const latest = latestReview.get(task.id)
+      const review = latest && task.status !== 'done' && state?.reviews.findLast(item => item.taskId === task.id)?.scopeHash
+        !== projects.reviewScope(workspaceId, task.id)?.scopeHash ? { ...latest, stale: true } : latest
       return {
         id: task.id, status: task.status, ...(task.runId === undefined ? {} : { runId: task.runId }),
         ...(task.routing ? { routing: task.routing } : {}),
@@ -160,7 +165,9 @@ export class WorkspaceController extends TypertRemoteService {
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
       ...(state === undefined || tasks.length === 0 ? {} : {
-        runs: state.runs.map(({ id, taskId, status, executor, startedAt, endedAt, reason, artifactIds, steps: count }) => ({
+        runs: state.runs.filter(run => !run.review).map(({
+          id, taskId, status, executor, startedAt, endedAt, reason, artifactIds, steps: count,
+        }) => ({
           ...(count === undefined ? {} : { steps: count }),
           id, taskId, status, executor, startedAt, ...(endedAt === undefined ? {} : { endedAt }),
           ...(reason === undefined ? {} : { reason }),

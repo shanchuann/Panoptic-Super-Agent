@@ -7,6 +7,8 @@ kind: "package-reference"
 
 English | [中文](README.zh.md)
 
+For in-turn verification, `reviewBase` waits for the initial commit capture. `freezeReview` reads named workspace files and instructions committed in that baseline. An ignored, redirected, changed or unreadable target rejects the snapshot. The caller checks the same scope again before using a verdict.
+
 ## Summary
 
 This plugin summarizes which files each top-level turn changed, with per-file line counts, and serves each listed file's turn-start and turn-end comparison. Git snapshots of the working tree at turn start and turn end are diffed; every file a file tool edits is copied whole before its first edit and again at turn end, covering the files git does not. Without a repository or git, only file-tool edits are listed. The Session log receives one `workspace/changes` event naming the turn; summaries and comparisons stay on the Host until the Session is disposed. The Web changed-files card renders them.

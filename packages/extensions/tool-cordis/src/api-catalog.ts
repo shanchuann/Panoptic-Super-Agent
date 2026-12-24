@@ -4096,6 +4096,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'sessionId', description: 'delegated Session identity previously passed to `track`.' }],
       },
       {
+        signature: 'reviewBase(sessionId: SessionId): Promise<string | undefined>',
+        description: 'Read the commit captured before tools ran in the current turn.',
+        parameters: [{ name: 'sessionId', description: 'live author Session.' }],
+        returns: 'the commit, or undefined when no baseline is available.',
+      },
+      {
+        signature: 'freezeReview(sessionId: SessionId, baseCommit: string, paths: readonly string[], signal: AbortSignal): Promise<{ baseCommit: string instructions: Array<{ path: string; content: string }> files: Array<{ path: string; digest: string; diff: Extract<WorkspaceFileDiff, { kind: \'text\' }> }> } | undefined>',
+        description: 'Compare only the ledger\'s named writes against the pinned commit before verification.',
+        parameters: [{ name: 'sessionId', description: 'live author Session.' }, { name: 'baseCommit', description: 'full commit id at the start of the first attempt.' }, { name: 'paths', description: 'workspace-relative targets of committed file writes.' }, { name: 'signal', description: 'cancels the bounded file and instruction reads.' }],
+        returns: 'scoped text hunks and committed instructions, or undefined without a live repository.',
+        throws: ['when a target cannot be read completely and safely.'],
+      },
+      {
         signature: 'summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined',
         description: 'The summary announced by one `workspace/changes` event.',
         parameters: [{ name: 'sessionId', description: 'the Session that appended the event.' }, { name: 'seq', description: 'the event\'s sequence number.' }],
@@ -7044,16 +7057,28 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProjectionSnapshot {\n    asOfSeq: SessionSeqCursor;\n    values: Partial<SessionProjectionMap>;\n}',
   },
   {
+    name: 'ProjectOperation',
+    declaration: 'export type ProjectOperation = z.infer<typeof operation>;',
+  },
+  {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview>;\n    listCodeReviews(id: WorkspaceId, taskId?: ProjectTaskId): readonly ProjectCodeReview[];\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    hasGrantedTeamFullAccess(id: WorkspaceId, member: SessionId): boolean;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: s /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {\n        scopeHash: string;\n        writes: ProjectOperation[];\n        baseCommit: string | undefined;\n    } | undefined;\n    startReviewRun(id: WorkspaceId, parentRunId: ProjectRunId, child: SessionId, role: \'reviewer\' | \'verifier\', lens: string, diffHash: string): Promise<ProjectRun>;\n    async finishReviewRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, steps: 0 | 1): Promise<void>;\n    recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview>;\n    listCodeReviews(id: WorkspaceId, taskId?: ProjectTaskId): readonly ProjectCodeReview[];\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: Works /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectRouting',
     declaration: 'export type ProjectRouting = z.infer<typeof routing>;',
   },
   {
+    name: 'ProjectRun',
+    declaration: 'export type ProjectRun = z.infer<typeof run>;',
+  },
+  {
     name: 'ProjectRunId',
     declaration: 'export type ProjectRunId = Branded<\'ProjectRunId\'>;',
+  },
+  {
+    name: 'ProjectRunOutcome',
+    declaration: 'export type ProjectRunOutcome = Exclude<ProjectRun[\'status\'], \'queued\' | \'provisioning\' | \'running\' | \'paused\'>;',
   },
   {
     name: 'ProjectRunStatus',
@@ -9489,7 +9514,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceProjectGraphReview',
-    declaration: 'export interface WorkspaceProjectGraphReview {\n    readonly id: string;\n    readonly taskId: ProjectTaskId;\n    readonly round: number;\n    readonly reviewLevel: \'standard\';\n    readonly state: string;\n    readonly verdict: \'pass\' | \'needs-fix\' | \'uncertain\';\n    readonly baseCommit: string;\n    readonly diffHash: string;\n    readonly files: readonly string[];\n    readonly reviewerCount: number;\n    readonly verifierCount: number;\n    readonly findings: readonly {\n        readonly id: string;\n        readonly severity: string;\n        readonly origin: string;\n        readonly confidence: string;\n        readonly file: string;\n        readonly line: number | null;\n        readonly title: string;\n        readonly evidence: string;\n        readonly impact: string;\n        readonly suggestion: string;\n        readonly lens: string;\n        readonly verification: string;\n        readonly status: string;\n    }[];\n    readonly elapsedMs: number;\n    readonly usage: {\n        readonly calls: number;\n        readonly inputTokens: number;\n        readonly outputTokens: number;\n    };\n    readonly createdAt: number;\n}',
+    declaration: 'export interface WorkspaceProjectGraphReview {\n    readonly id: string;\n    readonly taskId: ProjectTaskId;\n    readonly round: number;\n    readonly reviewLevel: \'standard\';\n    readonly rulesVersion?: string;\n    readonly inspected?: readonly string[];\n    readonly rejectedCount?: number;\n    readonly resolution?: string;\n    readonly stale?: boolean;\n    readonly state: string;\n    readonly verdict: \'pass\' | \'needs-fix\' | \'uncertain\';\n    readonly baseCommit: string;\n    readonly diffHash: string;\n    readonly files: readonly string[];\n    readonly reviewerCount: number;\n    readonly verifierCount: number;\n    readonly findings: readonly {\n        readonly id: string;\n        readonly severity: \'blocker\' | \'major\' | \'minor\' | \'nit\';\n        readonly origin: \'introduced\' | \'pre-existing\';\n        readonly confidence: \'high\' | \'medium\' | \'low\';\n        readonly file: string;\n        readonly line: number | null;\n        readonly title: string;\n        readonly evidence: string;\n        readonly impact: string;\n        readonly suggestion: string;\n        readonly lens: string;\n        readonly lenses?: readonly string[] | undefined;\n        readonly verification: \'confirmed\' | \'rejected\' | \'uncertain\';\n        readonly status: \'open\' | \'fixed\' | \'dismissed\';\n    }[];\n    readonly elapsedMs: number;\n    readonly usage: {\n        readonly calls: number;\n        readonly inputTokens: number;\n        readonly outputTokens: number;\n        readonly cachedTokens?: number | undefine /* …truncated — full shape in source */',
   },
   {
     name: 'WorkspaceProjectGraphTask',

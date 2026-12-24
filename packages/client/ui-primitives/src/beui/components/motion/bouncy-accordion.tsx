@@ -53,6 +53,8 @@ export type BouncyAccordionClassNames = {
 export interface BouncyAccordionProps {
   /** Rows to render, each with an id, title and optional description. */
   items: BouncyAccordionItem[];
+  /** Turn off layout projection for long, independently scrolling panels. */
+  layoutMotion?: boolean;
   /** Id of the open item, or null for none, for controlled use. */
   value?: string | null | undefined;
   /** Id of the item open at first when uncontrolled. Default: null */
@@ -187,7 +189,7 @@ function BouncyAccordionRow({
 
   return (
     <motion.div
-      layout="position"
+      layout={reduce ? false : "position"}
       initial={false}
       style={{ marginTop: separatedFromPrevious ? 12 : 0 }}
       transition={rowTransition}
@@ -305,6 +307,7 @@ function BouncyAccordionRow({
 
 export function BouncyAccordion({
   items,
+  layoutMotion = true,
   value,
   defaultValue = null,
   onValueChange,
@@ -312,7 +315,8 @@ export function BouncyAccordion({
   className,
   classNames,
 }: BouncyAccordionProps) {
-  const reduce = useReducedMotion();
+  const prefersReducedMotion = useReducedMotion();
+  const reduce = !layoutMotion || prefersReducedMotion;
   const baseId = useId();
   const [activeValue, setActiveValue] = useControllableAccordionValue({
     value,

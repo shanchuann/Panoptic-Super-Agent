@@ -212,6 +212,11 @@ export interface WorkspaceProjectGraphReview {
   readonly taskId: ProjectTaskId
   readonly round: number
   readonly reviewLevel: 'standard'
+  readonly rulesVersion?: string
+  readonly inspected?: readonly string[]
+  readonly rejectedCount?: number
+  readonly resolution?: string
+  readonly stale?: boolean
   readonly state: string
   readonly verdict: 'pass' | 'needs-fix' | 'uncertain'
   readonly baseCommit: string
@@ -221,9 +226,9 @@ export interface WorkspaceProjectGraphReview {
   readonly verifierCount: number
   readonly findings: readonly {
     readonly id: string
-    readonly severity: string
-    readonly origin: string
-    readonly confidence: string
+    readonly severity: 'blocker' | 'major' | 'minor' | 'nit'
+    readonly origin: 'introduced' | 'pre-existing'
+    readonly confidence: 'high' | 'medium' | 'low'
     readonly file: string
     readonly line: number | null
     readonly title: string
@@ -231,11 +236,17 @@ export interface WorkspaceProjectGraphReview {
     readonly impact: string
     readonly suggestion: string
     readonly lens: string
-    readonly verification: string
-    readonly status: string
+    readonly lenses?: readonly string[] | undefined
+    readonly verification: 'confirmed' | 'rejected' | 'uncertain'
+    readonly status: 'open' | 'fixed' | 'dismissed'
   }[]
   readonly elapsedMs: number
-  readonly usage: { readonly calls: number; readonly inputTokens: number; readonly outputTokens: number }
+  readonly usage: {
+    readonly calls: number
+    readonly inputTokens: number
+    readonly outputTokens: number
+    readonly cachedTokens?: number | undefined
+  }
   readonly createdAt: number
 }
 
