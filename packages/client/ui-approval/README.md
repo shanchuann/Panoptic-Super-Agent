@@ -10,6 +10,8 @@ English | [中文](README.zh.md)
 
 Browser approval presentation over the Agent-scoped Remote Event waterfall. The plugin publishes each pending request through `ctx.uiSession`, takes over the Conversation composer, optionally renders correlated Tool detail, and returns the user's decision to the waiting Host request. In PCS member history, the same card presents only project operation requests marked by the Host. It offers one-time approval or rejection.
 
+The panel matches tool-call details only within the Session that requested approval. Member requests shown in the Lead view keep their original approval identity.
+
 ## Table of Contents
 
 - [Model Experience](#model-experience)

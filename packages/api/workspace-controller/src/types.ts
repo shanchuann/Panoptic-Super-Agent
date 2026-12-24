@@ -8,7 +8,7 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, SessionActivity, WorkspaceId,
-  ProjectTeamCommand, WorkspaceProjectRecovery,
+  ProjectRoomView, ProjectTeamCommand, WorkspaceProjectRecovery,
 } from '@deepseek-ai/dsh-workspace/types'
 
 /** Wire request for a collaboration command in one project. */
@@ -261,6 +261,8 @@ export interface WorkspaceProjectGraphPending {
 
 /** Project state projected onto the workspace graph. */
 export interface WorkspaceProjectGraph {
+  /** Present only on the local owner's connection when collaboration is enabled. */
+  readonly room?: ProjectRoomView
   readonly revision?: number
   readonly sourceSeq?: number
   readonly goal?: string

@@ -20,7 +20,8 @@ import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize }
 import { workspaceDomainSpec } from './spec.ts'
 import { ProjectRegistry } from './projects.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
-import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
+import { registeredAgents } from './peer-adapters.ts'
+import type { LocalRoomAgent, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
 
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
@@ -238,6 +239,24 @@ export class WorkspaceRegistry extends Service {
   constructor(ctx: Context, config: Config = {}, now: () => number = Date.now) {
     super(ctx, 'workspaceRegistry')
     this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), projectLimits.parse(config), now)
+  }
+
+  /**
+   * Read the selected room's local registrations without opening a Session.
+   * @param workspaceId - Owner-selected project.
+   * @param signal - Current room lifetime.
+   * @returns Public labels and registration states, or null on a local read failure.
+   */
+  async roomAgents(workspaceId: WorkspaceId, signal: AbortSignal): Promise<readonly LocalRoomAgent[] | null> {
+    signal.throwIfAborted()
+    if (!this.entities.has(workspaceId)) return []
+    try {
+      return await registeredAgents(workspaceId, signal)
+    } catch (error: unknown) {
+      signal.throwIfAborted()
+      this.ctx.logger.warn('Could not read local room registrations (%s)', error instanceof Error ? error.name : 'unknown')
+      return null
+    }
   }
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */

@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-settings-general
 
+The PCS settings rail wraps long category names. On phones the categories scroll horizontally while the selected section scrolls vertically.
+
 English | [中文](README.zh.md)
 
 ## Summary

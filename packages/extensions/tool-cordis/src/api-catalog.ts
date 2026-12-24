@@ -2311,9 +2311,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the live Agent or the stable Session-domain failure.',
       },
       {
-        signature: '@Remote(\'workbenchRecords\') workbenchRecords(workspaceId: WorkspaceId, signal: AbortSignal): SessionWorkbenchRecords | null',
+        signature: '@Remote(\'workbenchRecords\') async workbenchRecords(request: { workspaceId: WorkspaceId; entering: boolean }, signal: AbortSignal): Promise<SessionWorkbenchRecords | null>',
         description: 'Read existing project audit and member evidence without resuming a Session.',
-        parameters: [{ name: 'workspaceId', description: 'Project selected in the enabled collaboration workbench.' }, { name: 'signal', description: 'Browser read lifetime.' }],
+        parameters: [{ name: 'request', description: 'Selected project and whether this is the first read on room entry.' }, { name: 'signal', description: 'Browser read lifetime.' }],
         returns: 'The latest project records, or null when collaboration is unavailable.',
       },
       {
@@ -4264,6 +4264,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'async roomAgents(workspaceId: WorkspaceId, signal: AbortSignal): Promise<readonly LocalRoomAgent[] | null>',
+        description: 'Read the selected room\'s local registrations without opening a Session.',
+        parameters: [{ name: 'workspaceId', description: 'Owner-selected project.' }, { name: 'signal', description: 'Current room lifetime.' }],
+        returns: 'Public labels and registration states, or null on a local read failure.',
+      },
+      {
         signature: 'async create(path: string, title?: string): Promise<Workspace>',
         description: 'Create or reuse a workspace for an existing directory. The fully qualified path is canonicalized through `fs.realpath`; a relative, nonexistent, or non-directory path rejects. Repeated calls for the same canonical path return the existing entity without changing its title. A newly created workspace is prepended to the durable registry order. Different canonical paths may share a display title.',
         parameters: [{ name: 'path', description: 'Existing directory to own, in a fully qualified path spelling.' }, { name: 'title', description: 'Display title used only when a new record is created.' }],
@@ -5794,7 +5800,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'DirectoryListing',
-    declaration: 'export interface DirectoryListing {\n    path: string;\n    home: string;\n    crumbs: DirectoryEntry[];\n    entries: DirectoryEntry[];\n    truncated: boolean;\n}',
+    declaration: 'export interface DirectoryListing {\n    path: string;\n    home: string;\n    drives?: DirectoryEntry[];\n    crumbs: DirectoryEntry[];\n    entries: DirectoryEntry[];\n    truncated: boolean;\n}',
   },
   {
     name: 'DirectoryPickerBrowseCapability',
@@ -6433,6 +6439,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type LocalizedText = string | {\n    readonly en: string;\n    readonly [locale: string]: string;\n};',
   },
   {
+    name: 'LocalRoomAgent',
+    declaration: 'export interface LocalRoomAgent {\n    readonly id: string;\n    readonly name: string;\n    readonly status: \'registered\' | \'offline\';\n}',
+  },
+  {
     name: 'LogExporterOptions',
     declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
   },
@@ -7062,7 +7072,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {\n        scopeHash: string;\n        writes: ProjectOperation[];\n        baseCommit: string | undefined;\n    } | undefined;\n    startReviewRun(id: WorkspaceId, parentRunId: ProjectRunId, child: SessionId, role: \'reviewer\' | \'verifier\', lens: string, diffHash: string): Promise<ProjectRun>;\n    async finishReviewRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, steps: 0 | 1): Promise<void>;\n    recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview>;\n    listCodeReviews(id: WorkspaceId, taskId?: ProjectTaskId): readonly ProjectCodeReview[];\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: Works /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {\n        scopeHash: string;\n        writes: ProjectOperation[];\n        baseCommit: string | undefined;\n    } | undefined;\n    startReviewRun(id: WorkspaceId, parentRunId: ProjectRunId, child: SessionId, role: \'reviewer\' | \'verifier\', lens: string, diffHash: string): Promise<ProjectRun>;\n    async finishReviewRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, steps: 0 | 1): Promise<void>;\n    recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview>;\n    listCodeReviews(id: WorkspaceId, taskId?: ProjectTaskId, snapshot?: {\n        baseCommit?: string;\n        diffHash?: string;\n    }): readonly ProjectCodeReview[];\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    roomView(id: WorkspaceId): ProjectRoomView;\n    async recordRoomAction(id: WorkspaceId, command: ProjectCommand, action: z.infer<typeof ro /* …truncated — full shape in source */',
+  },
+  {
+    name: 'ProjectRoomInvite',
+    declaration: 'export interface ProjectRoomInvite {\n    readonly position: number;\n    readonly name: string;\n    readonly role: string;\n}',
+  },
+  {
+    name: 'ProjectRoomView',
+    declaration: 'export interface ProjectRoomView {\n    readonly leadId: SessionId;\n    readonly readThrough: number;\n    readonly replies: readonly {\n        readonly position: number;\n        readonly seq: number;\n        readonly excerpt: string;\n        readonly text: string;\n        readonly at: number;\n        readonly mention?: string;\n    }[];\n    readonly mentions: readonly {\n        readonly position: number;\n        readonly member: string;\n        readonly text: string;\n        readonly at: number;\n    }[];\n    readonly invites: readonly ProjectRoomInvite[];\n    readonly removed: readonly SessionId[];\n    readonly formerNames: Readonly<Record<string, string>>;\n}',
   },
   {
     name: 'ProjectRouting',
@@ -7098,11 +7116,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectTeamCommand',
-    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'route-message\';\n    readonly text: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n};',
+    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'invite-member\';\n    readonly name: string;\n    readonly role: string;\n} | {\n    readonly kind: \'accept-invite\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'revoke-invite\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'resolve-mention\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'remove-member\';\n    readonly memberId: SessionId;\n} | {\n    readonly kind: \'read-room\';\n    readonly leadId: SessionId;\n    readonly seq: number;\n} | {\n    readonly kind: \'reply-message\';\n    readonly leadId: SessionId;\n    readonly seq: number;\n    readonly text: string;\n    readonly memberId?: SessionId;\n} | {\n    readonly kind: \'route-message\';\n    readonly text: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n};',
   },
   {
     name: 'ProjectTeamCommandResult',
-    declaration: 'export type ProjectTeamCommandResult = {\n    readonly kind: \'member-created\';\n    readonly memberId: SessionId;\n} | {\n    readonly kind: \'task-assigned\' | \'message-accepted\';\n} | {\n    readonly kind: \'task-pending\' | \'task-assigned-message-pending\' | \'rejected\';\n    readonly reason: string;\n};',
+    declaration: 'export type ProjectTeamCommandResult = {\n    readonly kind: \'member-created\';\n    readonly memberId: SessionId;\n} | {\n    readonly kind: \'task-assigned\' | \'message-accepted\' | \'room-updated\';\n} | {\n    readonly kind: \'task-pending\' | \'task-assigned-message-pending\' | \'rejected\';\n    readonly reason: string;\n};',
   },
   {
     name: 'ProjectTeamPermission',
@@ -8158,7 +8176,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionWorkbenchRecords',
-    declaration: 'export interface SessionWorkbenchRecords {\n    readonly limits: {\n        readonly maxMembers: number;\n        readonly maxTasks: number;\n    };\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
+    declaration: 'export interface SessionWorkbenchRecords {\n    readonly localAgents?: readonly LocalRoomAgent[] | null;\n    readonly limits: {\n        readonly maxMembers: number;\n        readonly maxTasks: number;\n    };\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
   },
   {
     name: 'SessionWorkbenchWriteGrantRequest',
@@ -9506,7 +9524,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceProjectGraph',
-    declaration: 'export interface WorkspaceProjectGraph {\n    readonly revision?: number;\n    readonly sourceSeq?: number;\n    readonly goal?: string;\n    readonly constraints: readonly string[];\n    readonly tasks: readonly WorkspaceProjectGraphTask[];\n    readonly runs?: readonly {\n        readonly id: ProjectRunId;\n        readonly taskId: ProjectTaskId;\n        readonly status: ProjectRunStatus;\n        readonly steps?: number;\n        readonly executor?: string;\n        readonly startedAt?: number;\n        readonly endedAt?: number;\n        readonly reason?: string;\n        readonly artifactIds?: readonly ProjectArtifactId[];\n    }[];\n    readonly artifacts?: readonly {\n        readonly id: ProjectArtifactId;\n        readonly runId: ProjectRunId;\n        readonly taskId?: ProjectTaskId;\n        readonly path: string;\n        readonly version: number;\n        readonly sha256: string;\n        readonly bytes?: number;\n        readonly status: ProjectArtifactStatus;\n    }[];\n    readonly reviews?: readonly WorkspaceProjectGraphReview[];\n    readonly decisions: readonly {\n        readonly key: string;\n        readonly value: string;\n        readonly sourceSeq: number;\n    }[];\n    readonly pending: readonly WorkspaceProjectGraphPending[];\n    readonly recovery?: WorkspaceProjectRecovery;\n}',
+    declaration: 'export interface WorkspaceProjectGraph {\n    readonly room?: ProjectRoomView;\n    readonly revision?: number;\n    readonly sourceSeq?: number;\n    readonly goal?: string;\n    readonly constraints: readonly string[];\n    readonly tasks: readonly WorkspaceProjectGraphTask[];\n    readonly runs?: readonly {\n        readonly id: ProjectRunId;\n        readonly taskId: ProjectTaskId;\n        readonly status: ProjectRunStatus;\n        readonly steps?: number;\n        readonly executor?: string;\n        readonly startedAt?: number;\n        readonly endedAt?: number;\n        readonly reason?: string;\n        readonly artifactIds?: readonly ProjectArtifactId[];\n    }[];\n    readonly artifacts?: readonly {\n        readonly id: ProjectArtifactId;\n        readonly runId: ProjectRunId;\n        readonly taskId?: ProjectTaskId;\n        readonly path: string;\n        readonly version: number;\n        readonly sha256: string;\n        readonly bytes?: number;\n        readonly status: ProjectArtifactStatus;\n    }[];\n    readonly reviews?: readonly WorkspaceProjectGraphReview[];\n    readonly decisions: readonly {\n        readonly key: string;\n        readonly value: string;\n        readonly sourceSeq: number;\n    }[];\n    readonly pending: readonly WorkspaceProjectGraphPending[];\n    readonly recovery?: WorkspaceProjectRecovery;\n}',
   },
   {
     name: 'WorkspaceProjectGraphPending',

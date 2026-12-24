@@ -42,6 +42,7 @@ const recoveryLabels = {
 } as const satisfies Record<Recovery['next'], string>
 
 interface InboxData {
+  readonly mentions: NonNullable<WorkspaceProjectGraph['room']>['mentions']
   readonly items: readonly InboxItem[]
   readonly counts: Readonly<Record<Category, number>>
   readonly total: number
@@ -111,5 +112,7 @@ export function buildProjectInbox(
   const taskState = recovery?.run === undefined ? undefined : board.byTask.get(recovery.run.taskId)?.task.status
   const staleRun = ((next === 'retry-task-after-inspection' || next === 'inspect-attempt-limit') && taskState !== 'failed')
     || (next === 'resume-task' && taskState !== 'waiting_input')
-  return { items, counts, total: items.length, updatedAt: now, recovery: next === undefined || staleRun ? undefined : recoveryLabels[next] }
+  const mentions = graph?.room?.mentions.toReversed() ?? []
+  return { items, counts, mentions, total: items.length + mentions.length, updatedAt: now,
+    recovery: next === undefined || staleRun ? undefined : recoveryLabels[next] }
 }

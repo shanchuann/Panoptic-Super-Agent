@@ -496,7 +496,7 @@ describe('Agent Teams projection events', () => {
       expect(view).toEqual({
         members: [
           { id: ROOT, name: 'lead', role: 'lead', phase: 'active' },
-          { id: CHILD, name: 'worker-a', role: 'teammate', phase: 'active' },
+          { id: CHILD, name: 'worker-a', role: 'teammate', description: 'worker', phase: 'active' },
         ],
         tasks: [
           {
@@ -520,7 +520,7 @@ describe('Agent Teams projection events', () => {
       const memberView = teamProjectionView(withMember)
       expect(memberView).not.toBe(view)
       expect(memberView.members.at(-1)).toEqual({
-        id: 'child-b', name: 'worker-b', role: 'teammate', phase: 'provisioning',
+        id: 'child-b', name: 'worker-b', role: 'teammate', description: 'worker', phase: 'provisioning',
       })
 
       const failedMember = event('team/member', {

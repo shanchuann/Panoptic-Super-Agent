@@ -266,23 +266,33 @@ export class SessionController extends TypertRemoteService {
 
   /**
    * Read existing project audit and member evidence without resuming a Session.
-   * @param workspaceId - Project selected in the enabled collaboration workbench.
+   * @param request - Selected project and whether this is the first read on room entry.
    * @param signal - Browser read lifetime.
    * @returns The latest project records, or null when collaboration is unavailable.
    */
   @Remote('workbenchRecords')
-  workbenchRecords(workspaceId: WorkspaceId, signal: AbortSignal): SessionWorkbenchRecords | null {
+  async workbenchRecords(request: { workspaceId: WorkspaceId; entering: boolean },
+    signal: AbortSignal): Promise<SessionWorkbenchRecords | null> {
     signal.throwIfAborted()
+    const { workspaceId } = request
     const principal = principalOf(this.ctx.invocation)
     const identity = this.ctx.get('projectTeamIdentity')
-    if ((principal !== undefined && principal.kind !== 'owner') || identity === undefined
-      || this.ctx.workspaceRegistry.get(workspaceId) === undefined) return null
+    if (principal !== undefined || identity === undefined || this.ctx.workspaceRegistry.get(workspaceId) === undefined) return null
     const projects = this.ctx.workspaceRegistry.projects
-    const record = projects.readProject(workspaceId)
+    let record = projects.readProject(workspaceId)
     if (record === undefined) return null
+    let localAgents: SessionWorkbenchRecords['localAgents']
+    if (request.entering) {
+      const lead = record.sessionId
+      localAgents = await this.ctx.workspaceRegistry.roomAgents(workspaceId, signal)
+      signal.throwIfAborted()
+      record = projects.readProject(workspaceId)
+      if (record?.sessionId !== lead || this.ctx.get('projectTeamIdentity') !== identity) return null
+    }
     const members = new Set(record.audit.flatMap(row => row.action === 'team-permission.selected'
       && row.sessionId === record.sessionId && row.target !== record.sessionId ? [row.target] : []))
     return workbenchRecords(record, {
+      ...localAgents === undefined ? {} : { localAgents },
       defaultPermission: projects.teamPermission(workspaceId),
       memberPermissions: Object.fromEntries([...members].map(member => [
         member, projects.teamPermission(workspaceId, brandString<SessionId>(member)),

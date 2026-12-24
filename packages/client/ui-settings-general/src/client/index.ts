@@ -194,6 +194,13 @@ export function apply(ctx: ClientContext): void {
       const shellHandle = createSettingsShellStore()
       const shellInstance = shellHandle.create()
       const shellStore: typeof shellHandle = { ...shellHandle, create: () => shellInstance }
+      const disposeSearch = ctx.on('settings/search-sections', (add) => {
+        for (const entry of ctx.slots.entries('settings.section')) {
+          const id = entry.options.id
+          const label = resolveSlotLabel(entry.options.label)
+          if (id && label) add(id, label, () => { shellInstance.actions.select(id); shellInstance.actions.open() })
+        }
+      })
       const disposeCommand = ctx.shortcuts.register({
         id: 'settings.open' as ShortcutCommandId, label: () => t('shortcut.open'), aliases: ['settings', 'preferences'],
         defaults: {
@@ -228,7 +235,7 @@ export function apply(ctx: ClientContext): void {
         },
         inject: shellInjected,
       }, SettingsRoot)
-      return () => { disposeCommand(); disposeSlot() }
+      return () => { disposeSearch(); disposeCommand(); disposeSlot() }
     }))
 
   ctx.slots.inject('settings.trigger', () =>

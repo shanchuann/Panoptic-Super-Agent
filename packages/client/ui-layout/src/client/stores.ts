@@ -24,6 +24,8 @@ type LayoutState = {
 
 type LayoutInfo = {
   sidebar: number
+  /** Width saved by an explicit navigation fold until the user resizes or exits. */
+  foldedWidth?: number
   /** Last positive frame measurement; window width bootstraps the first render. */
   viewportWidth: number
   narrowExpanded: boolean
@@ -61,7 +63,7 @@ type LayoutActions = {
   locateProjectHistory: (draft: LayoutState, position: PanelInfo['projectHistory']) => void
   retainMainPanels: (draft: LayoutState, panelIds: readonly string[]) => void
   setSidebar: (draft: LayoutState, px: number) => void
-  toggleSidebar: (draft: LayoutState) => void
+  toggleSidebar: (draft: LayoutState, expanded?: boolean) => void
   setViewportWidth: (draft: LayoutState, width: number) => void
   setRightbar: (draft: LayoutState, px: number) => void
   openRightbar: (draft: LayoutState, track: boolean, fullscreen: boolean) => void
@@ -104,14 +106,28 @@ export function createLayoutStore(): EngineStoreHandle<LayoutState, LayoutAction
       },
       setSidebar: (d, px: number) => {
         d.layoutInfo.rightbarInstant = false
+        delete d.layoutInfo.foldedWidth
         d.layoutInfo.sidebar = clampWidth(px, SIDEBAR_MIN, SIDEBAR_MAX)
       },
       // Narrow toggles flip only the override: the width preference survives
       // untouched, so re-widening restores the pre-squeeze layout.
-      toggleSidebar: (d) => {
-        d.layoutInfo.rightbarInstant = false
-        if (d.layoutInfo.viewportWidth < SIDEBAR_AUTO_COLLAPSE) d.layoutInfo.narrowExpanded = !d.layoutInfo.narrowExpanded
-        else d.layoutInfo.sidebar = d.layoutInfo.sidebar === 0 ? SIDEBAR_DEFAULT : 0
+      toggleSidebar: (d, expanded?: boolean) => {
+        const info = d.layoutInfo
+        info.rightbarInstant = false
+        const narrow = info.viewportWidth < SIDEBAR_AUTO_COLLAPSE
+        if (expanded === undefined) {
+          if (narrow) info.narrowExpanded = !info.narrowExpanded
+          else info.sidebar = info.sidebar === 0 ? info.foldedWidth ?? SIDEBAR_DEFAULT : 0
+          return
+        }
+        info.narrowExpanded = narrow && expanded
+        if (expanded) {
+          if (!info.sidebar) info.sidebar = info.foldedWidth ?? SIDEBAR_DEFAULT
+          delete info.foldedWidth
+        } else {
+          if (info.sidebar) info.foldedWidth = info.sidebar
+          info.sidebar = 0
+        }
       },
       // Crossing the breakpoint in either direction drops the override: the
       // narrow default is auto-collapsed, the wide state is the preference.

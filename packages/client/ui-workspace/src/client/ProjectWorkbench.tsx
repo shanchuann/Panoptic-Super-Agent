@@ -1,16 +1,18 @@
 /** Collaboration workbench and its project sidebar entry. */
+import { ProjectSelect } from './ProjectSelect.tsx'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionWorkbenchPermissionRequest, SessionWorkbenchRecord, SessionWorkbenchRecords, SessionWorkbenchWriteGrantRequest } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { ProjectTeamCommand, ProjectTeamCommandResult } from '@deepseek-ai/dsh-api-workspace-controller/types'
+import type { ProjectTeamCommand, ProjectTeamCommandResult, WorkspaceProjectGraph } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular,
-  Input, RiskConfirmation, SegmentedTabs, StateDot, Tag, Tooltip, UserMessageBubble,
+  Input, RiskConfirmation, SegmentedTabs, StateDot, Tag, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ArtifactList, TaskDetailDialog } from './ProjectTaskDetails.tsx'
 import type { BoardCard } from './project-board.ts'
+import { ProjectRoomMessages } from './ProjectRoomMessages.tsx'
 import { ProjectTeamCommands } from './ProjectTeamCommands.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import type { ProjectView, WorkbenchTab } from './stores.ts'
@@ -50,7 +52,7 @@ type EventReference = NonNullable<WorkbenchEvent['reference']>
 type PermissionSelection = Omit<SessionWorkbenchPermissionRequest, 'workspaceId'>
 
 type WriteGrant = Omit<SessionWorkbenchWriteGrantRequest, 'workspaceId'>
-type WorkbenchView = WorkbenchTab | 'member'
+type WorkbenchView = WorkbenchTab
 
 function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, followEvidence, grantWrite, t, close }: {
   task: WorkbenchTask
@@ -133,21 +135,55 @@ function TaskDetails({ task, card, taskLabels, memberLabels, ledger, evidence, f
   </TaskDetailDialog>
 }
 
+function RoomEntrance({ revealed, t }: { revealed: (done: boolean) => void } & PropsLocale<'projectGraph'>) {
+  const brand = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const node = brand.current
+    if (!node) return
+    const document = node.ownerDocument
+    const animations = node.getAnimations({ subtree: true })
+    if (!animations.length || document.hidden) {
+      revealed(true)
+      return
+    }
+    let active = true
+    const finish = () => { if (active) revealed(true) }
+    const visibility = () => { if (document.hidden) finish() }
+    document.addEventListener('visibilitychange', visibility)
+    void Promise.allSettled(animations.map(item => item.finished)).then(finish)
+    return () => {
+      active = false
+      document.removeEventListener('visibilitychange', visibility)
+    }
+  }, [revealed])
+  return <div className={css.entrance} role="status" data-room-entry="">
+    <div className={css.brand} ref={brand}>
+      <div className={css.wordmark} aria-hidden="true"><span>{t('roomProduct')}</span><span>{t('roomEdition')}</span></div>
+      <div className={css.roomName}>{t('workbenchRoom')}</div>
+    </div>
+    <div className={css.joining}>{t('workbenchJoining')}</div>
+  </div>
+}
+
 /** @param props - read state and actions that navigate to existing records.
  * @returns the collaboration workbench in the project conversation canvas.
  */
 export function ProjectWorkbench({
-  projectTitle, read, projectCards, projectRecords, setPermission, grantWrite, execute,
-  transcript, view, setView, history, draftTarget, addressMember, useSessionStatus, onBack, openHistory, openSession, openRecord, retry, t,
+  projectTitle, read, projectCards, projectRecords, room, setPermission, grantWrite, execute,
+  transcript, memberApproval, view, setView, history, draftTarget, addressMember, useSessionStatus,
+  onBack, openHistory, openSession, openRecord, retry, entering, t,
 }: {
+  entering?: (done: boolean) => void
   projectTitle?: string
   read: WorkbenchRead
   projectCards: ReadonlyMap<NonNullable<WorkbenchTask['projectTaskId']>, BoardCard>
   projectRecords?: SessionWorkbenchRecords
+  room?: WorkspaceProjectGraph['room']
   setPermission?: (selection: PermissionSelection, signal: AbortSignal) => Promise<void>
   grantWrite?: (request: WriteGrant, signal: AbortSignal) => Promise<void>
   execute?: (request: ProjectTeamCommand, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
   transcript: ReactNode
+  memberApproval?: PropsRuntime<'conversation.projectGraph'>['memberApproval']
   view: WorkbenchTab
   setView: (tab: WorkbenchTab) => void
   history?: { sessionId: string; close: () => void }
@@ -255,27 +291,47 @@ export function ProjectWorkbench({
       }
     }) ?? []),
   ] })
-  const members = useMemo(() => new Map(projection.members.map(item => [item.id, item.name])), [projection.members])
+  const members = useMemo(() => {
+    const identities = new Map(Object.entries(room?.formerNames ?? {}))
+    for (const item of projection.members) identities.set(item.id, item.name)
+    return identities
+  }, [projection.members, room?.formerNames])
   const tasks = useMemo(() => new Map(projection.tasks.map(item => [item.id, item.title])), [projection.tasks])
   const activeMember = members.has(member) ? member : ''
+  const completedTasks = teamTasks.filter(item => item.status === 'completed').length
   const selectedTask = teamTasks.find(task => task.id === taskId)
   const selectedCard = selectedTask?.projectTaskId === undefined ? undefined : projectCards.get(selectedTask.projectTaskId)
   const visible = feed.filter(item => (kind === '' || item.kind === kind)
     && (activeMember === '' || item.from === activeMember || item.to === activeMember))
   const lead = projection.members.find(item => item.id === projectRecords?.lead || typeof item.session === 'string'
     && item.name.toLowerCase() === 'lead')
-  const teammates = projection.members.filter(item => item !== lead)
+  const roster = projection.members.filter(item => !room?.removed.some(member => member === item.id))
+  const teammates = roster.filter(item => item !== lead)
+  const localAgents = projectRecords?.localAgents
   const inspected = history === undefined ? undefined : members.get(history.sessionId)
-  const selectedView = history === undefined ? view : 'member'
+  const selectedView = history === undefined ? view : 'lead'
   const tabs = [
     { value: 'team', label: t('workbenchChat'), id: `${viewId}-team`, panelId: `${viewId}-panel` },
-    { value: 'lead', label: t('workbenchLead'), id: `${viewId}-lead`, panelId: `${viewId}-panel` },
+    { value: 'lead', label: t('workbenchDetails'), id: `${viewId}-lead`, panelId: `${viewId}-panel` },
     { value: 'activity', label: t('workbenchActivity'), id: `${viewId}-activity`, panelId: `${viewId}-panel` },
   ] as const
   const delivered = new Set(projection.teamEvents.filter(item => item.kind === 'message' && item.title === '').map(item => item.messageId))
-  const messages = projection.teamEvents.filter(item => item.kind === 'message' && item.messageId !== undefined
-    && item.summary !== undefined && delivered.has(item.messageId))
+  const messages = projection.teamEvents.filter(item => item.kind === 'message' && item.summary !== undefined
+    && (item.messageId === undefined ? item.from !== undefined && members.has(item.from) : delivered.has(item.messageId)))
+  const chatEnd = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const lastMessage = messages.at(-1)?.id
+  useEffect(() => {
+    const end = chatEnd.current
+    if (selectedView === 'team' && follow.current && end && 'scrollIntoView' in end) end.scrollIntoView({ block: 'nearest' })
+  }, [lastMessage, selectedView, entering])
   const sessionStatuses = useSessionStatus(snapshot => snapshot)
+  const requests = teammates.flatMap((item) => {
+    if (typeof item.session !== 'object') return []
+    const request = sessionStatuses.get(item.session.childSessionId)?.pendingInteraction
+    return request?.kind === 'approval' && 'projectMemberOperation' in request && request.projectMemberOperation === true
+      ? [{ item, request }] : []
+  })
   const recipient = teammates.find(item => `@${item.name.toLowerCase()}` === draftTarget?.toLowerCase()
     && typeof item.session === 'object' && (item.phase === 'idle' || item.phase === 'running'))
   const status = read.status === 'ready' ? undefined
@@ -290,31 +346,37 @@ export function ProjectWorkbench({
       case 'unavailable': return
     }
   }
+  const toolbarContent = <ProjectToolbar leading={<>
+    <Button variant="outline" className={toolbar.button} onClick={history?.close ?? onBack}>
+      {t(history === undefined ? 'workbenchExit' : 'workbenchReturn')}
+    </Button>
+    <h1 className={toolbar.title} id={heading}>{t('workbench')}</h1>
+    {projectTitle !== undefined && <span className={toolbar.context}>{projectTitle}</span>}
+  </>} trailing={!entering && read.status !== 'unavailable' &&
+      <Button variant="outline" className={toolbar.button} onClick={openHistory}>{t('workbenchHistory')}</Button>} />
+  if (entering) return <main className={css.page} aria-labelledby={heading} aria-busy="true" data-project-workbench="">
+    {toolbarContent}
+    <RoomEntrance revealed={entering} t={t} />
+  </main>
   return <main className={css.page} aria-labelledby={heading} data-project-workbench="">
-    <ProjectToolbar leading={<>
-      <Button variant="outline" className={toolbar.button} onClick={history?.close ?? onBack}>
-        {t(history === undefined ? 'back' : 'workbenchReturn')}
-      </Button>
-      {projectTitle !== undefined && <strong className={toolbar.title}>{projectTitle}</strong>}
-    </>} trailing={read.status !== 'unavailable' && <Button variant="outline" className={toolbar.button} onClick={openHistory}>{t('workbenchHistory')}</Button>} />
+    {toolbarContent}
     <div className={css.header}>
-      <h1 id={heading}>{t('workbench')}</h1>
       <div className={css.switcher}>
         <SegmentedTabs<WorkbenchView> size="sm" value={selectedView} label={t('workbenchViews')}
-          items={history === undefined ? tabs : [...tabs, {
-            value: 'member', label: inspected ?? t('workbenchHistory'), id: `${viewId}-member`, panelId: `${viewId}-panel`,
-          }]} onChange={(next) => {
-            if (next === 'member') return
+          items={tabs} onChange={(next) => {
             setView(next)
             history?.close()
           }} />
         <Button size="sm" variant="outline" className={css.membersToggle} aria-expanded={showMembers}
           aria-controls={`${viewId}-members`} onClick={() => { setShowMembers(value => !value) }}>
-          {t('workbenchMemberCount', { count: teammates.length + 2 })}
+          {t('workbenchMemberCount', { count: teammates.length + 2 + (localAgents?.length ?? 0) })}
         </Button>
       </div>
     </div>
-    <div className={css.body} data-conversation-scroll="">
+    <div className={css.body} data-conversation-scroll="" onScroll={(event) => {
+      const el = event.currentTarget
+      if (selectedView === 'team') follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 56
+    }}>
       {status !== undefined && <div className={css.notice} role="status">
         {read.status === 'error' || read.status === 'offline' || read.status === 'unavailable'
           ? <IconWarningOutlineRegular size={16} aria-hidden="true" /> : <IconClockOutlineRegular size={16} aria-hidden="true" />}
@@ -352,7 +414,7 @@ export function ProjectWorkbench({
                   && (item.phase === 'idle' || item.phase === 'running')
                   && <Button variant="outline" size="sm" aria-label={t('workbenchMessageMember', { name: item.name })}
                     onClick={() => { void composeTo(item.name) }}>{t('workbenchMessage')}</Button>}
-                {showActivity && projectRecords !== undefined && setPermission !== undefined && item.phase === 'idle'
+                {(showActivity || selectedView === 'lead') && projectRecords !== undefined && setPermission !== undefined && item.phase === 'idle'
                   && typeof session === 'object' && <div className={css.filters}>
                   {permissionPicker(projectRecords.memberPermissions[item.id] ?? 'workspace-write', session.childSessionId,
                     t('workbenchMemberPermission', { name: item.name }))}
@@ -360,8 +422,18 @@ export function ProjectWorkbench({
               </li>
             })}
           </ul>
+          {localAgents === null && <div className={css.notice} role="status">
+            <span>{t('roomAgentsFailed')}</span>
+            <Button size="sm" variant="outline" onClick={retry}>{t('retry')}</Button>
+          </div>}
+          {localAgents && localAgents.length > 0 && <ul aria-label={t('roomLocalAgents')}>
+            {localAgents.map(agent => <li key={agent.id} className={css.row} data-peer={agent.id}>
+              <strong>{agent.name}</strong>
+              <small>{t(agent.status === 'offline' ? 'roomAgentOffline' : 'roomAgentRegistered')}</small>
+            </li>)}
+          </ul>}
           {projectRecords !== undefined && execute !== undefined && read.status === 'ready' && <ProjectTeamCommands
-            execute={execute} t={t} members={projection.members} showAssignment={showActivity}
+            execute={execute} t={t} members={roster} showAssignment={showActivity} room={room}
             defaultPermission={projectRecords.defaultPermission}
             parents={[...projectCards.values()].filter(({ task }) => task.status !== 'done' && task.status !== 'cancelled'
               && !teamTasks.some(item => item.projectTaskId === task.id)).map(({ task }) => task)} />}
@@ -376,44 +448,34 @@ export function ProjectWorkbench({
               ? t('workbenchRecipient', { name: recipient.name })
               : t(view === 'team' ? 'workbenchTeamRecipient' : 'workbenchDefaultRecipient')}</p>}
           {addressFailed && <p className={css.notice} role="alert">{t('workbenchAddressFailed')}</p>}
+          {selectedView === 'lead' && <div className={css.details}>
+            {teammates.map(item => <Button key={item.id} variant={item.id === history?.sessionId ? 'primary' : 'outline'} size="sm"
+              aria-label={t('workbenchMemberConversation', { name: item.name })} disabled={item.session === undefined} onClick={() => { if (item.session !== undefined) openSession(item.session) }}>
+              {item.name}
+            </Button>)}
+            {permissionFailed && <p role="alert">{t('workbenchPermissionFailed')}</p>}
+          </div>}
           {history !== undefined || view === 'lead' ? transcript : <>
-            {messages.length === 0 && read.status === 'ready' && <p className={css.empty}>{t('workbenchEmpty')}</p>}
-            <ol className={css.messages}>{messages.map((item) => {
-              const own = lead !== undefined && item.from === lead.id && item.title === 'project-owner'
-              const name = own ? t('workbenchYou') : item.from === lead?.id ? t('workbenchLead') : item.title
-              const to = item.to === undefined ? undefined : members.get(item.to)
-              const time = new Date(item.at)
-              return <li key={item.id} className={css.message} data-own={own || undefined}>
-                <span className={css.avatar} aria-hidden="true">{Array.from(name)[0]?.toLocaleUpperCase()}</span>
-                <div className={css.messageMain}>
-                  <div className={css.messageMeta}>
-                    <strong>{name}</strong>
-                    {to !== undefined && <span>{t('workbenchTo', { name: item.to === lead?.id ? t('workbenchLead') : to })}</span>}
-                    <time dateTime={time.toISOString()}>{time.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}</time>
-                  </div>
-                  {own ? <UserMessageBubble className={css.messageText}>{item.summary}</UserMessageBubble>
-                    : <div className={css.messageText}>{item.summary}</div>}
-                </div>
-              </li>
-            })}</ol>
+            <ProjectRoomMessages room={room} messages={messages} roster={roster} t={t} ready={read.status === 'ready'}
+              {...lead && { lead: lead.id }} {...execute && { execute }} />
+            {projection.members.filter(item => item.phase === 'running').map(item =>
+              <div className={css.notice} key={item.id} role="status"><StateDot state="ongoing" />{item.name} · {t('taskStatus.running')}</div>)}
+            <div ref={chatEnd} />
           </>}
         </section>}
         {showActivity && <section aria-label={t('workbenchFeed')}>
           <h2>{t('workbenchFeed')}</h2>
           <div className={css.filters}>
-            <label>{t('workbenchMembers')} <select value={activeMember} onChange={(event) => { setMember(event.target.value) }}>
-              <option value="">{t('workbenchAll')}</option>
-              {projection.members.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-            </select></label>
-            <label>{t('workbenchType')} <select value={kind} onChange={(event) => { setKind(event.target.value) }}>
-              <option value="">{t('workbenchAll')}</option>
-              {workbenchEventKinds.map(item => <option key={item} value={item}>{t(`workbench.event.${item}`)}</option>)}
-            </select></label>
+            <ProjectSelect label={t('workbenchMembers')} value={activeMember} onChange={setMember}
+              options={[{ value: '', label: t('workbenchAll') }, ...projection.members.map(item => ({ value: item.id, label: item.name }))]} />
+            <ProjectSelect label={t('workbenchType')} value={kind} onChange={setKind}
+              options={[{ value: '', label: t('workbenchAll') }, ...workbenchEventKinds.map(item => ({ value: item, label: t(`workbench.event.${item}`) }))]} />
           </div>
           {visible.length === 0 && <p className={css.notice}>{t('workbenchNoEvents')}</p>}
-          <ol>{visible.map((item) => {
+          <ol className={css.records}>{visible.map((item) => {
             const reference = item.reference
-            const title = item.kind === 'message' && item.title === '' ? t('workbenchDelivered') : item.title
+            const title = item.kind !== 'message' ? item.title : item.title === '' ? t('workbenchDelivered')
+              : item.from === lead?.id && item.title === 'project-owner' ? t('workbenchYou') : members.get(item.from ?? '') ?? item.title
             const date = new Date(item.at)
             const from = item.from === undefined ? undefined : members.get(item.from) ?? item.from
             const to = item.to === undefined ? undefined : members.get(item.to) ?? item.to
@@ -430,6 +492,10 @@ export function ProjectWorkbench({
         </section>}
         {showActivity && <section aria-label={t('workbenchTasks')}>
           <h2>{t('workbenchTasks')}</h2>
+          {teamTasks.length > 0 && <label className={css.progress}>
+            <small>{t('workbench.task.completed')} · {completedTasks}/{teamTasks.length}</small>
+            <progress value={completedTasks} max={teamTasks.length} />
+          </label>}
           {projectRecords !== undefined && <p className={css.notice}>
             {t('workbenchCapacity', { members: teammates.length, maxMembers: projectRecords.limits.maxMembers,
               tasks: projection.tasks.length, maxTasks: projectRecords.limits.maxTasks })}
@@ -447,6 +513,12 @@ export function ProjectWorkbench({
         </section>}
       </div>}
     </div>
+    {selectedView === 'team' && requests.length > 0 && <section className={css.approvals} aria-label={t('workbenchNeedsApproval')}>
+      {requests.map(({ item, request }) => <div key={request.key}>
+        <strong>{item.name} · {t('workbenchNeedsApproval')}</strong>
+        {memberApproval?.(request)}
+      </div>)}
+    </section>}
     {confirmation !== undefined && <RiskConfirmation open
       title={t('workbenchConfirmFullAccess')}
       description={t('workbenchFullAccessRisk')}

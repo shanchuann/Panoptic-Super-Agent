@@ -35,7 +35,7 @@ export function ConversationContent(props: ConversationContentProps) {
   const [body, setBody] = useState<HTMLDivElement | null>(null)
   const pendingInteraction = useSessionStatus(snapshot =>
     sessionId === undefined ? undefined : snapshot.get(sessionId)?.pendingInteraction)
-  const historyApproval = historyOpen && pendingInteraction?.kind === 'approval'
+  const historyApproval = workbenchHistory && pendingInteraction?.kind === 'approval'
     && 'projectMemberOperation' in pendingInteraction && pendingInteraction.projectMemberOperation === true
   const inputState = useInput(s => s)
   const cwd = useSessions(s => sessionId === undefined ? undefined : s.byId[sessionId]?.cwd)
@@ -179,7 +179,7 @@ export function ConversationContent(props: ConversationContentProps) {
 
   const composer = renderSlotChain(
     'conversation.composer',
-    { sessionId, session, pendingInteraction: historyOpen ? undefined : pendingInteraction },
+    { sessionId, session, pendingInteraction: workbenchHistory ? undefined : pendingInteraction },
     { fallback: composerBar, fallbackOnly: sessionId === undefined, overlay: true },
   )
 
@@ -188,7 +188,7 @@ export function ConversationContent(props: ConversationContentProps) {
   // on the fallback alone would leave a business-owned takeover at the content
   // end off-screen when the user is not pinned to the floor.
   const composerSeat = (
-    <div ref={seatResizeRef} className={css.composerSeat} data-composer-seat="" data-conversation-region="composer" hidden={historyOpen}>
+    <div ref={seatResizeRef} className={css.composerSeat} data-composer-seat="" data-interaction={pendingInteraction !== undefined || undefined} data-conversation-region="composer" hidden={workbenchHistory}>
       {composer}
     </div>
   )
@@ -209,15 +209,21 @@ export function ConversationContent(props: ConversationContentProps) {
           <>
             <div className={css.projectCanvas} data-project-canvas>
               {renderSlot('conversation.projectGraph', {
+                graphTranscript: clockDock => sessionId === undefined ? null
+                  : renderSlot('conversation.session', { view: 'chat', clockDock }),
+                activity: {
+                  running: session?.running === true || (session?.pendingSubmissions.length ?? 0) > 0,
+                  waiting: pendingInteraction !== undefined,
+                },
+                memberApproval: request => request.kind === 'approval' && 'projectMemberOperation' in request
+                  && request.projectMemberOperation === true
+                  ? renderSlotChain('conversation.composer', {
+                    sessionId, session: undefined, pendingInteraction: request,
+                  }) : null,
                 transcript: sessionId === undefined || (historyOpen && !workbenchHistory)
                   ? null : renderSlot('conversation.session', { view: 'chat', embeddedTranscript: true }),
               })}
             </div>
-            {sessionId === undefined || workbenchHistory ? null : (
-              <div className={css.projectHistory} data-project-history data-conversation-scroll="" hidden={!historyOpen}>
-                {renderSlot('conversation.session', { view: 'chat' })}
-              </div>
-            )}
           </>
         ) : sessionId === undefined ? null : <Views />}
         {composerSeat}

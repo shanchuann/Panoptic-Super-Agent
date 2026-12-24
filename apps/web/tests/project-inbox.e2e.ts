@@ -66,7 +66,7 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   await launcher.press('Enter')
   expect(await launcher.getAttribute('aria-current')).toBe('page')
   const inbox = page.getByRole('main', { name: 'Inbox', exact: true })
-  await inbox.getByText('Needs attention: 5', { exact: true }).waitFor()
+  await page.locator('[data-pcs-workspace-header]').getByText('Needs attention: 5', { exact: true }).waitFor()
   const groups = ['Needs review', 'Blocked', 'Waiting for input', 'Awaiting verification', 'Interrupted or failed', 'Needs judgment']
   expect(await inbox.getByRole('region').locator('h2').allTextContents()).toEqual(groups)
   await inbox.getByText('Review unsettled operations before continuing work.').waitFor()
@@ -80,13 +80,11 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   const checkVisibleGroups = async () => {
     await expect.poll(async () => {
       const last = await inbox.getByRole('region', { name: 'Interrupted or failed' }).boundingBox()
-      const input = await composer.boundingBox()
-      return last !== null && input !== null && last.y + last.height <= input.y
+      const bounds = await inbox.boundingBox()
+      return !await composer.isVisible() && last !== null && bounds !== null && last.y + last.height <= bounds.y + bounds.height + 1
     }).toBe(true)
   }
-  const readInboxRail = () => inbox.getByRole('heading', { level: 1 }).evaluate((heading) => {
-    const scroll = heading.parentElement?.parentElement
-    if (!scroll) throw new Error('Missing inbox scroll container')
+  const readInboxRail = () => inbox.locator('[data-inbox-scroll]').evaluate((scroll) => {
     return {
       width: getComputedStyle(scroll, '::-webkit-scrollbar').width,
       thumb: getComputedStyle(scroll, '::-webkit-scrollbar-thumb').backgroundColor,

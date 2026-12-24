@@ -157,6 +157,20 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
   const graphSelection = createSnapshotStore<WorkspaceId | undefined>(undefined)
   const projectView = createSnapshotStore<ProjectView | undefined>(undefined)
+  if (projectHome) ctx.effect(() => {
+    let inRoom = false
+    const stop = projectView.subscribe(() => {
+      const view = projectView.getSnapshot()
+      const next = view?.kind === 'workbench' || view?.returnTo === 'workbench'
+      if (next === inRoom) return
+      inRoom = next
+      ctx.layout.toggleSidebar(!inRoom)
+    })
+    return () => {
+      stop()
+      if (inRoom) ctx.layout.toggleSidebar(true)
+    }
+  }, 'ui-workspace: fold the sidebar during collaboration')
   const workbenchSnapshot = createSnapshotStore<WorkbenchSnapshot>(disabledWorkbench)
   const inboxCount = createSnapshotStore<ProjectInboxCount | undefined>(undefined)
   const projectCamera = createSnapshotStore<GraphCamera>(defaultGraphCamera)
@@ -219,9 +233,17 @@ export function apply(ctx: Context): void {
       }
       workbenchCtx.effect(() => {
         const refresh = (): void => { publish(source.getSnapshot()) }
+        const select = () => {
+          const view = projectView.getSnapshot()
+          workbenchCtx.projectWorkbench.selectRoom?.(view?.kind === 'workbench' || view?.returnTo === 'workbench'
+            ? view.workspaceId : undefined)
+        }
+        const stopSelection = projectView.subscribe(select)
         const unsubscribe = source.subscribe(refresh)
+        select()
         refresh()
         return () => {
+          stopSelection()
           unsubscribe()
           publish(disabledWorkbench)
         }
@@ -243,9 +265,9 @@ export function apply(ctx: Context): void {
       label: () => graphText('balanceNav'),
       inject: () => ({ hooks: { projectSelection: graphSelection } }),
     }, ProjectAccountSettings))
-    const readWorkbenchRecords = async (workspaceId: WorkspaceId, signal: AbortSignal) => {
+    const readWorkbenchRecords = async (workspaceId: WorkspaceId, signal: AbortSignal, entering: boolean) => {
       if (workbenchSession === undefined) return null
-      const result = await workbenchSession.workbenchRecords(workspaceId, signal)
+      const result = await workbenchSession.workbenchRecords({ workspaceId, entering }, signal)
       if (!result.ok) throw new Error(result.error.message)
       return result.value
     }
@@ -302,6 +324,7 @@ export function apply(ctx: Context): void {
           const result = await graphCtx.remote.workspace.projectGraph(id, signal)
           if (!result.ok && result.error.code === 'workspace/not-found') return 'unavailable' as const
           if (!result.ok) throw result.error
+          if (!signal.aborted && result.value.room) graphCtx.get('projectWorkbench')?.excludeMembers?.(id, result.value.room.removed)
           return result.value
         },
       }) }, ProjectGraph)
@@ -312,7 +335,16 @@ export function apply(ctx: Context): void {
     }, ProjectGraphZoom))
     graphCtx.slots.inject('sidebar.project.search', () => graphCtx.slots.register({
       name: 'sidebar.project.search', locale: 'projectGraph',
-      inject: () => ({ openProject: showProjectGraph }),
+      inject: () => ({
+        openProject: showProjectGraph,
+        settings: () => {
+          const rows: { id: string; label: string; onSelect: () => void }[] = []
+          graphCtx.emit('settings/search-sections', (id, label, onSelect) => { rows.push({ id, label, onSelect }) })
+          return rows
+        },
+        files: (id: SessionId, query: string, signal: AbortSignal) =>
+          graphCtx.bail('conversation/search-files', id, query, signal) ?? Promise.resolve([]),
+      }),
     }, ProjectSearch))
     graphCtx.slots.inject('sidebar.project.workbench', () => graphCtx.slots.register({
       name: 'sidebar.project.workbench', locale: 'projectGraph',

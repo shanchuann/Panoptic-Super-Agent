@@ -34,11 +34,13 @@
  * the crumbs name where the walk ended, and Open's fallback target follows
  * them.
  */
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import clsx from 'clsx'
 import {
   Breadcrumb, BreadcrumbItem, BreadcrumbList, BreadcrumbSeparator, Button,
   IconCheckOutlineRegular, IconChevronRightOutlineRegular, IconEditOutlineRegular, IconFolderCloseRegular, IconFolderOpenRegular,
+  IconChevronDownOutlineRegular, IconChevronLeftOutlineRegular, IconChevronUpOutlineRegular,
+  IconRefreshOutlineRegular, IconSearchOutlineRegular,
   IconEllipsisOutlineRegular, IconPlusOutlineRegular, Menu, MenuItemButton, Modal,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { DirectoryEntry, DirectoryListing } from '@deepseek-ai/dsh-api-remotes/client'
@@ -48,7 +50,8 @@ import css from './DirectoryBrowser.module.css'
 const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
 
 /** Intermediate path segments in the beUI breadcrumb overflow treatment. */
-function CrumbOverflow({ entries, label, disabled, navigate }: {
+function CrumbOverflow({ entries, label, disabled, navigate, drive }: {
+  drive?: string
   entries: readonly DirectoryEntry[]
   label: string
   disabled: boolean
@@ -60,7 +63,7 @@ function CrumbOverflow({ entries, label, disabled, navigate }: {
       anchor={(
         <button type="button" className={css.crumb} disabled={disabled} aria-label={label}
           aria-haspopup="menu" aria-expanded={open && !disabled} onClick={() => { setOpen(value => !value) }}>
-          <IconEllipsisOutlineRegular size={16} />
+          {drive === undefined ? <IconEllipsisOutlineRegular size={16} /> : <>{drive}<IconChevronDownOutlineRegular size={12} /></>}
         </button>
       )}>
       {entries.map(crumb => <MenuItemButton key={crumb.path} onSelect={() => {
@@ -300,6 +303,8 @@ function LevelColumn({ entries, selectedPath, busy, onPick, showHidden, filterPr
 export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen, onClose, busy, t }: DirectoryBrowserProps) {
   // Miller state: the listed level, the selected row in it, and the selected
   // folder's own listing (the right column; null while nothing is selected).
+  const [trail, setTrail] = useState<{ paths: string[]; at: number }>({ paths: [], at: -1 })
+  const [filter, setFilter] = useState('')
   const [parent, setParent] = useState<DirectoryListing | null>(null)
   const [selected, setSelected] = useState<DirectoryEntry | null>(null)
   const [child, setChild] = useState<DirectoryListing | null>(null)
@@ -436,7 +441,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
    * bounds the wait for the parent leg; `announce` surfaces a failure as the
    * dialog's alert.
    */
-  const land = useCallback((path: string | undefined, options: { closeEditor: boolean; announce: boolean }) => {
+  const land = useCallback((path: string | undefined, options: { closeEditor: boolean; announce: boolean; historyIndex?: number }) => {
     const { seq, scan } = launchListing(path)
     setLoading(true)
     if (options.announce) setError(null)
@@ -470,6 +475,19 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
         settle()
       }
       // Arity is label-independent: only the collapsed chain's depth decides.
+      if (projectHome) {
+        if (options.closeEditor) {
+          setFilter('')
+          setTrail((previous) => {
+            if (options.historyIndex !== undefined) return { paths: previous.paths, at: options.historyIndex }
+            if (previous.paths[previous.at] === target.path) return previous
+            const paths = [...previous.paths.slice(0, previous.at + 1), target.path].slice(-100)
+            return { paths, at: paths.length - 1 }
+          })
+        }
+        landSingle()
+        return
+      }
       if (displayCrumbs(target, '').length < 2) { landSingle(); return }
       const parentCrumb = target.crumbs.at(-2)
       /* v8 ignore next -- narrowing: a two-deep display chain implies a parent crumb (root-to-target inclusive). */
@@ -602,6 +620,8 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   useEffect(() => {
     openGeneration.current += 1
     if (open) {
+      setTrail({ paths: [], at: -1 })
+      setFilter('')
       setParent(null)
       setSelected(null)
       setChild(null)
@@ -648,6 +668,10 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
       if (generation !== openGeneration.current) return
       setCreatingFolder(false)
       setFolderDraft(null)
+      if (projectHome) {
+        navigate(createdPath)
+        return
+      }
       // Land like a right-column pick (figma 802:57446 → 813:23278 flow): the
       // create target becomes the listed level and the new folder its selection.
       const { seq, scan } = launchListing(targetPath)
@@ -722,13 +746,17 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   const typedPrefix = crumbSource === null || pathDraft === null
     ? null
     : readDraft(crumbSource, pathDraft, scanned.current).tail
-  const crumbs = crumbSource === null ? [] : displayCrumbs(crumbSource, t('browser.home'))
+  const [drives, setDrives] = useState<DirectoryEntry[]>([])
+  useEffect(() => {
+    if (parent?.drives !== undefined) setDrives(parent.drives)
+  }, [parent])
+  const crumbs = crumbSource === null ? [] : projectHome ? crumbSource.crumbs : displayCrumbs(crumbSource, t('browser.home'))
   const overflowCrumbs = projectHome && crumbs.length > 4 ? crumbs.slice(1, -2) : []
   const visibleCrumbs = overflowCrumbs.length === 0 ? crumbs : [...crumbs.slice(0, 1), ...crumbs.slice(-2)]
   const crumbTail = crumbs.at(-1)?.path
   useEffect(() => {
     const trail = crumbTrailRef.current
-    if (trail !== null) trail.scrollLeft = trail.scrollWidth
+    if (trail !== null) trail.scrollLeft = projectHome ? 0 : trail.scrollWidth
   }, [crumbTail])
   // On viewports too narrow for both fixed panes the Miller row scrolls;
   // whenever a child preview lands, pin it into view the way the crumb tail
@@ -745,7 +773,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   // freshly rendered left pane, which survives even a right-pane advance
   // replacing the picked button's column — while Enter and an input-focused
   // Escape land on the crumb edit zone that replaces the input.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (refocusPathInput.current) {
       refocusPathInput.current = false
       // Only when the swap actually dropped focus to body: focus the operator
@@ -787,6 +815,11 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
   // committing actions must not act on the previous selection/listing while
   // a different path is displayed.
   const draftPending = pathDraft !== null
+  const upper = crumbs.at(-2)
+  const step = (index: number) => {
+    land(trail.paths[index], { closeEditor: true, announce: true, historyIndex: index })
+  }
+  const entries = parent?.entries.filter(item => item.name.toLowerCase().includes(filter.trim().toLowerCase())) ?? []
 
   return (
     <Modal
@@ -798,7 +831,7 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
       // createWorkspace to land after an apparent cancel.
       onClose={() => { if (folderDraft === null && !busy) onClose() }}
       title={t('browser.title')}
-      className={clsx(css.dialog)}
+      className={clsx(css.dialog, projectHome && css.explorer)}
       headless
     >
       {/* Path-edit cancellation is observed at the card scope, not the
@@ -847,21 +880,40 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
         <div className={css.header}>
           <h2 className={css.title}>{t('browser.title')}</h2>
           <div className={css.crumbBar}>
+            {projectHome && <>
+              <button type="button" disabled={parentInert || trail.at <= 0} aria-label={t('browser.back')}
+                onClick={() => { step(trail.at - 1) }}><IconChevronLeftOutlineRegular size={16} /></button>
+              <button type="button" disabled={parentInert || trail.at >= trail.paths.length - 1} aria-label={t('browser.forward')}
+                onClick={() => { step(trail.at + 1) }}><IconChevronRightOutlineRegular size={16} /></button>
+              <button type="button" disabled={parentInert || !upper} aria-label={t('browser.up')}
+                onClick={() => { navigate(upper?.path) }}><IconChevronUpOutlineRegular size={16} /></button>
+              <button type="button" disabled={parentInert} aria-label={t('browser.refresh')}
+                onClick={() => { navigate(parent?.path) }}><IconRefreshOutlineRegular size={16} /></button>
+            </>}
             {pathDraft === null
               ? (
                 <>
                   {projectHome ? <Breadcrumb className={css.crumbTrail} aria-label={t('browser.title')}
                     ref={crumbTrailRef} data-pcs-breadcrumb="">
                     <BreadcrumbList maxItems={Infinity} className={css.registryCrumbs ?? ''}>
+                      <BreadcrumbItem key="home" className={css.crumbSeat ?? ''}>
+                        <button type="button" className={css.crumb} disabled={parentInert} onClick={() => { navigate() }}>
+                          <IconFolderOpenRegular size={15} />{t('browser.home')}
+                        </button>
+                      </BreadcrumbItem>
                       {visibleCrumbs.map((crumb, index) => <BreadcrumbItem key={crumb.path} className={css.crumbSeat ?? ''}>
                         {index === 1 && overflowCrumbs.length > 0 && <>
                           <BreadcrumbSeparator />
                           <CrumbOverflow entries={overflowCrumbs} label={t('browser.pathOverflow')}
                             disabled={parentInert} navigate={navigate} />
                         </>}
-                        {index > 0 && <BreadcrumbSeparator />}
-                        <Button size="sm" disabled={parentInert} aria-current={crumb.path === crumbTail ? 'location' : undefined}
-                          onClick={() => { navigate(crumb.path) }}>{crumb.name}</Button>
+                        <BreadcrumbSeparator />
+                        {index === 0 && drives.length > 0
+                          ? <CrumbOverflow entries={drives} label={crumb.name} drive={crumb.name}
+                            disabled={parentInert} navigate={navigate} />
+                          : <button type="button" className={css.crumb} disabled={parentInert}
+                            aria-current={crumb.path === crumbTail ? 'location' : undefined}
+                            onClick={() => { navigate(crumb.path) }}>{crumb.name}</button>}
                       </BreadcrumbItem>)}
                     </BreadcrumbList>
                   </Breadcrumb> : <span className={css.crumbTrail} role="navigation" ref={crumbTrailRef}
@@ -975,12 +1027,20 @@ export function DirectoryBrowser({ open, listDirectory, createDirectory, onOpen,
         </div>
         <div className={css.content}>
           <div className={css.millerRow} ref={millerRowRef}>
+            {projectHome && <label className={css.filter}>
+              <IconSearchOutlineRegular size={16} />
+              <input type="search" value={filter} disabled={parentInert || draftPending}
+                aria-label={t('browser.filter')} placeholder={t('browser.filter')}
+                onChange={(event) => { setFilter(event.target.value) }} />
+            </label>}
+            {projectHome && parent && !loading && !error && visibleEntries(entries, null, showHidden, typedPrefix).length === 0
+              && <div className={css.status}>{t('browser.empty')}</div>}
             {parent !== null && (
               <LevelColumn
-                entries={parent.entries}
+                entries={projectHome ? entries : parent.entries}
                 selectedPath={selected?.path ?? null}
                 busy={parentInert}
-                onPick={select}
+                onPick={projectHome ? (entry) => { navigate(entry.path) } : select}
                 showHidden={showHidden}
                 filterPrefix={child === null ? typedPrefix : null}
                 pathEditing={draftPending}

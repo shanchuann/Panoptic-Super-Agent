@@ -53,6 +53,24 @@ describe('createLayoutStore', () => {
     expect(store.getSnapshot().layoutInfo.sidebar).toBe(280)
   })
 
+  it('folds once for a room, keeps it folded across widths and restores the resized width on exit', () => {
+    const { store, actions } = createLayoutStore().create()
+    actions.setSidebar(387)
+    actions.toggleSidebar(false)
+    actions.toggleSidebar(false)
+    actions.setViewportWidth(390)
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ sidebar: 0, narrowExpanded: false })
+    actions.setViewportWidth(1440)
+    expect(store.getSnapshot().layoutInfo.sidebar).toBe(0)
+    actions.toggleSidebar(true)
+    expect(store.getSnapshot().layoutInfo.sidebar).toBe(387)
+    actions.toggleSidebar()
+    actions.toggleSidebar(false)
+    actions.setViewportWidth(390)
+    actions.toggleSidebar(true)
+    expect(store.getSnapshot().layoutInfo).toMatchObject({ sidebar: 280, narrowExpanded: true })
+  })
+
   it('keeps the sidebar preference while toggling its narrow override', () => {
     const { store, actions } = createLayoutStore().create()
     actions.setSidebar(400)

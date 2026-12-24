@@ -9,7 +9,7 @@ import { createPortal } from 'react-dom'
 import type { UseProjection } from '@deepseek-ai/dsh-api-session-controller/client'
 // Type-only: the `contextPressure` / `contextBreakdown` projection key merges.
 import type {} from '@deepseek-ai/dsh-token-meter/client'
-import { Tooltip, useAnchoredPosition, useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives'
+import { BeUiContextMeter, usesBeUi, Tooltip, useAnchoredPosition, useDismissOnOutsidePointer } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ComposerBarProps } from '../contract/slots.ts'
 import { contextOccupancy } from '../context-occupancy.ts'
 import css from './ContextMeter.module.css'
@@ -48,12 +48,14 @@ function formatTokens(value: number, t: ComposerBarProps['t']): string {
 }
 
 export interface ContextMeterProps {
+  /** Session usage details shown inside the expanded PCS meter. */
+  children?: import('react').ReactNode
   useProjection: UseProjection
   /** The owning bar's locale seat, passed down as a plain prop. */
   t: ComposerBarProps['t']
 }
 
-export function ContextMeter({ useProjection, t }: ContextMeterProps) {
+export function ContextMeter({ useProjection, t, children }: ContextMeterProps) {
   const pressure = useProjection('contextPressure')
   const breakdown = useProjection('contextBreakdown')
   const [open, setOpen] = useState(false)
@@ -104,6 +106,25 @@ export function ContextMeter({ useProjection, t }: ContextMeterProps) {
     ? [{ key: 'total', color: undefined, width: percent }]
     : ROWS.map(row => ({ key: row.key, color: row.color, width: percent * breakdown[row.key] / breakdownTotal }))
   const segments = parts.filter(part => part.width > 0)
+  if (usesBeUi()) {
+    // The provider owns the total. Allocate its count using cumulative rounded boundaries.
+    let cumulative = 0
+    let previous = 0
+    const usage = !breakdown || !breakdownTotal
+      ? [{ key: 'total', label: t('context.used'), tokens: context.usedTokens }]
+      : ROWS.map(({ key, label }) => {
+        cumulative += breakdown[key]
+        const end = Math.round(context.usedTokens * cumulative / breakdownTotal)
+        const tokens = end - previous
+        previous = end
+        return { key, label: t(label), tokens }
+      })
+    const trigger = t('context.aria', { percent: reading })
+    return <BeUiContextMeter data-pcs-context-meter="" segments={usage} limit={context.contextWindow}
+      details={children} align="end" side="top" formatTokens={value => formatTokens(value, t)}
+      labels={{ trigger, warningReached: trigger, free: t('context.free'), collapse: t('context.collapse'),
+        tokens: '/ {limit}', warning: t('context.warning'), danger: t('context.danger') }} />
+  }
 
   return (
     <span ref={rootRef} className={css.root}>

@@ -144,6 +144,9 @@ export class ApiSessionAgentController {
       const projects = ctx.get('workspaceRegistry')?.projects
       const project = projects?.ownerOf(parent)
       if (project === undefined || projects === undefined) return
+      if (projects.roomView(project).removed.includes(agent.id)) {
+        throw new RemoteError('gateway/bad-request', 'This member has left the project room', {})
+      }
       if (ctx.get('projectTeamIdentity')?.actorOf(agent.id, parent)?.role === 'member') {
         await this.installProject(agent.ctx, agent)
       } else if (projects.hasGrantedTeamFullAccess(project, agent.id)) {

@@ -10,6 +10,8 @@ kind: "package-reference"
 
 基于 Agent-scoped Remote Event waterfall 的浏览器审批界面。插件通过 `ctx.uiSession` 发布每个待处理请求、接管 Conversation composer、按需渲染关联的 Tool 详情，并将用户决定返回给等待中的 Host 请求。在 PCS 成员历史中，同一张审批卡只展示 Host 标记的项目操作请求，支持批准一次或拒绝。
 
+审批面板只在提出审批请求的 Session 内匹配工具调用详情。Lead 视图中的成员请求保留原审批身份。
+
 ## 目录
 
 - [模型体验](#model-experience)

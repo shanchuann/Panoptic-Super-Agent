@@ -547,6 +547,14 @@ Durable workspace registry. Startup waits for `sessionPersistence`, builds one c
 
 ```ts cordis-catalog
 /**
+ * Read the selected room's local registrations without opening a Session.
+ * @param workspaceId - Owner-selected project.
+ * @param signal - Current room lifetime.
+ * @returns Public labels and registration states, or null on a local read failure.
+ */
+async roomAgents(workspaceId: WorkspaceId, signal: AbortSignal): Promise<readonly LocalRoomAgent[] | null>
+
+/**
  * Create or reuse a workspace for an existing directory. The fully qualified
  * path is canonicalized through `fs.realpath`; a relative, nonexistent, or
  * non-directory path rejects. Repeated calls for the same canonical path

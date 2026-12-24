@@ -41,6 +41,44 @@ export const projectChildClosure = 'project-child-closure'
 /** Execution presets supported by the project workbench. */
 export type ProjectTeamPermission = 'workspace-write' | 'danger-full-access'
 
+/** Display-only registration from an existing local room or machine configuration. */
+export interface LocalRoomAgent {
+  readonly id: string
+  readonly name: string
+  readonly status: 'registered' | 'offline'
+}
+
+/** One local invitation, bound to its original project and audit position. */
+export interface ProjectRoomInvite {
+  readonly position: number
+  readonly name: string
+  readonly role: string
+}
+
+/** Owner-only projection of room actions in the current project's audit. */
+export interface ProjectRoomView {
+  readonly leadId: SessionId
+  readonly readThrough: number
+  readonly replies: readonly {
+    readonly position: number
+    readonly seq: number
+    readonly excerpt: string
+    readonly text: string
+    readonly at: number
+    readonly mention?: string
+  }[]
+  readonly mentions: readonly {
+    readonly position: number
+    readonly member: string
+    readonly text: string
+    readonly at: number
+  }[]
+  readonly invites: readonly ProjectRoomInvite[]
+  readonly removed: readonly SessionId[]
+  /** Historical labels for delivered messages, never navigation or delivery targets. */
+  readonly formerNames: Readonly<Record<string, string>>
+}
+
 /** Project owner actions supported by the collaboration workbench. */
 export type ProjectTeamCommand =
   | {
@@ -59,13 +97,20 @@ export type ProjectTeamCommand =
     /** Explicit child criterion. Omit to inherit the parent's criteria. */
     readonly acceptance?: string
   }
+  | { readonly kind: 'invite-member'; readonly name: string; readonly role: string }
+  | { readonly kind: 'accept-invite'; readonly leadId: SessionId; readonly position: number }
+  | { readonly kind: 'revoke-invite'; readonly leadId: SessionId; readonly position: number }
+  | { readonly kind: 'resolve-mention'; readonly leadId: SessionId; readonly position: number }
+  | { readonly kind: 'remove-member'; readonly memberId: SessionId }
+  | { readonly kind: 'read-room'; readonly leadId: SessionId; readonly seq: number }
+  | { readonly kind: 'reply-message'; readonly leadId: SessionId; readonly seq: number; readonly text: string; readonly memberId?: SessionId }
   | { readonly kind: 'route-message'; readonly text: string }
   | { readonly kind: 'send-message'; readonly memberId: SessionId; readonly text: string }
 
 /** Outcome for a project-owner command. A pending task remains available on the board. */
 export type ProjectTeamCommandResult =
   | { readonly kind: 'member-created'; readonly memberId: SessionId }
-  | { readonly kind: 'task-assigned' | 'message-accepted' }
+  | { readonly kind: 'task-assigned' | 'message-accepted' | 'room-updated' }
   | { readonly kind: 'task-pending' | 'task-assigned-message-pending' | 'rejected'; readonly reason: string }
 
 /** Host provider for the optional project's Team membership. */

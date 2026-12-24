@@ -43,6 +43,7 @@ function MainPanel({ usePanelInfo, renderSlot }: Pick<PropsRuntime<'root'>, 'use
       <div className={css.workspaceHeaderRow}>
         <div className={css.workspaceHeaderLeading} data-pcs-header-leading />
         <div className={css.workspaceHeaderTrailing} data-pcs-header-trailing />
+        <div className={css.sessionHeader} data-pcs-session-header />
       </div>
     </header>}
     {projectHome ? <div className={css.workspacePanel}>{panel}</div> : panel}

@@ -53,7 +53,7 @@ export function SettingsOverview({ t, useSessions, refreshProjections }: Props) 
   const number = new Intl.NumberFormat()
   return <div className={css.overview}>
     <h2>{t('settingsHome')}</h2>
-    <WalletCard label={t('usageTokens')} value={total > 0 ? number.format(total) : '—'}
+    <WalletCard className={css.usageCard ?? ''} label={t('usageTokens')} value={total > 0 ? number.format(total) : '—'}
       showValue={t('usageShow')} hideValue={t('usageHide')}>
       {total > 0 && <dl className={css.usageDetails}>
         <div><dt>{t('usageInput')}</dt><dd>{number.format(input)}</dd></div>

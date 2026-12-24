@@ -42,6 +42,10 @@ describe('LayoutController', () => {
     service.toggleSidebar()
 
     expect(panels.toggleSidebar).toHaveBeenCalledTimes(1)
+    service.toggleSidebar(false)
+    service.toggleSidebar(true)
+    expect(panels.toggleSidebar).toHaveBeenNthCalledWith(2, false)
+    expect(panels.toggleSidebar).toHaveBeenNthCalledWith(3, true)
     expect(panels.setSidebar).not.toHaveBeenCalled()
   })
 

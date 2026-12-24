@@ -27,6 +27,7 @@
 }
 
 .surface {
+  container-type: size;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -181,3 +182,64 @@
   .ripple[data-ripple-active] { visibility: hidden; }
   .galaxy:has(> .ripple[data-ripple-active]) > .chart { opacity: 1; }
 }
+
+.pulse { fill: none; stroke: currentColor; stroke-width: 2; stroke-dasharray: 5 4; transform-box: fill-box; transform-origin: center; }
+.sky { display: flex; flex: 1; min-height: 0; }
+.surface[data-expanded] .sky { opacity: 0; visibility: hidden; }
+.results {
+  position: absolute;
+  inset: 6px clamp(8px, 4.5cqw, 72px) calc(var(--dsh-composer-height, 156px) + 34px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  background: var(--dsw-alias-bg-base);
+  visibility: hidden;
+  opacity: 0;
+  transform: scale(.025);
+  z-index: 2;
+}
+.results[data-open] { opacity: 1; visibility: visible; transform: none; }
+.output {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  container-type: size;
+  scrollbar-width: none;
+  --dsh-composer-height: 0px;
+  --dsh-conversation-viewport-height: 100cqh;
+  --dsh-composer-side-clearance: 2px;
+  padding-block: 14px;
+  mask-image: linear-gradient(transparent, black 16px, black calc(100% - 16px), transparent);
+}
+.results::before, .results::after {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 16px;
+  z-index: 3;
+  pointer-events: none;
+  backdrop-filter: blur(3px);
+  mask-image: linear-gradient(black, transparent);
+}
+.results::after { top: auto; bottom: 0; transform: rotate(180deg); }
+.output:not([data-project-history]) [data-chat-turn-spacer],
+.output[data-project-history] :is([data-actions-reveal], [data-text-interaction-surface]) { display: none; }
+.clock {
+  position: absolute;
+  bottom: calc(var(--dsh-composer-height, 156px) + 4px);
+  left: 50%;
+  translate: -50%;
+  width: min(calc(100% - 40px), var(--dsh-chat-content-width, 920px));
+  pointer-events: none;
+  z-index: 3;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .pulse { animation: runningOrbit 5s linear infinite; }
+  .sky { transition: opacity 200ms ease, visibility 200ms; }
+  .results { transition: transform 260ms cubic-bezier(.4, 0, .2, 1), opacity 220ms ease, visibility 260ms; }
+}
+@keyframes runningOrbit { to { transform: rotate(360deg); } }

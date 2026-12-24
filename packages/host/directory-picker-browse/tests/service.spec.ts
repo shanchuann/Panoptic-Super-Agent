@@ -45,6 +45,12 @@ afterAll(async () => {
 })
 
 describe('BrowseDirectoryPicker', () => {
+  it.runIf(process.platform === 'win32')('offers the home volume and navigates from home to a drive root', async () => {
+    const listing = await capability.list()
+    const drive = listing.drives?.find(item => item.path === listing.crumbs[0]?.path)
+    expect(drive).toBeDefined()
+    expect((await capability.list(drive?.path)).path).toBe(drive?.path)
+  })
   it('lists directories only, flags hidden rows, follows symlinks, skips broken links, sorts by name', async () => {
     const listing = await capability.list(root)
     expect(listing.path).toBe(root)

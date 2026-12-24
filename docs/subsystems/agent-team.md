@@ -27,6 +27,8 @@ Every member starts in `provisioning` and reaches exactly one terminal roster ph
 
 Sends return inbox acceptance or reject. With the project workbench enabled, the Lead records queued and delivered timeline events and the target stores a `team-message` source with the real sender Session id. Other sends use the `agent-message` source. Both carry a sender-name prefix. The [package reference](../../packages/experimental/agent-team/README.md#understand-the-implementation) defines persistence. Historical mailbox records remain readable during replay.
 
+The room shows up to 200 recent Lead events. It excludes reasoning, tool output and notices from unrelated children. The local owner can reply to delivered messages, acknowledge unread messages and handle mentions in the project inbox. A thread keeps its original excerpt after the message leaves the recent view.
+
 ```ts type-equiv
 /** One peer message recorded by the Team timeline; the target Session owns delivery. */
 interface TeamMessageSnapshot {
@@ -85,6 +87,8 @@ interface TeamMemberProjection {
   readonly id: SessionId
   readonly name: string
   readonly role: 'lead' | 'teammate'
+  /** Assigned scope shown in member details. */
+  readonly description?: string
   /** Durable lifecycle; the Lead row is always `active`. Turn activity comes from Session status. */
   readonly phase: TeamMemberPhase
   readonly error?: string

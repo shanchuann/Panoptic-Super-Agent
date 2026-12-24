@@ -293,7 +293,19 @@ export default class BrowseDirectoryPicker extends DirectoryPicker {
       }
       entries.push(row)
     }
-    return { path: target, home, crumbs: ancestryCrumbs(target), entries, truncated }
+    const listing = { path: target, home, crumbs: ancestryCrumbs(target), entries, truncated }
+    if (process.platform !== 'win32' || path !== undefined) return listing
+    const drives = await raceAbort(Promise.all(Array.from('ABCDEFGHIJKLMNOPQRSTUVWXYZ', async (letter) => {
+      const root = letter + ':\\'
+      try {
+        const info = await stat(root)
+        return info.isDirectory() ? [{ name: letter + ':', path: root, hidden: false }] : []
+      } catch (_error: unknown) {
+        // A missing, disconnected or inaccessible drive cannot be a browse target.
+        return []
+      }
+    })), signal)
+    return { ...listing, drives: drives.flat() }
   }
 
   private async createDirectory(path: string, name: string): Promise<string> {

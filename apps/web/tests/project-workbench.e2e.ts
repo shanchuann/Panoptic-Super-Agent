@@ -8,11 +8,16 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
-import { chromium } from 'playwright'
+import { chromium, type Locator } from 'playwright'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../packages/core/agent-loop/tests/mock-adapter.ts'
 import { launchWebScaffold, seedSession } from './scaffold.ts'
 import { newEnglishPage } from './support.ts'
+
+async function chooseOption(area: Locator, label: string, value: string): Promise<void> {
+  await area.getByRole('combobox', { name: label, exact: true }).click()
+  await area.getByRole('option', { name: value, exact: true }).click()
+}
 
 it('keeps the standard project journey and follows the optional workbench projection', async () => {
   const anchor = fileURLToPath(new URL('./fixtures/plugins/fixture-workbench/package.json', import.meta.url))
@@ -50,18 +55,35 @@ it('keeps the standard project journey and follows the optional workbench projec
   await launcher.press('Enter')
   const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
   await workbench.getByRole('heading', { name: 'Team chat', exact: true }).waitFor()
-  await workbench.getByRole('tab', { name: 'Lead', exact: true }).click()
+  await workbench.getByRole('tab', { name: 'Agent details', exact: true }).click()
   await workbench.getByRole('heading', { name: 'Conversation with Lead', exact: true }).waitFor()
   await workbench.getByRole('tab', { name: 'Team chat', exact: true }).click()
   await workbench.getByText('You', { exact: true }).waitFor()
   await capture('workbench-conversation')
-  expect(await launcher.getAttribute('aria-current')).toBe('page')
+  await page.locator('[data-sidebar-collapsed]').waitFor()
+  expect(await sidebar.evaluate(element => element.closest('[inert]') !== null)).toBe(true)
+  await page.locator('[data-pcs-workspace-header]').getByRole('button', { name: 'Exit', exact: true }).waitFor()
   expect(await composer.count()).toBe(1)
   const header = page.locator('[data-pcs-workspace-header]')
+  await header.getByRole('heading', { name: 'Workbench', exact: true }).waitFor()
+  await expect.poll(() => header.evaluate((element) => {
+    const actions = Array.from(element.querySelectorAll('[data-pcs-project-leading] button, [data-pcs-project-trailing] button, [data-sidebar-right-expand]'))
+    const centers = actions.map((button) => {
+      const box = button.getBoundingClientRect()
+      return box.top + box.height / 2
+    })
+    return actions.length === 3 && Math.max(...centers) - Math.min(...centers) <= 1
+  })).toBe(true)
   await header.getByRole('button', { name: 'Workspace history', exact: true }).click()
   const history = page.getByRole('main', { name: 'Timeline', exact: true })
   await history.waitFor()
+  expect(await composer.isVisible()).toBe(false)
   await header.getByRole('button', { name: 'Back to the workbench', exact: true }).click()
+  await workbench.waitFor()
+  await page.locator('[data-sidebar-collapsed]').waitFor()
+  await page.locator('[data-pcs-workspace-header]').getByRole('button', { name: 'Exit', exact: true }).press('Enter')
+  await page.locator('[data-sidebar-collapsed]').waitFor({ state: 'detached' })
+  await launcher.press('Enter')
   await workbench.waitFor()
 
   const fixture = await page.evaluate((session) => {
@@ -117,7 +139,7 @@ it('keeps the standard project journey and follows the optional workbench projec
   await transcript.getByText(/Use the read tool twice in one assistant message/).waitFor()
   await capture('workbench-reviewer')
   expect(await transcript.getByRole('button', { name: 'Branch into a new conversation' }).count()).toBe(0)
-  await workbench.getByRole('tab', { name: 'Lead', exact: true }).click()
+  await workbench.getByRole('button', { name: 'Lead', exact: true }).click()
   await workbench.getByRole('heading', { name: 'Conversation with Lead', exact: true }).waitFor()
   await transcript.waitFor({ state: 'hidden' })
   await workbench.getByRole('button', { name: 'Reviewer', exact: true }).press('Enter')
@@ -139,7 +161,7 @@ it('keeps the standard project journey and follows the optional workbench projec
   expect(memberList).not.toBeNull()
   expect(feedList?.x).toBe(memberList?.x)
   expect(feedList?.y).toBeGreaterThan(memberList?.y ?? Infinity)
-  await feed.getByRole('combobox', { name: 'Members', exact: true }).selectOption('reviewer')
+  await chooseOption(feed, 'Members', 'Reviewer')
   await feed.getByText('No matching events', { exact: true }).waitFor()
   await capture('workbench-680')
   await page.setViewportSize({ width: 390, height: 844 })
@@ -162,6 +184,276 @@ const workbenchOptions = {
   ],
   extraInstallAnchors: [fileURLToPath(new URL(teamProfile + 'package.json', import.meta.url))],
 }
+
+it('loads the roster on entry, reveals the room once and expands the sidebar on exit', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, '产品发布')
+  await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const records = vi.spyOn(host.ctx.sessionController, 'workbenchRecords')
+  const agents = vi.spyOn(host.ctx.workspaceRegistry, 'roomAgents')
+  const folder = join(host.harnessHome, 'peers')
+  await mkdir(folder, { recursive: true })
+  const registration = join(folder, 'mcp.json')
+  const tool = { id: 'mcp-reference', name: '资料助手', url: 'http://127.0.0.1:8131/query', tool: 'search', argument: 'text' }
+  await writeFile(registration, JSON.stringify([tool]))
+  onTestFinished(() => { records.mockRestore(); agents.mockRestore() })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 960 }, reducedMotion: 'no-preference' })
+  page.setDefaultTimeout(15_000)
+  const capture = async (name: string) => {
+    const evidence = process.env.PCS_ROOM_EVIDENCE
+    if (!evidence) return
+    await mkdir(evidence, { recursive: true })
+    await page.screenshot({ path: join(evidence, name + '.png') })
+  }
+  await page.addInitScript(() => {
+    document.addEventListener('animationstart', (event) => {
+      const target = event.target
+      if (!(target instanceof Element) || !target.matches('[data-room-entry] span:first-child')) return
+      const entry = target.closest('[data-room-entry]')!
+      const root = document.documentElement
+      root.dataset.roomReveals = String(Number(root.dataset.roomReveals ?? '0') + 1)
+      if (root.dataset.roomReveals !== '1') return
+      for (const effect of entry.getAnimations({ subtree: true })) {
+        effect.pause()
+        effect.currentTime = 320
+      }
+    })
+  })
+  await page.goto(host.authenticatedUrl)
+  const open = page.getByRole('button', { name: '协作工作台', exact: true })
+  const exit = page.getByRole('button', { name: '退出', exact: true })
+  const folded = page.locator('[data-pcs-frame][data-sidebar-collapsed]')
+  const entry = page.locator('[data-room-entry]')
+  const room = page.getByRole('main', { name: '协作工作台', exact: true })
+  const chat = room.getByRole('tab', { name: '团队群聊' })
+  await open.waitFor()
+  await page.getByRole('main').first().waitFor()
+  expect(records).not.toHaveBeenCalled()
+  expect(agents).not.toHaveBeenCalled()
+  await open.press('Enter')
+  await folded.waitFor()
+  await entry.getByText('协作室', { exact: true }).waitFor()
+  await expect.poll(() => records.mock.calls.length).toBeGreaterThan(0)
+  await page.locator('html[data-room-reveals="1"]').waitFor()
+  expect(await entry.locator('span').first().evaluate(el => getComputedStyle(el).filter)).toMatch(/blur/)
+  expect(await page.locator('[data-pcs-prompt]').first().isVisible()).toBe(false)
+  const navigation = page.locator('[data-pcs-nav-host]')
+  expect(await navigation.isVisible()).toBe(false)
+  expect(await exit.isEnabled()).toBe(true)
+  await capture('room-reveal-zh')
+  await entry.evaluate((el) => { for (const effect of el.getAnimations({ subtree: true })) effect.play() })
+  await chat.waitFor()
+  await page.locator('[data-pcs-prompt]').first().waitFor()
+  await exit.waitFor()
+  await navigation.waitFor()
+  await room.getByText('资料助手', { exact: true }).waitFor()
+  await room.getByText('本机已登记', { exact: true }).waitFor()
+  expect(agents).toHaveBeenCalledExactlyOnceWith(workspace.id, expect.anything())
+  await capture('room-zh')
+  await room.getByRole('tab', { name: '任务与记录' }).click()
+  await page.getByRole('button', { name: '工作区历史', exact: true }).click()
+  await page.getByRole('button', { name: '返回协作工作台', exact: true }).click()
+  await chat.click()
+  await folded.waitFor()
+  expect(await entry.count()).toBe(0)
+  await expect.poll(() => records.mock.calls.length).toBeGreaterThan(1)
+  expect(agents).toHaveBeenCalledTimes(1)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await exit.press('Enter')
+  await open.waitFor()
+  await folded.waitFor({ state: 'detached' })
+  const afterExit = records.mock.calls.length
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await open.waitFor()
+  expect(records.mock.calls.length).toBe(afterExit)
+  await writeFile(registration, 'broken')
+  await open.click()
+  await chat.waitFor()
+  const retry = room.getByRole('button', { name: '重试', exact: true })
+  await retry.waitFor()
+  expect(agents).toHaveBeenCalledTimes(2)
+  expect(await room.getByText('资料助手', { exact: true }).count()).toBe(0)
+  await writeFile(registration, JSON.stringify([{ ...tool, name: '索引助手' }]))
+  await retry.click()
+  await room.getByText('索引助手', { exact: true }).waitFor()
+  expect(agents).toHaveBeenCalledTimes(3)
+  await folded.waitFor()
+  expect(await page.locator('html').getAttribute('data-room-reveals')).toBe('1')
+  await exit.click()
+  await open.waitFor()
+  await capture('room-exit-zh')
+}, 90_000)
+
+it('keeps room replies, mentions, filters and local membership separate from project delivery', async () => {
+  const host = await launchWebScaffold({ ...workbenchOptions, extraOverlayPath: [...workbenchOptions.extraOverlayPath,
+    fileURLToPath(new URL('../../../packages/bundle/web-app/pcs-team.patch.yml', import.meta.url)),
+  ] })
+  onTestFinished(() => host.close())
+  const provider = 'room-controls'
+  const adapter = new MockAdapter(Array.from({ length: 12 }, () => textResponse('Ready for the next assignment.')))
+  host.ctx.effect(() => host.ctx.llm.registerAdapter([provider], adapter))
+  await host.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Release notes')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const { projects } = host.ctx.workspaceRegistry
+  const view = () => projects.roomView(workspace.id)
+  const lead = host.ctx.agents.get(sessionId)
+  if (!lead) throw new Error('Missing room Lead')
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => { errors.push(error.message) })
+  page.setDefaultTimeout(12_000)
+  const evidence = process.env.PCS_ROOM_EVIDENCE
+  const capture = async (name: string) => {
+    if (!evidence) return
+    await mkdir(evidence, { recursive: true })
+    await page.screenshot({ path: join(evidence, name + '.png'), animations: 'disabled' })
+  }
+  await page.goto(host.authenticatedUrl)
+  const open = page.getByRole('button', { name: 'Workbench', exact: true })
+  await open.click()
+  const workbench = page.getByRole('main', { name: 'Workbench', exact: true })
+  const chat = workbench.getByRole('region', { name: 'Team chat', exact: true })
+  const invite = workbench.getByRole('button', { name: 'Invite locally', exact: true })
+  await invite.press('Enter')
+  const form = page.getByRole('dialog', { name: 'Invite locally' })
+  await form.getByRole('button', { name: 'Writer', exact: true }).click()
+  await form.getByRole('button', { name: 'Invite locally' }).click()
+  await form.waitFor({ state: 'hidden' })
+  const position = view().invites[0]!.position
+  expect(host.ctx.agentTeams.listMembers(lead)).toHaveLength(1)
+  await workbench.getByRole('button', { name: 'Accept invitation' }).press('Enter')
+  const writer = () => host.ctx.agentTeams.listMembers(lead).find(row => row.name === 'writer')
+  await expect.poll(() => writer()?.status, { timeout: 12_000 }).toBe('inactive')
+  const memberId = writer()!.id
+  expect(projects.teamPermission(workspace.id, memberId)).toBe('workspace-write')
+  const command = (value: Parameters<typeof host.ctx.workspaceController.teamCommand>[0]['command']) =>
+    host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: value }, AbortSignal.timeout(10_000))
+  await expect(command({ kind: 'accept-invite', leadId: sessionId, position })).resolves.toMatchObject({ kind: 'rejected' })
+  await expect(command({ kind: 'reply-message', leadId: memberId, seq: 1, text: 'Foreign' })).resolves.toMatchObject({ kind: 'rejected' })
+  await expect(command({ kind: 'reply-message', leadId: sessionId, seq: 99999, text: 'Invisible' })).resolves.toMatchObject({ kind: 'rejected' })
+  await expect(command({ kind: 'read-room', leadId: sessionId, seq: 99999 })).resolves.toMatchObject({ kind: 'rejected' })
+  const root = 'Chapter 2 covers local backups.'
+  await host.ctx.agentTeams.sendMessage(lead, {
+    target: 'writer', content: [{ type: 'text', text: root }], signal: AbortSignal.timeout(10_000),
+  })
+  await expect.poll(() => writer()?.status).toBe('inactive')
+  const message = chat.locator('[data-room-message]').filter({ hasText: root })
+  await message.waitFor()
+  const seq = Number(await message.getAttribute('data-room-message'))
+  const tasks = projects.listTasks(workspace.id)
+  const reply = message.getByRole('button', { name: 'Reply', exact: true })
+  await reply.press('Enter')
+  const dialog = page.getByRole('dialog', { name: 'Thread', exact: true })
+  const note = 'Mention recovery in the last paragraph.'
+  const replyBox = dialog.getByRole('textbox', { name: 'Reply' })
+  await replyBox.fill(note)
+  await expect.poll(() => replyBox.evaluate((element) => {
+    const field = element.parentElement!.getBoundingClientRect()
+    const box = element.getBoundingClientRect()
+    return box.top >= field.top && box.bottom <= field.bottom
+  })).toBe(true)
+  await chooseOption(dialog, 'Mention a member', 'writer')
+  await dialog.getByRole('button', { name: 'Post reply' }).press('Enter')
+  await dialog.getByRole('listitem').getByText(note, { exact: true }).waitFor()
+  expect(view().replies).toMatchObject([{ seq, text: note, mention: 'writer' }])
+  expect(view().mentions).toHaveLength(1)
+  await capture('room-thread')
+  await dialog.getByRole('button', { name: 'Back to message' }).press('Enter')
+  const chain = message.getByRole('button', { name: 'Replies · 1' })
+  await expect.poll(() => chain.evaluate(element => element === document.activeElement)).toBe(true)
+  await chain.press('Enter')
+  await dialog.getByText(root, { exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await dialog.waitFor({ state: 'hidden' })
+  await chat.getByRole('button', { name: 'Mark as read' }).click()
+  await expect.poll(() => view().readThrough).toBeGreaterThanOrEqual(seq)
+  await chat.getByRole('button', { name: 'Search room' }).click()
+  const search = chat.getByRole('search')
+  await search.getByRole('searchbox').fill('backups')
+  await chooseOption(search, 'From', 'Lead')
+  await search.getByLabel('Start date').fill('2000-01-01')
+  await search.getByLabel('End date').fill('2100-01-01')
+  await message.waitFor()
+  await search.getByText('Matching conversations · 1').waitFor()
+  await page.setViewportSize({ width: 1440, height: 960 })
+  const geometry = async () => search.evaluate((element) => {
+    const boxes = [...element.querySelectorAll('label [data-state], [role="combobox"], button:not([role])')]
+      .filter(control => control instanceof HTMLElement && control.offsetWidth > 0)
+      .map(control => control.getBoundingClientRect())
+    return boxes.map(box => Math.round(box.height))
+  })
+  await expect.poll(geometry).toEqual([44, 44, 44, 44, 44])
+  expect(await search.locator('input').evaluateAll(inputs => inputs.every(element =>
+    element.getBoundingClientRect().right <= element.parentElement!.getBoundingClientRect().right))).toBe(true)
+  await search.getByRole('searchbox').press('Escape')
+  await search.getByRole('searchbox').fill('backups')
+  await chat.getByRole('heading', { name: 'Team chat' }).click()
+  await capture('room-desktop')
+  await search.getByLabel('End date').fill('2001-01-01')
+  await search.getByText('No messages match these filters.').waitFor()
+  await search.getByRole('button', { name: 'Clear filters' }).click()
+  await search.getByRole('searchbox').fill('last paragraph')
+  await message.waitFor()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', '') })
+  await chain.scrollIntoViewIfNeeded()
+  await expect.poll(() => chain.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const input = document.querySelector('[data-pcs-prompt]')?.getBoundingClientRect()
+    return input && input.top - box.bottom
+  })).toBeGreaterThanOrEqual(8)
+  await expect.poll(() => workbench.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+  await capture('room-narrow')
+  await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme') })
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await page.locator('[data-pcs-workspace-header]').getByRole('button', { name: 'Exit', exact: true }).click()
+  await page.getByRole('button', { name: 'Inbox, 1 need attention' }).click()
+  const inbox = page.getByRole('main', { name: 'Inbox', exact: true })
+  await inbox.getByText(note, { exact: true }).waitFor()
+  await capture('room-inbox')
+  await inbox.getByRole('button', { name: 'Mark handled' }).press('Enter')
+  await page.getByRole('button', { name: 'Inbox, 0 need attention' }).waitFor()
+  expect(view().mentions).toHaveLength(0)
+  expect(projects.listTasks(workspace.id)).toEqual(tasks)
+  await open.click()
+  await chain.waitFor()
+  await workbench.getByText('Remove member', { exact: true }).click()
+  await workbench.getByRole('button', { name: 'Remove writer' }).click()
+  const remove = page.getByRole('dialog', { name: 'Remove writer' })
+  await remove.getByRole('button', { name: 'Remove writer' }).click()
+  await remove.waitFor({ state: 'hidden' })
+  expect(view().removed).toEqual([memberId])
+  expect(view().formerNames[memberId]).toBe('writer')
+  expect(writer()).toBeUndefined()
+  expect(host.ctx.projectTeamIdentity.actorOf(memberId, sessionId)).toBeUndefined()
+  await expect(command({ kind: 'send-message', memberId, text: 'Retired' })).resolves.toMatchObject({ kind: 'rejected' })
+  await expect(command({ kind: 'reply-message', leadId: sessionId, seq, text: 'Retired', memberId }))
+    .resolves.toMatchObject({ kind: 'rejected' })
+  await expect(command({ kind: 'invite-member', name: 'writer', role: 'Other' })).resolves.toMatchObject({ kind: 'rejected' })
+  expect(view().replies).toHaveLength(1)
+  expect(projects.readProject(workspace.id)?.runs).toEqual([])
+  await page.reload()
+  await open.click()
+  await chain.waitFor()
+  expect(await workbench.getByRole('button', { name: 'Message writer' }).count()).toBe(0)
+  await page.getByRole('button', { name: 'Exit', exact: true }).click()
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await composer.pressSequentially('@')
+  await page.getByText('Auto-route', { exact: true }).first().waitFor()
+  const options = await page.getByRole('option').evaluateAll(items => items.map(item => ({ id: item.id, label: item.textContent })))
+  expect(options.some(item => item.id.includes('team-member') && item.label?.includes('Lead'))).toBe(true)
+  expect(options.filter(item => item.id.includes('team-member') && item.label?.includes('writer'))).toEqual([])
+  expect(options.filter(item => item.label?.includes('writer') && !item.id.includes('reference'))).toEqual([])
+  await composer.press('Escape')
+  expect(errors).toEqual([])
+}, 110_000)
 
 it('routes a draft to the writer from the shared composer and shows the reply in team chat', async () => {
   const host = await launchWebScaffold({ ...workbenchOptions, extraOverlayPath: [...workbenchOptions.extraOverlayPath,
@@ -197,7 +489,7 @@ it('routes a draft to the writer from the shared composer and shows the reply in
   const lead = host.ctx.agents.get(sessionId)
   if (!lead) throw new Error('Missing project Lead')
   await expect.poll(() => host.ctx.agentTeams.listMembers(lead).find(row => row.name === 'writer')?.status).toBe('inactive')
-  await page.getByRole('button', { name: 'Back to graph', exact: true }).click()
+  await page.getByRole('button', { name: 'Exit', exact: true }).click()
   const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
   await composer.pressSequentially('@auto')
   await page.getByText('Auto-route', { exact: true }).first().click()
@@ -324,6 +616,16 @@ it('lets a project owner create native members and assign a mapped task from the
   const reviewer = project?.audit.findLast(item => item.action === 'team-command.create-member')?.target
   const lead = host.ctx.agents.get(sessionId)
   if (lead === undefined) throw new Error('The project Lead is unavailable')
+  const roomCommand = (command: Parameters<typeof host.ctx.workspaceController.teamCommand>[0]['command']) =>
+    host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command }, AbortSignal.timeout(10_000))
+  await expect(roomCommand({ kind: 'invite-member', name: 'reserve', role: 'Writer' })).resolves.toEqual({ kind: 'room-updated' })
+  const invitation = projects.roomView(workspace.id).invites[0]!
+  await expect(roomCommand({ kind: 'accept-invite', leadId: sessionId, position: invitation.position }))
+    .resolves.toEqual({ kind: 'rejected', reason: 'TEAM_MEMBER_LIMIT' })
+  expect(projects.roomView(workspace.id).invites).toEqual([invitation])
+  await expect(roomCommand({ kind: 'revoke-invite', leadId: sessionId, position: invitation.position }))
+    .resolves.toEqual({ kind: 'room-updated' })
+  expect(projects.roomView(workspace.id).invites).toEqual([])
   const roster = host.ctx.agentTeams.listMembers(lead)
   const reviewerSession = roster.find(item => item.name === reviewerName)?.id
   const researcherSession = roster.find(item => item.name === 'researcher')?.id
@@ -342,8 +644,8 @@ it('lets a project owner create native members and assign a mapped task from the
 
   await workbench.getByRole('button', { name: 'Assign team task', exact: true }).click()
   const form = page.getByRole('dialog', { name: 'Assign team task' })
-  await form.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
-  await form.getByLabel('Assigned member').selectOption({ label: reviewerName })
+  await chooseOption(form, 'Parent task', 'Prepare a review')
+  await chooseOption(form, 'Assigned member', reviewerName)
   await form.getByLabel('Task title').fill('Check the report')
   await form.getByLabel('Task details', { exact: true }).fill('Review the source list.')
   await form.getByLabel('Child task acceptance criterion (optional)').fill('Verify each citation.')
@@ -379,6 +681,9 @@ it('lets a project owner create native members and assign a mapped task from the
   const broadClaim = await host.ctx.agentTeams.updateTask(lead, {
     taskId: broad.id, expectedRevision: broad.revision, action: 'reassign', owner: 'researcher',
   })
+  await expect(roomCommand({ kind: 'remove-member', memberId: researcherSession }))
+    .resolves.toEqual({ kind: 'rejected', reason: 'TEAM_MEMBER_BUSY' })
+  expect(projects.roomView(workspace.id).removed).toEqual([])
   await expect(host.ctx.agentTeams.updateTask(lead, {
     taskId: narrow.id, expectedRevision: narrow.revision, action: 'claim',
   })).rejects.toMatchObject({ code: 'TEAM_TASK_WRITE_CONFLICT' })
@@ -448,7 +753,7 @@ it('lets a project owner create native members and assign a mapped task from the
   expect(await memberMessage.getAttribute('data-own')).toBeNull()
   expect(await ownerMessage.getAttribute('data-own')).toBe('true')
   await expect.poll(() => lead.status).toBe('idle')
-  await workbench.getByRole('tab', { name: 'Lead', exact: true }).click()
+  await workbench.getByRole('tab', { name: 'Agent details', exact: true }).click()
   expect(await workbench.getByRole('button', { name: 'Branch into a new conversation' }).count()).toBe(0)
   await workbench.getByRole('tab', { name: 'Team chat', exact: true }).click()
   await chat.getByText('To Lead', { exact: true }).first().waitFor()
@@ -486,8 +791,8 @@ it('lets a project owner create native members and assign a mapped task from the
   await workbench.getByRole('button', { name: 'Assign team task', exact: true }).click()
   const taskLimitForm = page.getByRole('dialog', { name: 'Assign team task' })
   for (const index of [1, 2, 3, 4]) {
-    await taskLimitForm.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
-    await taskLimitForm.getByLabel('Assigned member').selectOption({ label: index % 2 === 0 ? reviewerName : 'researcher' })
+    await chooseOption(taskLimitForm, 'Parent task', 'Prepare a review')
+    await chooseOption(taskLimitForm, 'Assigned member', index % 2 === 0 ? reviewerName : 'researcher')
     await taskLimitForm.getByLabel('Task title').fill('Limited task ' + String(index))
     await taskLimitForm.getByLabel('Task details', { exact: true }).fill('A capacity-bound task.')
     await taskLimitForm.getByRole('button', { name: 'Assign team task', exact: true }).click()
@@ -495,15 +800,16 @@ it('lets a project owner create native members and assign a mapped task from the
     await workbench.getByRole('button', { name: 'Assign team task', exact: true }).click()
   }
   await workbench.getByText('Members 2/2 · tasks 8/8', { exact: true }).waitFor()
-  await taskLimitForm.getByLabel('Parent task').selectOption({ label: 'Prepare a review' })
-  await taskLimitForm.getByLabel('Assigned member').selectOption({ label: reviewerName })
+  await chooseOption(taskLimitForm, 'Parent task', 'Prepare a review')
+  await chooseOption(taskLimitForm, 'Assigned member', reviewerName)
   await taskLimitForm.getByLabel('Task title').fill('Ninth task')
   await taskLimitForm.getByLabel('Task details', { exact: true }).fill('This task must be rejected.')
   await taskLimitForm.getByRole('button', { name: 'Assign team task', exact: true }).click()
   await taskLimitForm.getByRole('alert').getByText('This team reached a limit. Check its existing members and tasks.').waitFor()
   await expect.poll(() => workbench.getByText('Members 2/2 · tasks 8/8', { exact: true }).count()).toBe(1)
   await expect.poll(async () => await limitEvent.getByText('TEAM_TASK_LIMIT', { exact: true }).count()).toBe(1)
-  await expect.poll(async () => await limitEvent.getByText('Failed', { exact: true }).count()).toBe(2)
+  await expect.poll(async () => await limitEvent.getByText('TEAM_MEMBER_LIMIT', { exact: true }).count()).toBe(2)
+  await expect.poll(async () => await limitEvent.getByText('Failed', { exact: true }).count()).toBe(3)
   expect(host.ctx.agentTeams.listTasks(lead)).toHaveLength(8)
   expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({
     action: 'authority.denied', target: 'assign-task', reason: 'TEAM_TASK_LIMIT',
@@ -580,7 +886,8 @@ it('shows a project task from the enabled Host team projection', async () => {
   await childTask.click()
   const dialog = page.getByRole('dialog', { name: 'Check the audit entries' })
   await dialog.getByText('Execution ledger', { exact: true }).waitFor()
-  expect(host.ctx.sessionController.workbenchRecords(workspace.id, new AbortController().signal)?.events)
+  expect((await host.ctx.sessionController.workbenchRecords({ workspaceId: workspace.id, entering: false },
+    new AbortController().signal))?.events)
     .toContainEqual(expect.objectContaining({ action: 'run.created', detail: 'running', taskId: child?.id }))
   await expect.poll(() => dialog.innerText(), { timeout: 5_000 }).toContain('run.created · running')
   await dialog.getByText(/Executor reviewer/).waitFor()
@@ -671,13 +978,12 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
     const run = projects.readProject(workspace.id)?.runs.find(item => item.sessionId === member.id)
     if (run === undefined) throw new Error('Expected member Run')
     const send = async (text: string) => {
-      using before = await current.ctx.sessionQuery.observeSession(member.id)
-      const lastTurnEnd = before.events.findLast(event => event.type === 'turn/end')?.seq ?? -1
-      await current.ctx.agentTeams.sendMessage(lead, { target: member.name, content: [{ type: 'text', text }], signal })
-      await expect.poll(async () => {
-        using observed = await current.ctx.sessionQuery.observeSession(member.id)
-        return observed.events.some(event => event.type === 'turn/end' && event.seq > lastTurnEnd)
-      }).toBe(true)
+      const settled = current.whenTurnSettled(undefined, member.id)
+      const [completed] = await Promise.all([
+        settled,
+        current.ctx.agentTeams.sendMessage(lead, { target: member.name, content: [{ type: 'text', text }], signal }),
+      ])
+      expect(completed).toBe(member.id)
       await expect.poll(() => current.ctx.agents.get(member.id)?.status).not.toBe('running')
     }
     browser = await chromium.launch()
@@ -830,8 +1136,7 @@ it('records a member write under the assigned Run and reconciles the Run after r
       await first.ctx.agentTeams.sendMessage(lead, {
         target: member.name, content: [{ type: 'text', text: 'Write the approved review.' }], signal: controller.signal,
       })
-      await members.getByRole('button', { name: 'Review request', exact: true }).click({ timeout: 10_000 })
-      await page.getByText('Conversation history with reviewer', { exact: true }).waitFor()
+      await page.getByRole('tab', { name: 'Team chat', selected: true }).waitFor()
       const reject = page.getByRole('button', { name: 'Reject', exact: true })
       await reject.waitFor({ timeout: 10_000 })
       await reject.click()
@@ -847,7 +1152,7 @@ it('records a member write under the assigned Run and reconciles the Run after r
       await expect(readFile(join(world.workspaceCwd, 'declined.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
       const allow = page.getByRole('button', { name: 'Allow once', exact: true })
       await allow.waitFor({ timeout: 10_000 })
-      expect(await page.locator('[data-composer-seat]:visible').count()).toBe(0)
+      expect(await page.locator('[data-composer-seat]:visible').count()).toBe(1)
       await expect(readFile(join(world.workspaceCwd, 'review.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
       expect(projects.readProject(workspace.id)?.operations).toEqual([])
       const evidence = process.env.PCS_WORKBENCH_EVIDENCE_PATH

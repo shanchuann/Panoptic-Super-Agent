@@ -101,6 +101,7 @@ export class TeamRoster {
           if (member?.phase === 'active' || member?.phase === 'provisioning') {
             return { root, id: TeamId(root.id), role: 'teammate', name: member.name }
           }
+          if (this.journal.history(root).members.some(candidate => candidate.id === agent.id)) return undefined
           // A direct child outside the durable roster is not a teammate. Ordinary
           // host forks are independent roots; subagent descriptors distinguish
           // provider-owned workers that must not receive a nested Team identity.
@@ -164,11 +165,12 @@ export class TeamRoster {
    * Create one named, continuable direct child of the Team Lead.
    * @param caller - exact live Lead Agent.
    * @param request - immutable name, description, prompt, context mode, provider, and cancellation.
+   * @param admit - Consume the owner's invitation after capacity and name checks.
    * @returns the active roster row.
    */
-  async spawn(caller: Agent, request: SpawnTeammateRequest): Promise<SpawnTeammateResult> {
+  async spawn(caller: Agent, request: SpawnTeammateRequest, admit?: () => Promise<void>): Promise<SpawnTeammateResult> {
     if (this.lifecycle.disposed) throw new TeamError('Agent Teams service is disposing', 'TEAM_DISPOSED')
-    return await this.lifecycle.track(this.spawnAdmitted(caller, request))
+    return await this.lifecycle.track(this.spawnAdmitted(caller, request, admit))
   }
 
   /**
@@ -233,6 +235,7 @@ export class TeamRoster {
   private async spawnAdmitted(
     caller: Agent,
     request: SpawnTeammateRequest,
+    admit?: () => Promise<void>,
   ): Promise<SpawnTeammateResult> {
     const membership = this.membership(caller)
     if (membership.role !== 'lead') {
@@ -255,12 +258,14 @@ export class TeamRoster {
 
     await this.journal.transact(root.id, async () => {
       const state = this.journal.state(root)
-      if (state.members.some(member => member.name === name)) {
+      if (this.journal.history(root).members.some(member => member.name === name)) {
         throw new TeamError(`teammate name "${name}" was already used in this Team`, 'TEAM_MEMBER_NAME_TAKEN')
       }
       if (state.members.length >= this.maxMembers) {
         throw new TeamError(`Team member limit ${this.maxMembers} reached`, 'TEAM_MEMBER_LIMIT')
       }
+      signal.throwIfAborted()
+      await admit?.()
       await this.initializeProjectMember?.(root, childId, request.projectPermission)
       await this.journal.appendAndFlush(root, 'team/member', { version: 2, teamId: TeamId(root.id), member })
     })
@@ -363,7 +368,6 @@ export class TeamRoster {
       try {
         signal.throwIfAborted()
         await this.ctx.sessions.flush(session)
-        // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
         const suffix = session.snapshotEvents(session.inheritedEventCount)
         if (messageAccepted(suffix, message => message.id === messageId)) return
         if (this.ctx.sessions.get(childId) !== session) continue
@@ -471,7 +475,6 @@ export class TeamRoster {
 
   /** Whether a Session's own suffix identifies a provider-owned subagent child. */
   private subagentDescriptor(agent: Agent): boolean {
-    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     return foldSubagentDescriptor(agent.session.snapshotEvents(agent.session.inheritedEventCount)) !== undefined
   }
 }

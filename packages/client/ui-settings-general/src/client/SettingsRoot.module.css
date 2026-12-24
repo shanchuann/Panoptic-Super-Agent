@@ -356,6 +356,67 @@
 .nav .navList { flex: 1; min-height: 0; }
 .nav .actions { flex: none; justify-content: flex-start; padding: 8px 4px; }
 .header { justify-content: flex-end; }
-.accordionTrigger { font-family: inherit; }
+.groups { flex: none; min-width: 0; }
+.group { background: transparent; }
+.group .accordionTrigger {
+  appearance: none;
+  box-sizing: border-box;
+  border: 0;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  display: flex;
+  width: 100%;
+  padding: 9px 12px;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  text-align: start;
+  cursor: pointer;
+  border-radius: var(--dsw-radius-lg);
+  font: inherit;
+}
+.group .groupTitle {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 400;
+}
+.group .groupIcon, .group .chevron { width: 16px; height: 16px; color: inherit; }
+.group .chevron { color: var(--dsw-alias-label-secondary); }
+.group .accordionTrigger:is(:hover, :focus-visible, [aria-expanded=true]) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.group .accordionTrigger:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: -2px;
+}
+.groupContent > div { padding: 3px 0 0 16px; }
+.panel[data-pcs-settings-panel] .options { box-sizing: border-box; }
+.panel[data-pcs-settings-panel] .navCell { flex-shrink: 0; }
+.panel[data-pcs-settings-panel] .childCell {
+  min-height: 34px;
+  height: auto;
+  padding: 6px 10px;
+}
+.panel[data-pcs-settings-panel] .childCell .navLabel { white-space: normal; overflow-wrap: anywhere; }
+@media (min-width: 768px) {
+  .panel[data-pcs-settings-panel] { grid-template-columns: 206px minmax(0, 1fr); }
+}
+@media (max-width: 767px) {
+  :global(html:not([data-windows-titlebar]):not([data-platform='darwin'])) .groups {
+    display: flex;
+    width: auto;
+    align-items: flex-start;
+    gap: 4px;
+  }
+  .groups > div { flex: none; margin-top: 0 !important; }
+  .groups .groupTitle { white-space: nowrap; }
+  .groups .groupContent > div { padding-inline-start: 0; }
+  .panel[data-pcs-settings-panel] :is(.navTitle, .nav) { border-inline-end: 0; }
+  .panel[data-pcs-settings-panel] .nav .navList { flex: none; align-items: flex-start; }
+  .panel[data-pcs-settings-panel] .nav .actions { padding-block: 0 8px; }
+}
 .accordionItems { display: grid; gap: 2px; }
 .navCell.childCell { height: 32px; padding-inline: 10px; font-size: 12px; }

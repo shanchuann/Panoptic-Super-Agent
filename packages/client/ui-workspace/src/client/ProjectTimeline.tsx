@@ -67,11 +67,12 @@ export function ProjectTimeline({ project, milestones, onBack, backLabel, t }: {
   }))]
 
   return (
-    <main className={css.page} aria-label={t('timeline')}>
+    <main data-project-overview="" className={css.page} aria-label={t('timeline')}>
       <ProjectToolbar leading={<>
         <Button variant="outline" className={toolbar.button} onClick={onBack}>{backLabel ?? t('back')}</Button>
-        <strong className={toolbar.title}>{project.title}</strong>
-      </>} />
+        <h1 className={toolbar.title}>{t('timeline')}</h1>
+        <span className={toolbar.context}>{project.title}</span>
+      </>} trailing={<span className={css.position}>{events.findIndex(item => item.id === current.id) + 1} / {events.length}</span>} />
       <div className={css.content}>
         <BeUiTimeline events={events} value={selected} onValueChange={setSelected}
           className={css.stage ?? ''} labels={{ label: t('timelineTrack'), hint: t('timelineHint') }}

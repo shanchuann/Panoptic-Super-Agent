@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { WorkspaceId, WorkspaceProjectGraph, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
@@ -7,7 +7,7 @@ import type { PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import { ProjectInbox, ProjectInboxLauncher } from '../src/client/ProjectInbox.tsx'
 import { ProjectGraph, defaultGraphCamera } from '../src/client/ProjectGraph.tsx'
-import { disabledWorkbench } from '../src/client/project-workbench.ts'
+import { disabledWorkbench, emptyWorkbench } from '../src/client/project-workbench.ts'
 import { buildProjectBoard } from '../src/client/project-board.ts'
 import { buildProjectInbox } from '../src/client/project-inbox.ts'
 import { graphEn } from '../src/client/project-graph-locales.ts'
@@ -84,6 +84,56 @@ it('keeps an interrupted handoff blocked once with its verified file and checks 
   expect(dialog.getByText(/One read of src\/app.ts · No writes/)).toBeDefined()
 })
 
+it('cancels a pending room read on exit and retries without applying stale records on re-entry', async () => {
+  const prototype = Element.prototype
+  const animations = Object.getOwnPropertyDescriptor(prototype, 'getAnimations')
+  Object.defineProperty(prototype, 'getAnimations', { configurable: true, value: () => [] })
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  let finishRead!: (value: null) => void
+  const pending = new Promise<null>((resolve) => { finishRead = resolve })
+  const readRecords = vi.fn((_id: WorkspaceId, _signal: AbortSignal) => Promise.resolve(null))
+    .mockReturnValueOnce(pending)
+    .mockRejectedValueOnce(new Error('Room connection lost'))
+  const retry = vi.fn()
+  const workbench = { openHistory: vi.fn(), openSession: vi.fn(), selectTab: vi.fn(), retry, readRecords }
+  const readGraph = vi.fn(async () => empty)
+  const publishInboxCount = vi.fn()
+  const projects = new Map([[workspaceId, { status: 'ready', projection: emptyWorkbench } as const]])
+  const show = (open: boolean) => <ProjectGraph t={t} usePanelInfo={usePanelInfo}
+    useWorkspaces={selector => selector(workspaceSnapshot)}
+    useProjectGraphSelection={selector => selector(workspaceId)}
+    useProjectView={selector => selector(open ? { workspaceId, kind: 'workbench' } : view)}
+    useProjectCamera={selector => selector(defaultGraphCamera)} sessionId={undefined} inputActions={undefined}
+    useInput={selector => selector(undefined)} transcript={null}
+    useSessionStatus={selector => selector(new Map())}
+    useWorkbenchSnapshot={selector => selector({ enabled: true, projects })}
+    workbench={workbench} publishInboxCount={publishInboxCount} readGraph={readGraph}
+    closeHistory={vi.fn()} closeProjectView={vi.fn()} updateCamera={vi.fn()} openConversation={vi.fn()} />
+  try {
+    const { rerender } = render(show(false))
+    expect(readRecords).not.toHaveBeenCalled()
+    rerender(show(true))
+    expect(screen.getByText(graphEn.workbenchJoining)).toBeDefined()
+    const signal = readRecords.mock.calls[0]?.[1]
+    if (!signal) throw new Error('Expected an active room read')
+    expect(signal.aborted).toBe(false)
+    rerender(show(false))
+    expect(signal.aborted).toBe(true)
+    rerender(show(true))
+    await screen.findByRole('button', { name: 'Retry' })
+    await act(async () => { finishRead(null); await pending })
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(retry).toHaveBeenCalledWith(workspaceId)
+    expect(readRecords).toHaveBeenCalledTimes(3)
+    await screen.findByText(/No team messages yet/)
+    expect(screen.queryByText(graphEn.workbenchFailed)).toBeNull()
+  } finally {
+    warn.mockRestore()
+    if (animations) Object.defineProperty(prototype, 'getAnimations', animations)
+    else Reflect.deleteProperty(prototype, 'getAnimations')
+  }
+})
+
 it('tracks loading, cached failure, offline, retry, unavailable and empty without extra requests for the count', async () => {
   const publishInboxCount = vi.fn()
   let resolveInitial: (value: WorkspaceProjectGraph) => void = () => {}
@@ -101,7 +151,7 @@ it('tracks loading, cached failure, offline, retry, unavailable and empty withou
       useInput={selector => selector(undefined)} transcript={null}
       useSessionStatus={selector => selector(new Map())}
       useWorkbenchSnapshot={selector => selector(disabledWorkbench)}
-      workbench={{ openHistory: vi.fn(), openSession: vi.fn(), retry: vi.fn() }}
+      workbench={{ openHistory: vi.fn(), openSession: vi.fn(), selectTab: vi.fn(), retry: vi.fn() }}
       publishInboxCount={publishInboxCount} readGraph={readGraph} closeHistory={vi.fn()} closeProjectView={vi.fn()}
       updateCamera={vi.fn()} openConversation={vi.fn()} />)
     expect(screen.getByText('Loading items that need attention')).toBeDefined()

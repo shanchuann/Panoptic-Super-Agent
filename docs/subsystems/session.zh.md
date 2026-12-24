@@ -845,11 +845,11 @@ resolveAgent(sessionId: SessionId): Promise<ApiSessionAgentResult>
 
 /**
  * Read existing project audit and member evidence without resuming a Session.
- * @param workspaceId - Project selected in the enabled collaboration workbench.
+ * @param request - Selected project and whether this is the first read on room entry.
  * @param signal - Browser read lifetime.
  * @returns The latest project records, or null when collaboration is unavailable.
  */
-@Remote('workbenchRecords') workbenchRecords(workspaceId: WorkspaceId, signal: AbortSignal): SessionWorkbenchRecords | null
+@Remote('workbenchRecords') async workbenchRecords(request: { workspaceId: WorkspaceId; entering: boolean }, signal: AbortSignal): Promise<SessionWorkbenchRecords | null>
 
 /**
  * Apply an owner choice to a routed task. Never approves a tool or changes a preset.

@@ -81,7 +81,7 @@
 }
 
 .centerCol:has(> .workspaceHeader) {
-  --pcs-workspace-top-gap: 48px;
+  --pcs-workspace-top-gap: 6px;
   --pcs-workspace-bottom-gap: 12px;
   --pcs-workspace-chrome: 0px;
   --pcs-workspace-panel-offset: 0px;
@@ -95,28 +95,46 @@
 }
 
 .workspaceHeader {
+  container-type: inline-size;
   flex: none;
   position: relative;
-  margin-block-start: var(--pcs-workspace-bar-top);
+  margin-block-start: max(0px, var(--pcs-workspace-bar-top));
   margin-block-end: 8px;
   z-index: 19;
   -webkit-app-region: no-drag;
 }
 
 .workspaceHeaderRow {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  display: flex;
   align-items: center;
-  column-gap: 16px;
-  padding-inline: 24px;
+  gap: 12px;
+  padding-inline: clamp(10px, 1.6vw, 24px);
 }
 
-.workspaceHeader:is(:has([data-pcs-project-leading]), :has([data-pcs-project-trailing])) .workspaceHeaderRow {
-  min-height: var(--pcs-workspace-bar-height);
+.workspaceHeaderRow:has([data-pcs-project-leading], [data-slot='conversation.header']) {
+  min-height: 40px;
 }
 
-.workspaceHeaderLeading,
-.workspaceHeaderTrailing { min-width: 0; }
+.workspaceHeaderLeading { min-width: 0; max-width: 46%; }
+.workspaceHeaderLeading:empty, .workspaceHeaderTrailing:empty { display: none; }
+.workspaceHeaderTrailing { min-width: 0; margin-inline-start: auto; }
+.sessionHeader { min-width: 0; flex: 1; }
+.sessionHeader:empty { display: none; }
+.workspaceHeaderTrailing:not(:empty) + .sessionHeader { flex: 0 1 auto; width: 30px; }
+.centerCol:has([data-project-node-view]) .workspaceHeaderTrailing:not(:empty) + .sessionHeader {
+  width: clamp(440px, 44%, 620px);
+}
+
+@container (max-width: 1040px) {
+  .centerCol:has([data-project-node-view]) .workspaceHeaderTrailing:not(:empty) + .sessionHeader {
+    width: 144px;
+  }
+}
+@container (max-width: 680px) {
+  .workspaceHeaderRow { gap: 6px; }
+  .workspaceHeaderLeading { flex: 1; max-width: none; }
+  .workspaceHeaderLeading:not(:empty) ~ .sessionHeader { flex: 0 0 30px; }
+}
 
 .workspacePanel {
   display: flex;
@@ -124,6 +142,10 @@
   flex-direction: column;
   min-height: 0;
   overflow: hidden;
+}
+
+.centerCol:has([data-room-entry]) :is(.workspaceNavHost, .sessionHeader) {
+  visibility: hidden;
 }
 
 .workspaceNavHost {

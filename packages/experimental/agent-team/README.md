@@ -27,6 +27,10 @@ English | [中文](README.zh.md)
 
 The room and the primary conversation share the workspace operation vocabulary. Room routing still selects only an eligible roster member.
 
+The Workbench projection includes bounded text excerpts of owner messages, Lead replies and member reports. Reasoning and tool calls remain in the individual transcripts.
+
+Membership changes share the Lead’s transaction queue. An accepted local invitation uses Workspace Write and consumes a slot only after name and capacity checks. Removing an idle teammate preserves its historical name and messages. Active work, pending delivery and an open assignment block removal. Resuming, addressing or assigning a former member fails.
+
 Add this package when one agent needs named helpers in a shared working directory, direct peer messages, and durable roster and task state. Mount it with `@deepseek-ai/dsh-experimental-tool-agent-team` to expose the model tools.
 
 ### When to choose it

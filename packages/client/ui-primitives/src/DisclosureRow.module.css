@@ -113,3 +113,17 @@ button.leading {
     transition: none;
   }
 }
+
+.root[data-pcs-disclosure] .row[data-expandable] {
+  min-height: 30px;
+  border-radius: 10px;
+  padding-inline: 6px;
+  color: var(--dsw-alias-label-secondary);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.root[data-pcs-disclosure] .row[data-expandable]:is(:hover, :focus-visible),
+.root[data-pcs-disclosure][data-open] .row[data-expandable] {
+  background-color: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}

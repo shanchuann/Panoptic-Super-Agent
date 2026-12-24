@@ -2,7 +2,7 @@ import { Fragment, memo, useContext, useMemo } from 'react'
 import { fileMediaUrl } from '@deepseek-ai/dsh-util-workspace-path'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
 import type { ReactNode } from 'react'
-import { BeUiStreamingResponse, JsonBlock, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { usesBeUi, BeUiStreamingResponse, JsonBlock, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { MarkdownFileMentions, MarkdownPathImages } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ChatNodeOwnerProps, ChatViewSlotProps, UseDisclosure, UsePresentation, UseGroupAction } from '../contract/slots.ts'
 import type { AssistantBlock } from '../contract/snapshot.ts'
@@ -158,7 +158,7 @@ export const AssistantMarkdown = memo(function AssistantMarkdown({
   if (projectHistory && rendered.length === 0 && !stopped) return null
   return (
     <div className={css.root} data-streaming={streaming || undefined}>
-      {projectHistory && groupPart !== 'reasoning' ? (
+      {(projectHistory || usesBeUi()) && groupPart !== 'reasoning' ? (
         <BeUiStreamingResponse
           status={streaming ? 'streaming' : interrupted ? 'error' : 'complete'}
           announce={false}

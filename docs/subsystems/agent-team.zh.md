@@ -27,6 +27,8 @@ interface TeamMemberSnapshot {
 
 发送返回 inbox 接收结果或拒绝。启用协作工作台时，Lead 记录排队和投递事件，目标保存含真实发送者 Session id 的 `team-message` source。其他发送使用 `agent-message` source。两种消息都带发送者名称前缀。[包参考](../../packages/experimental/agent-team/README.zh.md#understand-the-implementation)定义持久化。历史 mailbox 记录仍可回放。
 
+协作室最多展示最近 200 条 Lead 事件，排除思考、工具输出与无关子会话通知。本机所有者可回复已送达的消息、标为已读或在项目收件箱处理点名。消息离开近期视图后，线程保留原文摘要。
+
 ```ts type-equiv
 /** One peer message recorded by the Team timeline; the target Session owns delivery. */
 interface TeamMessageSnapshot {
@@ -85,6 +87,8 @@ interface TeamMemberProjection {
   readonly id: SessionId
   readonly name: string
   readonly role: 'lead' | 'teammate'
+  /** Assigned scope shown in member details. */
+  readonly description?: string
   /** Durable lifecycle; the Lead row is always `active`. Turn activity comes from Session status. */
   readonly phase: TeamMemberPhase
   readonly error?: string

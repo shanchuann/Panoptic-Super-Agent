@@ -3,7 +3,7 @@ import {
   forwardRef, memo, useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState,
   type CSSProperties, type ForwardedRef,
 } from 'react'
-import { defaultRangeExtractor, elementScroll, observeElementOffset, useVirtualizer, type Range } from '@tanstack/react-virtual'
+import { defaultRangeExtractor, elementScroll, useVirtualizer, type Range } from '@tanstack/react-virtual'
 import type { ChatViewSlotProps } from '../contract/slots.ts'
 import type { TurnRailItem } from './turn-rail-items.ts'
 import css from './TurnNavigator.module.css'
@@ -124,9 +124,15 @@ function TurnNavigatorRail(
     },
     observeElementOffset: (instance, notify) => {
       initialization.current.publishOffset = notify
-      const dispose = observeElementOffset(instance, notify)
+      const element = instance.scrollElement
+      // Fixed-pitch marks never need overscroll corrections or a scrolling phase.
+      // Publish settled offsets to avoid measuring scrollHeight on every scroll.
+      const publish = (): void => {
+        if (element) notify(element.scrollTop, false)
+      }
+      element?.addEventListener('scroll', publish, { passive: true })
       return () => {
-        dispose?.()
+        element?.removeEventListener('scroll', publish)
         initialization.current.placed = false
         initialization.current.follow = null
         initialization.current.publishOffset = null
@@ -193,8 +199,9 @@ function TurnNavigatorRail(
     }
     const target = center - height / 2
     const max = Math.max(0, virtualizer.getTotalSize() - height)
-    const delta = Math.max(0, Math.min(max, target)) - current
-    if (delta !== 0) virtualizer.scrollBy(delta, { behavior })
+    // The fixed-size rail already knows its bounds. scrollBy would read the DOM extent again.
+    const top = Math.max(0, Math.min(max, target))
+    if (top !== current) scrollerRef.current?.scrollTo({ top, behavior })
   }, [virtualizer])
 
   useImperativeHandle(ref, (): TurnNavigatorHandle => ({

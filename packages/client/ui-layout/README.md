@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 This package provides the Web GUI's three-column AppFrame, edge-column widths, and `ctx.layout` presentation control. The right column concedes space before the center; its occupant renders fullscreen while the frame retains the wide-screen track underneath. The theme presenter owns color scheme, alias tokens, font sizes, font lists, and document metadata. Layout state resets on reload.
 
-The PCS frame centers the global toolbar at the bottom of the center pane, below the composer when it is present. Current-view actions stay in the shared header.
+The PCS frame centers the global toolbar at the bottom of the center pane, below the composer when it is present. The page title, navigation, session details and utility buttons share one header row.
 
 ## Table of Contents
 
@@ -37,7 +37,9 @@ Global panels occupy the root-scoped `main` keyed slot; `conversation` is the re
 
 Panoptic displays utility panels in an inset surface with a thin border. The project graph and project selection page use the full center track. Opening the project selection page preserves the current node title, history position, and reference for the return to the workspace.
 
-Project history navigation records the selected Session and event. A selection made within the collaboration workbench displays its transcript in that view.
+Project history navigation records the selected Session and event. A selection made within the collaboration workbench displays its transcript in that view. During room entry, the frame hides the bottom toolbar and Session controls while keeping **Exit** available.
+
+`toggleSidebar(false)` folds the sidebar for a separate workflow and saves the current width. `toggleSidebar(true)` expands it at that width or the default, including the narrow-screen override. Calling without an argument keeps the manual toggle behavior.
 
 The single root-scoped `shell.bottom` slot spans the full width below the three columns. Its occupant controls its own height and visibility; the columns shrink by that height, and empty content reserves no space. Main-panel navigation preserves the bottom component. Column resize handles stop above it, while `shell.overlay` covers the whole frame. The default composition leaves this slot empty.
 

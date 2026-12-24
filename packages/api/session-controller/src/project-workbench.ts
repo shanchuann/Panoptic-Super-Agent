@@ -1,6 +1,6 @@
 /** Read-only collaboration data from the durable project record. */
 import type { Context } from '@deepseek-ai/cordis'
-import type { ProjectTaskId, ProjectTeamPermission } from '@deepseek-ai/dsh-workspace/types'
+import type { ProjectTaskId } from '@deepseek-ai/dsh-workspace/types'
 import type { SessionWorkbenchRecord, SessionWorkbenchRecords } from './types.ts'
 
 type ProjectRecord = NonNullable<ReturnType<Context['workspaceRegistry']['projects']['readProject']>>
@@ -11,11 +11,9 @@ type ProjectRecord = NonNullable<ReturnType<Context['workspaceRegistry']['projec
  * @param permissions - Selected Team default and explicit member overrides.
  * @returns A bounded event list and recorded member checks.
  */
-export function workbenchRecords(record: ProjectRecord, permissions: {
-  defaultPermission: ProjectTeamPermission
-  memberPermissions: Readonly<Record<string, ProjectTeamPermission>>
-  limits: { readonly maxMembers: number; readonly maxTasks: number }
-}): SessionWorkbenchRecords {
+export function workbenchRecords(record: ProjectRecord,
+  permissions: Pick<SessionWorkbenchRecords, 'localAgents' | 'defaultPermission' | 'memberPermissions' | 'limits'>,
+): SessionWorkbenchRecords {
   const tasks = new Map<string, ProjectTaskId>(record.tasks.map(task => [task.id, task.id]))
   const runs = new Map<string, ProjectTaskId>(record.runs.map(run => [run.id, run.taskId]))
   const artifacts = new Map(record.artifacts.map(artifact => [String(artifact.id), artifact]))
