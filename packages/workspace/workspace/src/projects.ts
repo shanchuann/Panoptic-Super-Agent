@@ -1943,6 +1943,7 @@ export class ProjectRegistry {
     if (this.deletions.get(id) === undefined) {
       await this.deletions.put(id, { ...command, action: 'project.deleted', target: id, at: Date.now() })
     }
+    await this.ctx.parallel('workspace/project-deleted', id)
     return this.records.delete(id)
   }
 

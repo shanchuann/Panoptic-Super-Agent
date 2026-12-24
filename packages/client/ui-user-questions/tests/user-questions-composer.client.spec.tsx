@@ -8,6 +8,7 @@ import { ToolCallId } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { AskUserQuestionAnswerItem } from '@deepseek-ai/dsh-user-questions/types'
 import { createWaterfallRequest, PendingQuestion, type QuestionCardSnapshot, type QuestionComposerProps } from '../src/client/contract/slots.ts'
+import { memoryDecision } from '../src/client/MemoryApproval.tsx'
 import { createQuestionDraftStore } from '../src/client/draft-store.ts'
 import { QuestionComposer as Composer, parseRecommendedLabel } from '../src/client/QuestionComposer.tsx'
 import { en, zh } from '../src/client/locales.ts'
@@ -118,6 +119,8 @@ const inputState: InputState = {
  *  the composed props type mandates delivery of the rest (framework hooks are
  *  plain stubs per the client testing discipline). */
 const kitBase: Omit<QuestionComposerProps, 'matched' | 'useStore' | 'useQuestionCard' | 'actions'> = {
+  resolveText: text => text.zh ?? text.en,
+  renderFactorySlot: () => { throw new Error('unexpected approval card') },
   renderSlot: () => null,
   SessionProvider: ({ children }) => children,
   session: undefined,
@@ -207,6 +210,23 @@ function wait(questions: PendingQuestion['questions'] = QUESTIONS, deadline?: nu
 const answerBatch = (answers: object[]) => ({ answers })
 
 describe('QuestionComposer', () => {
+  it('keeps project memory approvals separate from questions, plans and application permissions', () => {
+    const item = {
+      id: 'memory-27', question: 'Save?', detail: 'Summary', options: [{ label: 'Save' }, { label: 'Cancel' }],
+      intent: { kind: 'approval', approve: 'Save', reject: 'Cancel',
+        display: { question: { en: 'Save?', zh: '保存记忆？' }, approve: { en: 'Save', zh: '保存' } } },
+    } as const
+    const pending = (id: string) => new PendingQuestion(SID, [{ ...item, id, options: [...item.options] }])
+    expect(memoryDecision(pending('memory-27'))?.display.question.zh).toBe('保存记忆？')
+    expect(memoryDecision(pending('cua-app-access'))).toBeNull()
+    expect(memoryDecision(pending('memory-no-call'))).toBeNull()
+    expect(memoryDecision(new PendingQuestion(SID, QUESTIONS))).toBeNull()
+    expect(memoryDecision(new PendingQuestion(SID, [{ id: 'memory-27', question: 'Save?' }]))).toBeNull()
+    const plan = new PendingQuestion(SID, [{ id: 'memory-27', question: 'Plan?', detail: 'A plan',
+      options: [{ label: 'Accept' }], intent: { kind: 'plan-review', approve: 'Accept' } }])
+    expect(memoryDecision(plan)).toBeNull()
+  })
+
   it('a blocking request shows no wait status before or after the first edit, exactly as before timed questions', () => {
     // The blocking card never carried a countdown, so there is nothing for a
     // held or frozen label to describe; the header keeps only the question and its two controls.

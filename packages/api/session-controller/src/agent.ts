@@ -13,6 +13,7 @@ import { SessionQueryError, type SessionObservation } from '@deepseek-ai/dsh-ses
 import { RemoteError, remoteErrorOf } from '@deepseek-ai/dsh-typert-protocol'
 import type {} from '@deepseek-ai/dsh-typert-registry'
 import { installProjectConversation } from './project-conversation.ts'
+import { installMemory } from './memory.ts'
 
 /** Cold Session identity absent from persistence. */
 export class ApiSessionNotFound extends Error {}
@@ -328,6 +329,7 @@ export class ApiSessionAgentController {
     if (presets === undefined) {
       return { setup: async (agentCtx, agent) => {
         installModelSelection(agentCtx)
+        await installMemory(agentCtx, agent)
         await this.installProject(agentCtx, agent)
       } }
     }
@@ -337,6 +339,7 @@ export class ApiSessionAgentController {
       setup: async (agentCtx, agent) => {
         installModelSelection(agentCtx)
         await presets.mount(agentCtx, resolvedId)
+        await installMemory(agentCtx, agent)
         await this.installProject(agentCtx, agent)
       },
     }

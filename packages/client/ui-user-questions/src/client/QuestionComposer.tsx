@@ -8,6 +8,7 @@ import {
   IconChevronRightOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
   IconEditOutlineRegular, MarkdownText, Tooltip,
 } from '@deepseek-ai/dsh-client-ui-primitives'
+import { MemoryApproval, memoryDecision } from './MemoryApproval.tsx'
 import { planReviewOf, type QuestionAnswer, type QuestionCardSnapshot, type QuestionComposerProps } from './contract/slots.ts'
 import type { PendingQuestion } from './contract/slots.ts'
 import type { QuestionDraftAnswer, QuestionDraftProgress } from './draft-store.ts'
@@ -149,6 +150,10 @@ function AnswerField(props: AnswerFieldProps) {
 export function QuestionComposer(props: QuestionComposerProps) {
   const question = props.matched
   const review = useMemo(() => planReviewOf(question.questions), [question])
+  const memory = memoryDecision(question)
+  if (memory) {
+    return <MemoryApproval matched={memory} resolveText={props.resolveText} renderFactorySlot={props.renderFactorySlot} />
+  }
   return review === undefined
     ? (
       <QuestionFlow

@@ -6,9 +6,8 @@
  * carrier (domain encoding in contract/slots.ts PendingQuestion); copy rides
  * the standard locale seat. Export discipline: packages/client/AGENTS.md.
  *
- * One entry, two presentations: the composer renders a request with a
- * `plan-review` intent as the plan decision card and every other request as
- * the generic question flow. Both use the same carrier and composer seat.
+ * Project memory approvals, plan reviews and generic questions share one
+ * carrier and one composer seat.
  */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { InboxWireState } from '@deepseek-ai/dsh-agent/types'
@@ -386,7 +385,10 @@ export function apply(ctx: ClientContext): void {
         pendingInteraction instanceof PendingQuestion ? pendingInteraction : null,
       locale: NS,
       store: questionDraftStore,
-      inject: () => ({ keyedHooks: { questionCard: (key: string) => cards.source(key) } }),
+      inject: () => ({
+        keyedHooks: { questionCard: (key: string) => cards.source(key) },
+        resolveText: (text: { en: string; [locale: string]: string }) => ctx.locale.resolveText(text),
+      }),
       children: { 'conversation.plan-review.actions': { kind: 'list', scope: 'session' } },
     },
     QuestionComposer,

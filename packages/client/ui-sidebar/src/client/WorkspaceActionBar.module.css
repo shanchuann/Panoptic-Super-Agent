@@ -60,6 +60,13 @@
   .label { display: none; }
 }
 
+@container (max-width: 480px) {
+  .track {
+    gap: 2px;
+    padding-inline: 4px;
+  }
+}
+
 @property --pcs-theme-slat {
   syntax: '<length>';
   inherits: false;

@@ -113,6 +113,8 @@ const questionDraftStore = createQuestionDraftStore().create(SID)
 /** Framework standard-kit stubs: the panel consumes only the locale seat. */
 const kit: Omit<QuestionComposerProps, 'matched'> = {
   useQuestionCard: () => { throw new Error('plan review does not read question card state') },
+  resolveText: text => text.zh ?? text.en,
+  renderFactorySlot: () => { throw new Error('unexpected approval card') },
   renderSlot: () => null,
   SessionProvider: ({ children }) => children,
   sessionId: SID,

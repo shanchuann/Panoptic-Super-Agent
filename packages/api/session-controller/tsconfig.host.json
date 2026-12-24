@@ -10,6 +10,7 @@
     "src/types.ts",
     "src/remote-events.ts",
     "src/agent.ts",
+    "src/memory.ts",
     "src/project-conversation.ts",
     "src/project-workbench.ts",
     "src/assistant-stream.ts",
@@ -124,6 +125,9 @@
     },
     {
       "path": "../../typert/registry"
+    },
+    {
+      "path": "../../workspace/memory"
     },
     {
       "path": "../../workspace/workspace"

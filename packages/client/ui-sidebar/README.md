@@ -31,7 +31,7 @@ The PCS action bar stays expanded while the pointer is over it, including during
 
 PCS places global panels, Workspaces, Settings, the theme switch and More in a beUI Expandable Action Bar centered at the bottom of the workspace. It reveals labels on hover or keyboard focus and animates a shared highlight between actions. The equal-height pill on its right opens or closes the resizable Drawer-style sidebar, which contains the New workspace entry, Timeline, the personal profile, and graph zoom controls.
 
-The sun or moon action beside Settings switches to the opposite color scheme. It stays in the toolbar with the sidebar open or closed.
+The sun or moon action beside Settings switches to the opposite color scheme. It stays in the toolbar with the sidebar open or closed. In a narrow footer, the bar reduces spacing between actions. Long drawer labels wrap so every built-in icon stays visible.
 
 The sidebar is the navigation shell: users see the brand, start new sessions, collapse the rail, and reach Settings. Feature plugins fill its seats — ui-workspace fills `sidebar.workspaces`, ui-settings registers the trigger row and settings panel at `sidebar.settings`.
 

@@ -33,6 +33,8 @@ kind: "package-bundle"
 
 ### 协作工作台
 
+PCS 把[项目记忆](../../workspace/memory/README.zh.md)存入应用主目录的 `storages/memory.sqlite`。`memory` 配置启用显式操作，自动注入由 `inject` 单独控制，默认关闭。其他存储域沿用各自的后端。
+
 PCS 的标准 Web 配置加载团队组合包和 `workbench.patch.yml`。可以从工作区左栏打开协作工作台，也可以在主输入框的 `@` 菜单中选择「自动分发」。启动前设置 `PCS_COLLABORATION=0` 可停用自动加载。手动安装的组合包仍按原有配置生效。
 
 ### 启动 Web GUI

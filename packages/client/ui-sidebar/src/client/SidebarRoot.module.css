@@ -720,6 +720,18 @@
   transition: background-color 150ms ease-out;
 }
 
+@container (max-width: 480px) {
+  .workspaceToolbar { gap: 4px; }
+
+  .drawerTrigger {
+    max-inline-size: 104px;
+    padding-inline: 10px;
+    white-space: normal;
+    line-height: 1.25;
+    text-wrap: balance;
+  }
+}
+
 @media (hover: hover) and (pointer: fine) {
   .drawerTrigger:hover {
     background: color-mix(in srgb, var(--dsw-alias-bg-base) 70%, var(--dsw-alias-bg-layer-3));
