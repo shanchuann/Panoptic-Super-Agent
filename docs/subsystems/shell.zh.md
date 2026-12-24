@@ -275,6 +275,14 @@ abstract resolve(request: ShellExecRequest): ShellExecSpec
  * @throws on preparation failure or caller cancellation before process publication.
  */
 abstract execute(spec: ShellExecSpec): Promise<ShellExecution>
+
+/**
+ * Run a foreground command only if its read-only policy can be fully enforced before spawn.
+ * @param spec - Resolved foreground spec with a read-only sandbox policy and a kill deadline.
+ * @returns The settled command result, including enforcement and denial facts.
+ * @throws When confinement is insufficient, before starting the command.
+ */
+runReadOnly?(spec: ShellExecSpec): Promise<ShellRunResult>
 ```
 
 Source: [`packages/shell/shell/src/index.ts`](../../packages/shell/shell/src/index.ts)

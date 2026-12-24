@@ -1,5 +1,7 @@
 # U-005 · 判断收件箱
 
+当前验收见[真实分诊](../A-001/provider.md)、[受控执行与恢复](../A-001/recovery.md)和[跨文件查证](../U-005/inspection.md)。以下保留首版证据与当时的能力范围。
+
 [收件箱](../../../packages/client/ui-workspace/src/client/ProjectInbox.tsx) 与看板消费同一项目图谱。待判断和等待输入互斥计数；搁置的事项仍为 waiting_input，可在执行与决定记录中继续处理。无强制弹窗。
 
 ## 操作与查证

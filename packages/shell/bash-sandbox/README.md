@@ -27,6 +27,8 @@ Use `dsh-bash-sandbox` to run each Bash command with file-access confinement ins
 
 Mount this executor instead of `dsh-bash-local` when commands must not run with the harness process's full file authority. It registers as `ctx.shell` and requires a `ctx.sandbox` provider plus `ctx.sandboxPolicy`; the model-facing `bash` tool works over it unchanged and advertises the `sandbox_permissions`/`justification` escalation fields.
 
+Only executors that check confinement before launch offer `ctx.shell.runReadOnly`. Supply a read-only policy and a kill deadline. Partial enforcement raises `SANDBOX_UNSUPPORTED_POLICY` before the command starts. Check exit status, cancellation, timeout and sandbox denial on the result.
+
 ### When to choose it
 
 Choose it when a deployment needs file-level confinement for Bash commands: the configured policy decides the default mode and workspace root, and each session can run under a different mode per call through the tool's escalation flow. The modes govern file effects only — network stays unrestricted and process visibility is backend-specific. For unconfined execution, or when no sandbox backend is available on the platform, mount `dsh-bash-local` instead.

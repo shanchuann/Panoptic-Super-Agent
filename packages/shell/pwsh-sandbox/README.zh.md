@@ -27,6 +27,8 @@ kind: "package-reference"
 
 当 PowerShell 命令不得以 harness 进程的完整文件权限运行时，用本执行器替代 `dsh-pwsh-local`。它注册为 `ctx.shell`，继承 `dsh-pwsh-local` 的进程机制，并要求一个 `ctx.sandbox` 提供方加上 `ctx.sandboxPolicy`。
 
+`ctx.shell.runReadOnly` 仅由支持启动前检查的执行器提供。调用方必须指定只读策略和超时终止。沙箱仅支持部分强制时，执行器在启动命令前返回 `SANDBOX_UNSUPPORTED_POLICY`。调用方仍须检查退出码、取消、超时和沙箱拒绝记录。
+
 ### 何时选择
 
 当部署需要为 PowerShell 命令提供文件级隔离时选择它，通常是在 Windows 上。隔离实体本身是平台无关的：沙箱 seam 选择平台的 runner——Windows 上是 ACL 受限令牌链，其他平台是 bwrap/Landlock/Seatbelt——而本执行器只负责 pwsh 侧。沙箱策略（模式加工作区根目录）不是本包的配置：它随每次调用从 `ctx.sandboxPolicy` 而来，工具调用传调用会话解析后的策略，直接调用回退到部署策略。

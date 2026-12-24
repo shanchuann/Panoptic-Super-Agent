@@ -27,6 +27,8 @@ Use `ctx.shell` to run shell commands with bounded output or keep them running a
 
 Use `ctx.shell` when an agent or an in-process plugin needs to run a shell command and read its output, keep a process running and poll it, or hand a foreground command a way to outlive its deadline. There is one execution method — `execute(spec)` resolves with the prepared handle — and "foreground" is a property of what the caller awaits, not of the spawn. It is the contract every shell executor and the model-facing `bash`/`pwsh` tools build on, so code written against it works over any executor implementation.
 
+Only executors that check confinement before launch offer `ctx.shell.runReadOnly`. Supply a read-only policy and a kill deadline. Partial enforcement raises `SANDBOX_UNSUPPORTED_POLICY` before the command starts. Check exit status, cancellation, timeout and sandbox denial on the result.
+
 ### Foreground commands
 
 Await the handle's `result()` projection to run a command in the foreground. The promise resolves when the command finishes: a nonzero exit, an executor timeout kill, or a caller abort kill is a result, never a rejection. `result()` rejects only for infrastructure failures such as an unusable working directory or a missing shell. The result carries the exit code or signal, whether a timeout or an abort cut the run short (first-cause classification), and the collected stdout/stderr with spill-file paths when a stream overflowed its budget.

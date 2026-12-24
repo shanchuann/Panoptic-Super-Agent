@@ -591,13 +591,15 @@ it('shows a project task from the enabled Host team projection', async () => {
   }
   await page.keyboard.press('Escape')
   await dialog.waitFor({ state: 'hidden' })
+  await expect.poll(() => adapter.requests[1]?.sessionId, { timeout: 10_000 }).toBe(member.id)
   host.ctx.effect(() => host.ctx.on('approval/request', (request, next) => request.agent.id === lead.id
     && request.toolName === 'project_task' ? Promise.resolve('allowed-once' as const) : next(), { prepend: true }))
   await host.ctx.sessionController.prompt({
     sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
     content: [{ type: 'text', text: 'Cancel the task and its child.' }],
   }, new AbortController().signal)
-  await expect.poll(() => projects.listTasks(workspace.id).find(task => task.id === parent.id)?.status).toBe('cancelled')
+  await lead.whenIdle()
+  expect(projects.listTasks(workspace.id).find(task => task.id === parent.id)?.status).toBe('cancelled')
   expect(lead.session.snapshotEvents()).toContainEqual(expect.objectContaining({
     type: 'approval/decided', data: expect.objectContaining({ outcome: 'allowed-once' }),
   }))

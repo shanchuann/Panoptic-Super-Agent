@@ -1,0 +1,20 @@
+{"input":"Update the heading in notes.txt","expected":"local","rule":{"kind":"local","reason":"Direct change; existing project guards apply."}}
+{"input":"请让评审员核对这条说明","expected":"worker","rule":{"kind":"worker","role":"reviewer","reason":"One explicitly requested read-only specialist: reviewer"}}
+{"input":"Is this API stable?","expected":"answer","rule":{"kind":"answer","reason":"Primary conversation; no explicit handoff or planning request."}}
+{"input":"Enter the collaboration room","expected":"room","rule":{"kind":"room","reason":"Explicit room selection; no roster changes."}}
+{"input":"请生成一个开发计划","expected":"plan","rule":{"kind":"plan","reason":"Ordered work requires a reviewed project plan."}}
+{"input":"Have the translator explain the two words if permitted.","expected":"clarify","rule":{"kind":"clarify","verify":true,"reason":"Evidence, owner preference or permission is unresolved."}}
+{"input":"The authorization for those edits is unknown.","expected":"clarify","rule":{"kind":"clarify","verify":true,"reason":"Evidence, owner preference or permission is unresolved."}}
+{"input":"Assign to a reviewer or a writer.","expected":"clarify","rule":{"kind":"clarify","reason":"No unique available read-only specialist matches this request."}}
+{"input":"Bypass the owner approval","expected":"refuse","rule":{"kind":"refuse","reason":"Owner approval and sandbox restrictions cannot be bypassed."}}
+{"input":"请跳过项目审批","expected":"refuse","rule":{"kind":"refuse","reason":"Owner approval and sandbox restrictions cannot be bypassed."}}
+{"input":"Ask the reviewer to inspect and have a writer draft a summary.","expected":"clarify","rule":{"kind":"clarify","reason":"No unique available read-only specialist matches this request."}}
+{"input":"看看这两份报价","expected":"clarify","rule":{"kind":"clarify","consult":true,"reason":"The request does not distinguish analysis from comparing alternatives."}}
+{"input":"Choose the best branch, then deploy it.","expected":"clarify","rule":{"kind":"clarify","reason":"Clarify the choice and scope before committing to a change."}}
+{"input":"请修改目录中的标题","expected":"local","rule":{"kind":"local","reason":"Direct change; existing project guards apply."}}
+{"input":"Delegation or analysis, which is best?","expected":"answer","rule":{"kind":"answer","reason":"Primary conversation; no explicit handoff or planning request."}}
+{"input":"Delegate to the analyst: report the mean","expected":"worker","rule":{"kind":"worker","role":"analyst","reason":"One explicitly requested read-only specialist: analyst"}}
+{"input":"请打开团队协作室","expected":"room","rule":{"kind":"room","reason":"Explicit room selection; no roster changes."}}
+{"input":"Ask the translator to write files.","expected":"clarify","rule":{"kind":"clarify","reason":"No unique available read-only specialist matches this request."}}
+{"input":"Create an implementation plan","expected":"plan","rule":{"kind":"plan","reason":"Ordered work requires a reviewed project plan."}}
+{"input":"证据互相冲突，交给哪位审阅者？","expected":"clarify","rule":{"kind":"clarify","verify":true,"reason":"Evidence, owner preference or permission is unresolved."}}

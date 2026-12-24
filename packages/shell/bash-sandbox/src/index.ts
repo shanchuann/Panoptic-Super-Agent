@@ -11,7 +11,7 @@
 
 import { Context } from '@deepseek-ai/cordis'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellProcess, ShellRunResult } from '@deepseek-ai/dsh-shell'
-import { SandboxUnavailableError } from '@deepseek-ai/dsh-sandbox'
+import { SandboxUnavailableError, SandboxUnsupportedPolicyError } from '@deepseek-ai/dsh-sandbox'
 import type {
   ConfinedArgv,
   ConfinedSandboxMode,
@@ -86,7 +86,18 @@ export class SandboxBashExecutor extends LocalBashExecutor {
     return { ...super.resolve(request), sandboxPolicy: request.sandboxPolicy ?? this.ctx.sandboxPolicy.resolve() }
   }
 
-  override async execute(spec: ShellExecSpec): Promise<ShellExecution> {
+  override async runReadOnly(spec: ShellExecSpec): Promise<ShellRunResult> {
+    if (spec.sandboxPolicy?.mode !== 'read-only' || spec.onExpiry !== 'kill') {
+      throw new SandboxUnsupportedPolicyError('A read-only policy and a kill deadline are required.')
+    }
+    return (await this.launchConfined(spec, true)).result()
+  }
+
+  override execute(spec: ShellExecSpec): Promise<ShellExecution> {
+    return this.launchConfined(spec, false)
+  }
+
+  private async launchConfined(spec: ShellExecSpec, requireFull: boolean): Promise<ShellExecution> {
     const policy = spec.sandboxPolicy as SandboxExecutionPolicy
     const { mode } = policy
     if (mode === 'danger-full-access') {
@@ -99,6 +110,9 @@ export class SandboxBashExecutor extends LocalBashExecutor {
     const ex = await this.executeArgv(spec, async (signal) => {
       const prepared = await this.confine(spec.command, { ...policy, mode }, signal)
       signal.throwIfAborted()
+      if (requireFull && prepared.enforcement !== 'full') {
+        throw new SandboxUnsupportedPolicyError('This command requires full read-only confinement.')
+      }
       confined = prepared
       return prepared.argv
     }, (process) => {

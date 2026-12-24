@@ -3004,6 +3004,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the prepared handle, including its result projection; preparation timeout yields an already-settled handle with no output.',
         throws: ['on preparation failure or caller cancellation before process publication.'],
       },
+      {
+        signature: 'runReadOnly?(spec: ShellExecSpec): Promise<ShellRunResult>',
+        description: 'Run a foreground command only if its read-only policy can be fully enforced before spawn.',
+        parameters: [{ name: 'spec', description: 'Resolved foreground spec with a read-only sandbox policy and a kill deadline.' }],
+        returns: 'The settled command result, including enforcement and denial facts.',
+        throws: ['When confinement is insufficient, before starting the command.'],
+      },
     ],
   },
   {

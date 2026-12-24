@@ -766,8 +766,9 @@ describe('project tasks and runs', () => {
 
   it('defaults to 64 admitted steps, a thirty-minute duration, three total attempts and Standard review', () => {
     expect(WorkspaceRegistry.Config.parse(undefined)).toEqual({
-      maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRetriesPerTask: 3, automaticCodeReview: true,
+      maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRoutingAdviceMs: 30_000, maxRetriesPerTask: 3, automaticCodeReview: true,
     })
+    expect(WorkspaceRegistry.Config.safeParse({ maxRoutingAdviceMs: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.safeParse({ maxRetriesPerTask: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.parse({ automaticCodeReview: false }).automaticCodeReview).toBe(false)
   })

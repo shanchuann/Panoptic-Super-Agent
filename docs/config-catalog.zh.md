@@ -4683,6 +4683,8 @@ export interface Config {
   readonly maxStepsPerRun?: number
   /** Wall-clock milliseconds from Run start. Defaults to 1,800,000. */
   readonly maxRunDurationMs?: number
+  /** Wall-clock milliseconds for one optional clarification request. Defaults to 30,000. */
+  readonly maxRoutingAdviceMs?: number
   /** Total attempts per task ID, including the first. Defaults to 3. */
   readonly maxRetriesPerTask?: number
   /** Automatically run Standard code review after Worker file writes. Defaults to true. */
