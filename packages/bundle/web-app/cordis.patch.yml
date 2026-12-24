@@ -10,7 +10,7 @@
 # Loader resolves their expressions only after it exists. The web-runtime row
 # validates the advertised public URL; Connection reads invocation authorities
 # directly from `webStartup`.
-# `dsh --profile web --help` provides no `webStartup`, so no server binds.
+# `pcs --profile web --help` provides no `webStartup`, so no server binds.
 
 # ── surface-specific values the base deliberately omits ─────────────────────
 
@@ -90,12 +90,14 @@
 
     - id: storage-sqlite
       name: '@deepseek-ai/dsh-storage-sqlite'
+      inject: [webStartup]
       disabled: !!js process.env.PANOPTIC_STANDALONE !== '1'
       config:
         path: !!js dshHomePath('storages', 'memory.sqlite')
 
     - id: memory
       name: '@deepseek-ai/dsh-memory'
+      inject: [webStartup]
       disabled: !!js process.env.PANOPTIC_STANDALONE !== '1'
       config:
         enabled: true

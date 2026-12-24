@@ -15,4 +15,4 @@ while (!existsSync(gate)) {
   if (Date.now() >= deadline) throw new Error(`profile initialization fixture timed out waiting for ${gate}`)
   await delay(20)
 }
-initializeProfileFromDefault(name, source, home)
+await initializeProfileFromDefault(name, source, home)

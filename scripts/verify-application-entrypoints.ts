@@ -1,5 +1,5 @@
 /**
- * Enforce dsh profiles as the only supported Node application launcher.
+ * Enforce PCS profiles as the only supported Node application launcher.
  * Vendor CLIs, build tools, and test tools are explicit classifications
  * rather than implicit holes.
  */
@@ -19,19 +19,20 @@ interface RootManifest {
 }
 
 interface LauncherPolicy {
-  readonly kind: 'dsh-direct' | 'dsh-wrapper'
+  readonly kind: 'pcs-direct' | 'pcs-wrapper'
   readonly wrapper?: string
 }
 
 /** Public product launcher plus the build-only WebWorker packer. */
 const MANIFEST_BIN_ALLOWLIST = new Map<string, ManifestBin>([
-  ['apps/cli/package.json', { dsh: 'lib/bin.js' }],
-  ['packages/experimental/webworker-packer/package.json', { 'dsh-pack-vfs-image': './bin.js' }],
+  ['apps/cli/package.json', { pcs: 'lib/pcs.js' }],
+  ['packages/experimental/webworker-packer/package.json', { 'pcs-pack-vfs-image': './bin.js' }],
 ])
 
 /** Every JavaScript executable in an application or packaging workspace has one explicit role. */
 const EXECUTABLE_SOURCE_ALLOWLIST = new Map<string, string>([
-  ['apps/cli/src/bin.ts', 'supported dsh application launcher'],
+  ['apps/cli/src/pcs.ts', 'public PCS application launcher'],
+  ['apps/cli/src/bin.ts', 'runtime shared by PCS, Desktop and SDK transports'],
   ['apps/desktop/scripts/logged-notarytool.mjs', 'build-only notarization logging wrapper'],
   ['packages/context/time-context/tests/fixtures/driver.ts', 'test-only subprocess driver'],
   ['packages/experimental/webworker-packer/bin.js', 'build-only wrapper'],
@@ -49,15 +50,16 @@ const EXECUTABLE_SOURCE_ALLOWLIST = new Map<string, string>([
 ])
 
 /**
- * Root scripts that start an application must visibly select dsh: every `demo:*`
+ * Root scripts that start an application must visibly select PCS: every `demo:*`
  * script needs a row here, and the Web start and development scripts are pinned
  * by name.
  */
 const ROOT_LAUNCHER_POLICIES = new Map<string, LauncherPolicy>([
-  ['demo:ptc', { kind: 'dsh-wrapper', wrapper: 'scripts/demo-ptc.mjs' }],
-  ['demo:inspector', { kind: 'dsh-direct' }],
-  ['start:web', { kind: 'dsh-direct' }],
-  ['dev:web', { kind: 'dsh-wrapper', wrapper: 'scripts/dev-web.ts' }],
+  ['pcs', { kind: 'pcs-direct' }],
+  ['demo:ptc', { kind: 'pcs-wrapper', wrapper: 'scripts/demo-ptc.mjs' }],
+  ['demo:inspector', { kind: 'pcs-direct' }],
+  ['start:web', { kind: 'pcs-direct' }],
+  ['dev:web', { kind: 'pcs-wrapper', wrapper: 'scripts/dev-web.ts' }],
 ])
 
 const SOURCE_PATTERNS = [
@@ -103,10 +105,10 @@ function manifestBinViolations(root: string): string[] {
   for (const rawPath of manifests) {
     const path = repositoryPath(rawPath)
     const manifest = JSON.parse(readFileSync(resolve(root, path), 'utf8')) as PackageManifest
-    if (manifest.bin === undefined) continue
+    if (manifest.bin === undefined && path !== 'apps/cli/package.json') continue
     const expected = MANIFEST_BIN_ALLOWLIST.get(path)
     if (expected === undefined) {
-      failures.push(`${path}: package bin bypasses the dsh launcher; applications use apps/cli profiles`)
+      failures.push(`${path}: package bin bypasses the PCS launcher; applications use apps/cli profiles`)
       continue
     }
     if (normalizedBin(manifest.bin) !== normalizedBin(expected)) {
@@ -129,8 +131,8 @@ function executableSourceViolations(root: string): string[] {
   return failures
 }
 
-function referencesDshCli(source: string): boolean {
-  return source.includes('apps/cli/src/bin.ts')
+function referencesPcsCli(source: string): boolean {
+  return source.includes('apps/cli/src/pcs.ts')
 }
 
 function referencesPackageEntry(source: string): boolean {
@@ -143,16 +145,17 @@ function rootLauncherViolations(root: string): string[] {
   const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as RootManifest
   const failures: string[] = []
   for (const [name, commandValue] of Object.entries(manifest.scripts ?? {}).sort(([left], [right]) => left.localeCompare(right))) {
+    if (name === 'dsh') failures.push('package.json: the public workspace launcher is pcs')
     const policy = ROOT_LAUNCHER_POLICIES.get(name)
     if (policy === undefined) {
       if (name.startsWith('demo:')) {
-        failures.push(`package.json scripts.${name}: demo launcher has no explicit dsh or in-process classification`)
+        failures.push(`package.json scripts.${name}: demo launcher has no explicit PCS or in-process classification`)
       }
       continue
     }
     const command = typeof commandValue === 'string' ? commandValue : ''
-    if (policy.kind === 'dsh-direct') {
-      if (!referencesDshCli(command)) failures.push(`package.json scripts.${name}: application launcher script must launch apps/cli/src/bin.ts`)
+    if (policy.kind === 'pcs-direct') {
+      if (!referencesPcsCli(command)) failures.push(`package.json scripts.${name}: application launcher script must launch apps/cli/src/pcs.ts`)
       if (referencesPackageEntry(command)) failures.push(`package.json scripts.${name}: application launcher script must not launch a package entry directly`)
       continue
     }
@@ -167,8 +170,28 @@ function rootLauncherViolations(root: string): string[] {
       continue
     }
     const source = readFileSync(wrapperPath, 'utf8')
-    if (!referencesDshCli(source)) failures.push(`${wrapper}: application launcher wrapper must launch apps/cli/src/bin.ts`)
+    if (!referencesPcsCli(source)) failures.push(`${wrapper}: application launcher wrapper must launch apps/cli/src/pcs.ts`)
     if (referencesPackageEntry(source)) failures.push(`${wrapper}: application launcher wrapper must not launch a package entry directly`)
+  }
+  return failures
+}
+
+/** Flag obsolete examples in maintained setup material while leaving package identifiers and historical records intact. */
+function commandExampleViolations(root: string): string[] {
+  const patterns = [
+    'AGENTS.md', 'README*.md', 'apps/**/README*.md', 'packages/**/README*.md',
+    'python/**/*.md', 'docs/user/**/*.md', 'docs/cli-help*.md', 'docs/development*.md',
+    'docs/architecture*.md', '.agents/skills/pcs-*/**/*.md',
+  ]
+  const failures: string[] = []
+  for (const rawPath of globSync(patterns, { cwd: root, exclude: SOURCE_EXCLUDES }).sort()) {
+    const path = repositoryPath(rawPath)
+    const lines = readFileSync(resolve(root, path), 'utf8').split(/\r?\n/u)
+    for (const [index, line] of lines.entries()) {
+      if (/(?<![\w./@-])(?:pnpm\s+(?:(?:run|exec)\s+)?dsh\b|dsh\s+(?:--[\w-]+|acp|web|headless|plugin|sdk(?:-minimal)?)\b)/u.test(line)) {
+        failures.push(`${path}:${String(index + 1)}: use pcs or pnpm pcs in launcher examples`)
+      }
+    }
   }
   return failures
 }
@@ -183,6 +206,7 @@ export function applicationEntrypointViolations(root: string): string[] {
     ...manifestBinViolations(root),
     ...executableSourceViolations(root),
     ...rootLauncherViolations(root),
+    ...commandExampleViolations(root),
   ]
 }
 
@@ -198,6 +222,6 @@ if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(p
     for (const failure of failures) console.error(`  ${failure}`)
     process.exitCode = 1
   } else {
-    console.log('verify-application-entrypoints: dsh is the only supported Node application launcher.')
+    console.log('verify-application-entrypoints: pcs is the only supported Node application launcher.')
   }
 }

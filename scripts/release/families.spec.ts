@@ -408,12 +408,13 @@ describe('release families', () => {
   })
 
   it('drives the installed entry only for the family that publishes one', () => {
-    expect(releaseFamily('dsh').installedEntry).toEqual({ packageName: '@deepseek-ai/dsh', binPath: 'lib/bin.js' })
+    expect(releaseFamily('pcs').installedEntry).toEqual({ packageName: '@deepseek-ai/dsh', binPath: 'lib/pcs.js' })
+    expect(releaseFamily('pcs').id).toBe(releaseFamily('dsh').id)
     expect(releaseFamily('vendor').installedEntry).toBeUndefined()
   })
 
   it('rejects an unknown family identifier', () => {
-    expect(() => { releaseFamily('native') }).toThrow(/unknown release family/)
+    expect(() => { releaseFamily('native') }).toThrow(/unknown release family native.+pcs, vendor/)
   })
 })
 

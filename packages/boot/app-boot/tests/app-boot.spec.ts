@@ -1020,9 +1020,10 @@ describe('boot', () => {
     }
   })
 
-  it('exposes dshHomePath to Loader config expressions', async () => {
+  it.each(['process', 'profile'])('resolves Loader paths against the %s home', async (source) => {
     const dir = tmp()
     const dshHome = join(dir, 'home')
+    const isolated = join(dir, 'temporary')
     vi.stubEnv('DSH_HOME', dshHome)
     writeFileSync(join(dir, 'capture.mjs'), [
       'export const name = "capture"',
@@ -1040,8 +1041,18 @@ describe('boot', () => {
     ].join('\n'))
     let ctx: Context | undefined
     try {
-      ctx = await boot(NAME, join(dir, 'cordis.yml'))
-      expect(ctx.get('capturedPath')).toBe(join(dshHome, 'sessions'))
+      ctx = await boot(NAME, join(dir, 'cordis.yml'), [], (host) => {
+        if (source === 'profile') host.provide('profileContext', {
+          name: 'test', home: isolated, cwd: dir, dir, patchPath: join(dir, 'cordis.patch.yml'),
+          installAnchor: join(dir, 'package.json'), startedBundles: [], overlays: [], telemetryDisabledEnv: undefined,
+        })
+      })
+      const expectedHome = source === 'profile' ? isolated : dshHome
+      expect(ctx.get('capturedPath')).toBe(join(expectedHome, 'sessions'))
+      const resolvePath = ctx.get('dshHomePath')
+      await ctx.fiber.dispose()
+      expect(resolvePath?.('storages')).toBe(join(expectedHome, 'storages'))
+      expect(process.env.DSH_HOME).toBe(dshHome)
     } finally {
       await ctx?.fiber.dispose()
       vi.unstubAllEnvs()

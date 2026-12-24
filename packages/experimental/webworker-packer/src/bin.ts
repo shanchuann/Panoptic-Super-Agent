@@ -4,7 +4,7 @@
  * base image for one shipped profile, write its lazy chunk archives beside it,
  * then write each named fixture overlay and their manifest.
  *
- * Usage: dsh-pack-vfs-image --out <file> [--profile web] [--root /dsh]
+ * Usage: pcs-pack-vfs-image --out <file> [--profile web] [--root /dsh]
  *        node --import tsx/esm src/bin.ts --out ../../apps/web/dist/preview/vfs-image.tar.gz
  * @module @deepseek-ai/dsh-experimental-webworker-packer/src/bin
  */
@@ -31,11 +31,11 @@ function flag(name: string, fallback?: string): string {
   const index = process.argv.indexOf(`--${name}`)
   if (index === -1) {
     if (fallback !== undefined) return fallback
-    throw new Error(`dsh-pack-vfs-image: --${name} is required`)
+    throw new Error(`pcs-pack-vfs-image: --${name} is required`)
   }
   const value = process.argv[index + 1]
   if (value === undefined || value.startsWith('--')) {
-    throw new Error(`dsh-pack-vfs-image: --${name} needs a value`)
+    throw new Error(`pcs-pack-vfs-image: --${name} needs a value`)
   }
   return value
 }

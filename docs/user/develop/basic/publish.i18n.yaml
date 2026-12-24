@@ -3,29 +3,29 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/develop/basic/publish.md
 /package-and-install-a-plugin:
-  en: 4f642197a350b648
-  zh: 8c60ccd39be4919b
+  en: 3bcdc9fd557dd2bf
+  zh: b2919de4dcc422d3
 /package-and-install-a-plugin/two-concepts-two-manifests:
-  en: 341c334cee646f58
-  zh: 1ac8f40609a71123
+  en: 21c966af041775f7
+  zh: 520cd58d077ae2b6
 /package-and-install-a-plugin/two-concepts-two-manifests/the-bundle-manifest:
-  en: 3013d78e5b04e2d9
-  zh: e6f02c61cf681829
+  en: c516de7586ae2e8e
+  zh: c2bc1dfc38d86345
 /package-and-install-a-plugin/two-concepts-two-manifests/the-profile-manifest:
-  en: 00c4218e1af87e9d
-  zh: bd49e41ae376606c
+  en: 20c07a629c2ab2ee
+  zh: e404afd533f3dfb7
 /package-and-install-a-plugin/install-into-a-profile:
-  en: 78baf6471bd6e82b
-  zh: 0453a7d35fd57399
+  en: 7ab1575c603d9264
+  zh: a8403ec0e0f5d1ac
 /package-and-install-a-plugin/the-loading-order:
-  en: 41ea3455ac8c7635
-  zh: 7fabf467485898a5
+  en: ac2f543dcf949c82
+  zh: d96038903a2a6edf
 /package-and-install-a-plugin/give-a-surface-bundle-its-own-command-line:
   en: cda660c66cef28a6
   zh: 0dcad683c4521f50
 /package-and-install-a-plugin/installing-from-github-the-build-script-catch:
-  en: 974a37cd652bdfc0
-  zh: db9dd766c8ad7182
+  en: 72a62aa859616cee
+  zh: 29ad4e7a2bc80809
 /package-and-install-a-plugin/next-steps:
   en: 1914c4c5eeb1d913
   zh: 6f20168ebc196239

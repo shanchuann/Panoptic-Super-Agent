@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/user/guide/python-sdk.md
 /get-started-with-the-python-sdk:
-  en: 97975036927be6e3
-  zh: fe37c7bf8844277a
+  en: 304315e16437c1b5
+  zh: 72e5a566caf0fbe8
 /get-started-with-the-python-sdk/prerequisites:
   en: b5a921f7d6c4a420
   zh: ef51283857d18c64
 /get-started-with-the-python-sdk/install-the-sdk:
-  en: c2b15716ea155625
-  zh: 0879be26f0afc452
+  en: 13f5808a97f8bce8
+  zh: affe17b13e9d9890
 /get-started-with-the-python-sdk/run-the-checked-in-example:
   en: 74e1866caf573e6a
   zh: 7f034b6f81decf9d
 /get-started-with-the-python-sdk/use-the-sdk-in-your-program:
-  en: d1e350be0ba38196
-  zh: 893220ee7b12b12f
+  en: f797c874bcccfa62
+  zh: d38ece5197a59cab
 /get-started-with-the-python-sdk/install-or-define-plugins:
-  en: 592dd306b920cd83
-  zh: 8c22110621c12ba5
+  en: fc49430ef5a85d8b
+  zh: 7697f0747039e593
 /get-started-with-the-python-sdk/install-or-define-plugins/opt-in-to-str-replace-editor:
   en: 450d54b6e9e38469
   zh: f0dc06a08c073571
 /get-started-with-the-python-sdk/understand-the-minimal-profile:
-  en: 8ed0bfd3cc9cc967
-  zh: a52dab4cb3dd09ea
+  en: e8499e5b7608f63d
+  zh: 01593cf6c1c2190a

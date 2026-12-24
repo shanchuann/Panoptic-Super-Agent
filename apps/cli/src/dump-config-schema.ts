@@ -10,7 +10,7 @@ import { generateConfigSchema, type ConfigSchemaDump } from '@deepseek-ai/dsh-ap
 import { collectConfigDumpLayers } from './dump-config.ts'
 import { INSTALL_ANCHOR, prepareProfile } from './profile-boot.ts'
 
-const NAME = 'dsh'
+const NAME = 'pcs'
 
 /**
  * Print one JSON Schema document; incomplete collection or projection sets exitCode to 1.
@@ -27,9 +27,8 @@ export async function runDumpConfigSchema(
   patches: readonly string[],
   fromDefaultProfile?: string,
 ): Promise<void> {
-  const loaded = prepareProfile(profile, true, fromDefaultProfile)
+  const loaded = await prepareProfile(profile, true, fromDefaultProfile)
   const layers = collectConfigDumpLayers(loaded, false, patches)
-  // oxlint-disable-next-line typescript/unbound-method -- Saved only for exact restoration, never called unbound.
   const stdoutWrite = process.stdout.write
   let dump: ConfigSchemaDump
   // Trusted module diagnostics must not precede the JSON document on stdout.

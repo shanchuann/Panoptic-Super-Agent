@@ -1,6 +1,6 @@
 {
   "name": "@deepseek-ai/dsh",
-  "description": "dsh CLI: profile launch, plugin management, and configuration inspection",
+  "description": "PCS CLI: profile launch, plugin management, and configuration inspection",
   "version": "0.2.1-rc.3",
   "publishConfig": {
     "access": "public"
@@ -12,7 +12,7 @@
   },
   "type": "module",
   "bin": {
-    "dsh": "lib/bin.js"
+    "pcs": "lib/pcs.js"
   },
   "files": [
     "lib/*.js",
@@ -167,6 +167,7 @@
     "ws": "8.22.2"
   },
   "exports": {
+    "./runtime": "./lib/bin.js",
     "./profile-boot": {
       "types": "./lib/types/profile-boot.d.ts",
       "default": "./lib/profile-boot.js"

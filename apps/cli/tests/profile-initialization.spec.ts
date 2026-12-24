@@ -52,10 +52,10 @@ async function waitForFile(file: string): Promise<void> {
 }
 
 /** Run one assertion against a private Harness home and remove it afterwards. */
-function withHome(assertion: (home: string) => void): void {
+async function withHome(assertion: (home: string) => Promise<void>): Promise<void> {
   const home = mkdtempSync(join(tmpdir(), 'dsh-profile-from-default-'))
   try {
-    assertion(home)
+    await assertion(home)
   } finally {
     rmSync(home, { recursive: true, force: true })
   }
@@ -65,8 +65,8 @@ describe('initializeProfileFromDefault', () => {
   it.each(Object.entries(PROFILE_TEMPLATES))(
     'copies the %s template metadata into an independent profile',
     (source, template) => {
-      withHome((home) => {
-        initializeProfileFromDefault('custom', source, home)
+      return withHome(async (home) => {
+        await initializeProfileFromDefault('custom', source, home)
         const dir = resolveProfileDir('custom', home)
         const manifest = readProfileManifest('test', dir)
         expect(manifest).toEqual({
@@ -82,7 +82,7 @@ describe('initializeProfileFromDefault', () => {
   )
 
   it('does not copy the local source profile dependencies or user patch', () => {
-    withHome((home) => {
+    return withHome(async (home) => {
       const sourceDir = resolveProfileDir('web', home)
       initProfile(sourceDir, ['local-bundle'])
       const sourceManifest = readProfileManifest('test', sourceDir)
@@ -90,7 +90,7 @@ describe('initializeProfileFromDefault', () => {
       writeProfileManifest(sourceDir, sourceManifest)
       writeFileSync(join(sourceDir, PROFILE_PATCH_FILENAME), '- id: local-only\n  disabled: true\n')
 
-      initializeProfileFromDefault('rescue', 'web', home)
+      await initializeProfileFromDefault('rescue', 'web', home)
 
       const targetDir = resolveProfileDir('rescue', home)
       const target = readProfileManifest('test', targetDir)
@@ -103,7 +103,7 @@ describe('initializeProfileFromDefault', () => {
   })
 
   it('replaces an existing target with a fresh template copy', () => {
-    withHome((home) => {
+    return withHome(async (home) => {
       const dir = resolveProfileDir('rescue', home)
       initProfile(dir, ['existing-bundle'])
       const manifest = readProfileManifest('test', dir)
@@ -112,7 +112,7 @@ describe('initializeProfileFromDefault', () => {
       writeFileSync(join(dir, PROFILE_PATCH_FILENAME), '- id: existing\n  disabled: true\n')
       mkdirSync(join(dir, 'node_modules', 'existing-bundle'), { recursive: true })
 
-      initializeProfileFromDefault('rescue', 'web', home)
+      await initializeProfileFromDefault('rescue', 'web', home)
 
       expect(readProfileManifest('test', dir)).toEqual({
         name: 'dsh-profile-rescue',
@@ -127,12 +127,12 @@ describe('initializeProfileFromDefault', () => {
   })
 
   it('replaces a residual target directory', () => {
-    withHome((home) => {
+    return withHome(async (home) => {
       const dir = resolveProfileDir('rescue', home)
       mkdirSync(dir, { recursive: true })
       writeFileSync(join(dir, 'residual'), '')
 
-      initializeProfileFromDefault('rescue', 'web', home)
+      await initializeProfileFromDefault('rescue', 'web', home)
 
       expect(existsSync(join(dir, 'residual'))).toBe(false)
       expect(readProfileManifest('test', dir).dsh?.profile).toEqual(PROFILE_TEMPLATES.web)
@@ -140,7 +140,7 @@ describe('initializeProfileFromDefault', () => {
   })
 
   it('restores the previous target when the fresh copy cannot be moved into place', () => {
-    withHome((home) => {
+    return withHome(async (home) => {
       const dir = resolveProfileDir('rescue', home)
       initProfile(dir, ['existing-bundle'])
       const before = readFileSync(join(dir, 'package.json'))
@@ -149,16 +149,14 @@ describe('initializeProfileFromDefault', () => {
         return false
       }
 
-      expect(() => {
-        initializeProfileFromDefault('rescue', 'web', home)
-      }).toThrow('rename failed')
+      await expect(initializeProfileFromDefault('rescue', 'web', home)).rejects.toThrow('rename failed')
       expect(readFileSync(join(dir, 'package.json'))).toEqual(before)
       expect(readdirSync(dirname(dir))).toEqual(['rescue'])
     })
   })
 
   it('keeps the previous target in staging when restoring it also fails', () => {
-    withHome((home) => {
+    return withHome(async (home) => {
       const dir = resolveProfileDir('rescue', home)
       initProfile(dir, ['existing-bundle'])
       const before = readFileSync(join(dir, 'package.json'))
@@ -169,7 +167,7 @@ describe('initializeProfileFromDefault', () => {
 
       let failure: unknown
       try {
-        initializeProfileFromDefault('rescue', 'web', home)
+        await initializeProfileFromDefault('rescue', 'web', home)
       } catch (error) {
         failure = error
       }
@@ -182,56 +180,80 @@ describe('initializeProfileFromDefault', () => {
     })
   })
 
-  it('reports a target recreated between the two renames and keeps that copy', () => {
-    withHome((home) => {
+  it('leaves a visible concurrent winner in place without attempting to rename over it', async () => {
+    const fs = await vi.importActual<typeof import('node:fs')>('node:fs')
+    return withHome(async (home) => {
+      const dir = resolveProfileDir('rescue', home)
+      initProfile(dir, ['existing-bundle'])
+      const targets: string[] = []
+      renameHook.current = (from, to) => {
+        targets.push(to)
+        if (from !== dir) throw new Error('attempted to overwrite the new profile')
+        fs.renameSync(from, to)
+        initProfile(dir, ['concurrent-bundle'])
+        return true
+      }
+      await expect(initializeProfileFromDefault('rescue', 'web', home)).rejects.toThrow('was recreated concurrently')
+      expect(targets).toHaveLength(1)
+      expect(readProfileManifest('test', dir).dsh?.profile).toEqual({ bundles: ['concurrent-bundle'] })
+      expect(readdirSync(dirname(dir))).toEqual(['rescue'])
+    })
+  })
+
+  it('reports a target recreated during the final rename and keeps that copy', () => {
+    return withHome(async (home) => {
       const dir = resolveProfileDir('rescue', home)
       initProfile(dir, ['existing-bundle'])
       renameHook.current = (_from, to) => {
         if (to !== dir) return false
         renameHook.current = undefined
         initProfile(dir, ['concurrent-bundle'])
-        // The real rename now fails with the platform's code for an occupied target.
+        // Inject the Windows collision after the check. The synchronized children exercise the real filesystem.
+        if (process.platform === 'win32') throw Object.assign(new Error('target occupied'), { code: 'EPERM' })
         return false
       }
 
-      expect(() => {
-        initializeProfileFromDefault('rescue', 'web', home)
-      }).toThrow('profile "rescue" was recreated concurrently')
+      await expect(initializeProfileFromDefault('rescue', 'web', home)).rejects.toThrow('profile "rescue" was recreated concurrently')
       expect(readProfileManifest('test', dir).dsh?.profile).toEqual({ bundles: ['concurrent-bundle'] })
       expect(readdirSync(dirname(dir))).toEqual(['rescue'])
     })
   })
 
   it('rejects a case variant of a shipped profile without changing it', () => {
-    withHome((home) => {
+    return withHome(async (home) => {
       const dir = resolveProfileDir('web', home)
       initProfile(dir, ['existing-bundle'])
       const before = readFileSync(join(dir, 'package.json'))
 
-      expect(() => {
-        initializeProfileFromDefault('Web', 'headless', home)
-      }).toThrow('profile "Web" names shipped profile "web"')
+      await expect(initializeProfileFromDefault('Web', 'headless', home)).rejects.toThrow('profile "Web" names shipped profile "web"')
       expect(readFileSync(join(dir, 'package.json'))).toEqual(before)
     })
   })
 
   it.each(Object.keys(PROFILE_TEMPLATES))('rejects shipped target name %s without creating it', (name) => {
-    withHome((home) => {
-      expect(() => {
-        initializeProfileFromDefault(name, 'web', home)
-      })
-        .toThrow(`names shipped profile ${JSON.stringify(name)}`)
+    return withHome(async (home) => {
+      await expect(initializeProfileFromDefault(name, 'web', home)).rejects.toThrow(`names shipped profile ${JSON.stringify(name)}`)
       expect(existsSync(resolveProfileDir(name, home))).toBe(false)
     })
   })
 
   it.each(['unknown', 'toString'])('rejects unknown template %s without creating the target', (source) => {
-    withHome((home) => {
-      expect(() => {
-        initializeProfileFromDefault('rescue', source, home)
-      })
-        .toThrow(`unknown default profile ${JSON.stringify(source)}`)
+    return withHome(async (home) => {
+      await expect(initializeProfileFromDefault('rescue', source, home)).rejects.toThrow(`unknown default profile ${JSON.stringify(source)}`)
       expect(existsSync(resolveProfileDir('rescue', home))).toBe(false)
+    })
+  })
+
+  it('preserves the old profile when another writer holds its lock', () => {
+    return withHome(async (home) => {
+      const dir = resolveProfileDir('rescue', home)
+      initProfile(dir, ['existing-bundle'])
+      const lock = join(home, '.profile-initialize-rescue.lock')
+      writeFileSync(lock, `${process.pid}\n`)
+      await expect(initializeProfileFromDefault('rescue', 'web', home)).rejects.toThrow('timed out waiting for the writer lock')
+      expect(readProfileManifest('test', dir).dsh?.profile).toEqual({ bundles: ['existing-bundle'] })
+      expect(readFileSync(lock, 'utf8')).toBe(`${process.pid}\n`)
+      expect(readdirSync(dirname(dir))).toEqual(['rescue'])
     })
   })
 
@@ -248,15 +270,14 @@ describe('initializeProfileFromDefault', () => {
       await Promise.all(ready.map(waitForFile))
       writeFileSync(gate, '')
       const results = await Promise.all(children)
-      expect(results.map(result => result.exitCode)).toContain(0)
-      for (const result of results.filter(result => result.exitCode !== 0)) {
-        expect(result.stderr).toContain('was recreated concurrently')
-      }
+      expect(results.map(result => result.exitCode)).toEqual([0, 0])
       const dir = resolveProfileDir('rescue', home)
       expect(readProfileManifest('test', dir).dsh?.profile).toEqual(PROFILE_TEMPLATES.web)
       expect(readdirSync(dirname(dir))).toEqual(['rescue'])
+      expect(readdirSync(home).filter(file => file.endsWith('.lock'))).toEqual([])
     } finally {
       for (const child of children) child.kill('SIGKILL')
+      await Promise.allSettled(children)
       rmSync(home, { recursive: true, force: true })
     }
   }, CHILD_TIMEOUT_MS + 10_000)

@@ -1,5 +1,5 @@
 /**
- * The web app's command-line provider: it parses the `dsh --profile web` flag
+ * The web app's command-line provider: it parses the `pcs --profile web` flag
  * family (`--host`, `--port`, `--public-url`, `--trusted-host`, `--no-open`, TLS)
  * and its `--help` text, then provides the immutable values as
  * {@link WEB_STARTUP_SERVICE}. Ordinary rows inject that service before
@@ -58,7 +58,7 @@ interface WebOptions {
  */
 function webCommand(): Command {
   const standalone = process.env.PANOPTIC_STANDALONE === '1'
-  const command = standalone ? 'pcs --profile web' : 'dsh --profile web'
+  const command = 'pcs --profile web'
   return new Command()
     .name(command)
     .description(standalone ? 'Serve the Panoptic Super browser UI.' : 'Serve the DeepSeek Harness browser UI.')

@@ -41,6 +41,7 @@ function fixture(): string {
   pkg(root, 'apps/cli', '@deepseek-ai/dsh')
   pkg(root, 'apps/desktop', '@fixture/desktop')
   pkg(root, 'apps/web', '@fixture/web')
+  write(root, 'apps/cli/src/pcs.ts', "import './bin.ts'\n")
   write(root, 'apps/cli/src/bin.ts', 'export {}\n')
   write(root, 'apps/desktop/src/main.ts', 'export {}\n')
   write(root, 'apps/web/src/main.ts', 'export {}\n')

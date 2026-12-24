@@ -1,5 +1,5 @@
 /** Application-owned profiles share the named profile launch lifecycle. */
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -10,7 +10,7 @@ import {
   PluginPackages, type Profile,
 } from '@deepseek-ai/dsh-app-boot'
 import { installProxyFromEnvironment } from '@deepseek-ai/dsh-http-proxy'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, assert, describe, expect, it, vi } from 'vitest'
 import { runProfile } from '../src/profile-boot.ts'
 
 vi.mock('@deepseek-ai/dsh-app-boot', async (importOriginal) => {
@@ -30,6 +30,74 @@ afterEach(() => {
   vi.unstubAllEnvs()
   vi.resetAllMocks()
   for (const home of homes.splice(0)) rmSync(home, { recursive: true, force: true })
+})
+
+describe('shipped profile help', () => {
+  it('releases a first help directory when process exit interrupts startup', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'pcs-help-interrupt-'))
+    homes.push(home)
+    vi.stubEnv('DSH_HOME', home)
+    const prior = new Set(process.listeners('exit'))
+    const stopped = new Error('interrupted')
+    vi.mocked(installProxyFromEnvironment).mockResolvedValue(vi.fn())
+    vi.mocked(createRuntimeResolution).mockImplementationOnce(({ profile }) => {
+      assert(profile !== undefined)
+      const temporary = join(profile.dir, '..', '..')
+      expect(existsSync(temporary)).toBe(true)
+      const added = process.listeners('exit').filter(listener => !prior.has(listener))
+      expect(added).toHaveLength(1)
+      const [release] = added
+      assert(release !== undefined)
+      release(0)
+      expect(existsSync(temporary)).toBe(false)
+      expect(existsSync(home)).toBe(true)
+      return Promise.reject(stopped)
+    })
+    await expect(runProfile({
+      environment: createLaunchEnvironmentSnapshot([]), profile: 'acp', args: ['-h'], patchFiles: [],
+    })).rejects.toBe(stopped)
+    expect(process.listeners('exit')).toEqual([...prior])
+  })
+
+  it.each(['first', 'existing', 'overlay', 'explicit'] as const)(
+    'releases only temporary data when %s help fails before mounting',
+    async (mode) => {
+      const home = mkdtempSync(join(tmpdir(), 'pcs-help-failure-'))
+      homes.push(home)
+      vi.stubEnv('DSH_HOME', home)
+      const environment = createLaunchEnvironmentSnapshot([])
+      const profile = mode === 'explicit' ? 'custom' : 'acp'
+      const expected = join(home, 'profiles', profile)
+      const disposeProxy = vi.fn().mockResolvedValue(undefined)
+      vi.mocked(installProxyFromEnvironment).mockResolvedValue(disposeProxy)
+      const failed = new Error('resolution failed')
+      const resolution = vi.mocked(createRuntimeResolution)
+      if (mode === 'existing') {
+        resolution.mockRejectedValueOnce(failed)
+        await expect(runProfile({ environment, profile, patchFiles: [], args: [] })).rejects.toBe(failed)
+        writeFileSync(join(expected, 'marker'), 'keep')
+        disposeProxy.mockClear()
+      }
+      resolution.mockRejectedValueOnce(failed)
+      await expect(runProfile({
+        environment, profile, args: ['--help'],
+        patchFiles: mode === 'overlay' ? [join(home, 'overlay.yml')] : [],
+        fromDefaultProfile: mode === 'explicit' ? 'acp' : undefined,
+      })).rejects.toBe(failed)
+      const actual = resolution.mock.lastCall?.[0].profile?.dir
+      assert(actual !== undefined)
+      expect(disposeProxy).toHaveBeenCalledOnce()
+      if (mode === 'first') {
+        expect(actual).not.toBe(expected)
+        expect(existsSync(join(actual, '..', '..'))).toBe(false)
+        expect(existsSync(expected)).toBe(false)
+      } else {
+        expect(actual).toBe(expected)
+        expect(existsSync(join(expected, 'package.json'))).toBe(true)
+      }
+      if (mode === 'existing') expect(readFileSync(join(expected, 'marker'), 'utf8')).toBe('keep')
+    },
+  )
 })
 
 describe('runProfile with an application-owned profile', () => {

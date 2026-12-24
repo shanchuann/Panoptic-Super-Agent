@@ -415,7 +415,7 @@ class DshFamily extends ReleaseFamily {
     }
   }
 
-  readonly installedEntry = { packageName: '@deepseek-ai/dsh', binPath: 'lib/bin.js' }
+  readonly installedEntry = { packageName: '@deepseek-ai/dsh', binPath: 'lib/pcs.js' }
 }
 
 /** `vendor/*`: every package keeps its own version line, so every package has its own tag. */
@@ -476,9 +476,10 @@ function releaseFamilies(): readonly ReleaseFamily[] {
  * @returns The family.
  */
 export function releaseFamily(id: string): ReleaseFamily {
-  const family = releaseFamilies().find(candidate => candidate.id === id)
+  const key = id === 'pcs' ? 'dsh' : id
+  const family = releaseFamilies().find(candidate => candidate.id === key)
   if (family === undefined) {
-    const known = releaseFamilies().map(candidate => candidate.id).join(', ')
+    const known = releaseFamilies().map(candidate => candidate.id === 'dsh' ? 'pcs' : candidate.id).join(', ')
     throw new Error(`unknown release family ${id}; expected one of ${known}`)
   }
   return family

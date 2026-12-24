@@ -57,7 +57,7 @@ export function newerVersions(answer: unknown, installed: string): PublishedVers
 }
 
 /**
- * What one exact version's manifest says, from `pnpm view <name>@<version> name version engines peerDependencies deprecated dsh --json`.
+ * What one exact version's manifest says, from `pnpm view <name>@<version> name version engines peerDependencies deprecated pcs --json`.
  * @param answer - the parsed output.
  * @param name - the package name, used when the answer omits it.
  * @param version - the version asked for, used when the answer omits it.
