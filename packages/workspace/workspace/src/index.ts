@@ -171,6 +171,8 @@ export interface Config {
   readonly maxStepsPerRun?: number
   /** Wall-clock milliseconds from Run start. Defaults to 1,800,000. */
   readonly maxRunDurationMs?: number
+  /** Wall-clock milliseconds for one optional clarification request. Defaults to 30,000. */
+  readonly maxRoutingAdviceMs?: number
   /** Total attempts per task ID, including the first. Defaults to 3. */
   readonly maxRetriesPerTask?: number
 }
@@ -178,6 +180,7 @@ export interface Config {
 const projectLimits = z.object({
   maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
+  maxRoutingAdviceMs: z.int().positive().max(2_147_483_647).default(30_000).describe('Maximum milliseconds for one routing suggestion within the project time limit.'),
   maxRetriesPerTask: z.int().positive().default(3).describe('Total Run attempts per task ID, including the first.'),
 }).prefault({})
 

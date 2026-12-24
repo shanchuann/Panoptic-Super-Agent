@@ -27,6 +27,8 @@ kind: "package-reference"
 
 当 agent（智能体）或进程内插件需要运行 shell 命令并读取输出、保持进程运行并轮询它，或让前台命令有办法活过自己的 deadline 时，使用 `ctx.shell`。执行方法只有一个——`execute(spec)` 在准备完成后返回句柄——「前台」是调用方等待什么的属性，而不是 spawn 的属性。它是每个 shell 执行器与面向模型的 `bash`/`pwsh` 工具共同依赖的约定，因此基于它编写的代码可以运行在任意执行器实现之上。
 
+`ctx.shell.runReadOnly` 仅由支持启动前检查的执行器提供。调用方必须指定只读策略和超时终止。沙箱仅支持部分强制时，执行器在启动命令前返回 `SANDBOX_UNSUPPORTED_POLICY`。调用方仍须检查退出码、取消、超时和沙箱拒绝记录。
+
 ### 前台命令
 
 等待句柄的 `result()` 投影即可在前台执行命令。promise 在命令结束时 resolve：非零退出、执行器超时终止或调用方中止终止都是结果，绝不是 rejection。`result()` 只在基础设施失败时 reject，例如工作目录不可用或缺少 shell。结果携带退出码或信号、是超时还是中止截断了运行（首因归类），以及收集到的 stdout/stderr；流超出预算时还附带 spill 文件路径。

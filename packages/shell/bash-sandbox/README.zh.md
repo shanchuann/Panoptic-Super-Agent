@@ -27,6 +27,8 @@ kind: "package-reference"
 
 当命令不得以 harness 进程的完整文件权限运行时，用本执行器替代 `dsh-bash-local`。它注册为 `ctx.shell`，并要求一个 `ctx.sandbox` 提供方加上 `ctx.sandboxPolicy`；面向模型的 `bash` 工具基于它不加改动地工作，并公布 `sandbox_permissions` 与 `justification` 升权字段。
 
+`ctx.shell.runReadOnly` 仅由支持启动前检查的执行器提供。调用方必须指定只读策略和超时终止。沙箱仅支持部分强制时，执行器在启动命令前返回 `SANDBOX_UNSUPPORTED_POLICY`。调用方仍须检查退出码、取消、超时和沙箱拒绝记录。
+
 ### 何时选择
 
 当部署需要为 Bash 命令提供文件级隔离时选择它：已配置的策略决定默认模式与工作区根目录，每个会话还可以通过工具的升权流程按调用使用不同模式。模式只约束文件影响——网络仍不受限制，进程可见性因后端而异。需要非隔离执行，或平台没有可用沙箱后端时，请改为挂载 `dsh-bash-local`。

@@ -1,0 +1,35 @@
+{
+  "provider": "opencode-go",
+  "model": "deepseek-v4.1-flash",
+  "advice": {
+    "sessionId": "pcs-triage-a802a5d6-54a8-4c2f-ade8-aad6fefd7809",
+    "reason": "The request is too vague to determine intent, but 'analyze' is the broader default; 'compare' would require two or more explicit items.",
+    "confidence": 0.3,
+    "preferred": "analyze",
+    "alternative": "compare"
+  },
+  "usage": {
+    "inputTokens": 538,
+    "outputTokens": 193,
+    "totalTokens": 1499,
+    "cacheReadTokens": 768
+  },
+  "runs": 0,
+  "checks": [
+    [
+      "Recorded choices: no explicit key matched",
+      "Plan 0; criteria: no task referenced",
+      "No registered artifact referenced."
+    ],
+    [
+      "Recorded choices: no explicit key matched",
+      "Plan 0; criteria: no task referenced",
+      "No registered artifact referenced.",
+      "Model advice only: analyze / compare · 0.3 · The request is too vague to determine intent, but 'analyze' is the broader default; 'compare' would require two or more explicit items."
+    ]
+  ],
+  "statuses": [
+    "waiting_input",
+    "waiting_input"
+  ]
+}

@@ -100,6 +100,7 @@ type ChildCheck = typeof requireClosedChildren
 interface RunLimits {
   readonly maxStepsPerRun: number
   readonly maxRunDurationMs: number
+  readonly maxRoutingAdviceMs: number
   readonly maxRetriesPerTask: number
 }
 

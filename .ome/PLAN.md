@@ -2,6 +2,10 @@
 
 P-005 项目运行守卫已合入。工作台群聊和审批反馈随 PR #134 合入。P-002 已有[问询与计划审阅交互](evidence/P-002/README.md)。项目任务与运行域见 [P-001 证据](evidence/P-001/README.md)，执行账本、检查点与取消见 [P-003 证据](evidence/P-003/README.md)。正式 P1 范围以 [发布定义](design/p1-release.md) 为准。
 
+## 当前本机队列
+
+按[本地验收条件](CI-POLICY.md)依次推进。#156 已合入，继续核对 [A-001 真实分诊](evidence/A-001/provider.md)和 [U-005 判断收件箱](evidence/U-005/inspection.md)。之后依次验收 Q-001 Standard、C-003、M-001、G-001 和 G-002、REL-001。阶段 II 与 III 以设计分支的 v2.1 后置路线图为准。下列早期队列保留依赖与历史证据，不代表当前完成度。
+
 ## DSH 基座与首批二开
 
 | 可以复用的现有能力 | Super Agent 要开发的能力 |

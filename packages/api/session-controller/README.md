@@ -27,7 +27,9 @@ Desktop analytics follows the [product collection policy](../../client/product-a
 <a id="use-this-package"></a>
 ## Use this package
 
-Owner text in a primary workspace conversation uses the PCS Router. A single specialist works in a fresh Session. A source path in backticks permits one read of that exact verified file. Without a path the Worker receives text only. A bare request such as “Help with the report” can use one tool-free model step to suggest how to clarify the request. Only the owner can call `session/routerAction`. Neither advice nor an answer grants permission. Queued plans require review when the Agent accepts their current text for a step.
+Owner text in a primary workspace conversation uses the PCS Router. A single specialist works in a fresh Session. A source path in backticks permits one read of that exact verified file. Without a path the Worker receives only text unless the owner explicitly requests the fixed project test. Unclear authorization, competing recipients and conditional writes wait for an owner judgment. Attempts to bypass approval or confinement are refused. A bare request such as “Help with the report” can use one tool-free model step to suggest how to clarify the request. Only the owner can call `session/routerAction`. Neither advice nor an answer grants permission. Queued plans require review when the Agent accepts their current text for a step.
+
+A missing read receipt for a named source blocks the task even when the Worker returns text. Cross-file checks reread two distinct paths within the same budget and compare versions and digests. The fixed Worker test requires `runReadOnly` to establish full confinement before launch. The Host records exit status, timing, captured stream lengths, truncation flags and digests. Only a complete zero exit receipt without denial, cancellation or timeout can finish the test.
 
 The controller reads a Session's recorded preset through the optional `agentPresets.presetForSession(session)` service method. A null result means no preset was recorded; an absent service means preset identity is unavailable to the controller.
 
