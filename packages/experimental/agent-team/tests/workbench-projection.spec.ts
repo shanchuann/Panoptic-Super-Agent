@@ -1,3 +1,4 @@
+import { createUserMessage, createAssistantMessage } from '@deepseek-ai/dsh-llm'
 import { expect, it } from 'vitest'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset, SessionSeq } from '@deepseek-ai/dsh-session'
@@ -42,4 +43,33 @@ it('keeps the latest Lead events by sequence regardless of timestamps and hides 
   expect(view?.events[0]).toMatchObject({ seq: 1, at: 999, summary: 'Note 1' })
   expect(view?.events.at(-1)).toMatchObject({ seq: 200, at: 800, targetId: target, messageId: '200' })
   expect(definition.wire?.view(records.reduce(definition.apply, initial(target)))).toEqual({ enabled: true, events: [] })
+})
+
+it('replays owner and assistant text into chat without publishing reasoning', () => {
+  const lead = SessionId('lead')
+  const definition = teamWorkbenchDefinition(() => brandString<WorkspaceId>('workspace'))
+  const initial = definition.init({ version: SESSION_FORMAT_VERSION, id: lead, createdAt: 0, isSeeded: false }, SessionLogOffset(0))
+  const prompt = definition.apply(initial, { type: 'user/message', surfaceOp: 'append', seq: SessionSeq(1), time: 10,
+    data: createUserMessage({ source: { kind: 'user' }, content: [{ type: 'text', text: 'Review' }] }) })
+  const answer = definition.apply(definition.stateSchema.parse(prompt), {
+    type: 'assistant/message', surfaceOp: 'append', seq: SessionSeq(2), time: 12, data: {
+      stream: [], turn: 1, step: 1,
+      message: createAssistantMessage({ source: { provider: 'deepseek-official', model: 'deepseek-v4-flash' },
+        content: [{ type: 'reasoning', text: 'private' }, { type: 'text', text: 'Ready' }] }),
+    },
+  })
+  const notice: SessionEvent<'user/message'> = { type: 'user/message', surfaceOp: 'append', seq: SessionSeq(4), time: 14,
+    data: createUserMessage({
+      source: { kind: 'subagent-settled', form: 'notice', summary: 'Done', senderSessionId: SessionId('writer') },
+      content: [{ type: 'text', text: 'Done' }, { type: 'text', text: 'Its closing message:' }, { type: 'text', text: 'Draft' }],
+    }) }
+  expect(definition.apply(answer, notice)).toBe(answer)
+  const roster = definition.apply(answer, { type: 'team/member', seq: SessionSeq(3), time: 13,
+    data: { version: 2, teamId: TeamId(lead), member: { id: SessionId('writer'), name: 'writer', phase: 'active',
+      description: 'Draft', provider: 'spawn', context: 'fresh' } } })
+  const member = definition.apply(definition.stateSchema.parse(roster), notice)
+  expect(definition.wire?.view(member).events).toMatchObject([
+    { title: 'project-owner', summary: 'Review' }, { title: 'assistant', summary: 'Ready' },
+    { kind: 'member', title: 'writer' }, { senderId: 'writer', summary: 'Draft' },
+  ])
 })

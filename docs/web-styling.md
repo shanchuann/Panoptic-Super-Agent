@@ -14,7 +14,7 @@ Global style sheets belong in `ui-theme/src/styles/`. Component styles live besi
 ## Component rules
 
 - Reuse the control before restyling one: the [ui-primitives component catalog](../packages/client/ui-primitives/README.md#component-catalog) is the only channel that crosses feature packages, and a deliberate visual difference belongs in a prop there rather than in a second copy ([reference](../packages/client/ui-primitives/README.md)).
-- Use CSS Modules and `clsx`; do not add a component library or Tailwind.
+- Use CSS Modules and `clsx` for feature layout. PCS uses BeUI controls from `ui-primitives/src/beui/` for agent interactions. Scope utility scanning to that component directory in Web `beui.css`, map colors to semantic aliases and omit global resets.
 - Use `--dsw-alias-*` semantic tokens in feature components. Do not copy static palette values or write literal colors there.
 - Keep theme selectors out of feature component CSS. Light/dark overrides belong to the theme owner.
 - Pair font sizes with line heights and use the theme typography variables when an existing role matches.

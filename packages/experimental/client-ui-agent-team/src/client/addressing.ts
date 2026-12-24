@@ -35,9 +35,11 @@ export function registerTeamAddressing(ctx: Context, remote: WorkspaceRemote): v
     const found = project(session.sessionId)
     if (found === undefined) return []
     const catalog = sessions.list.getSnapshot()
+    const workbench = ctx.get('projectWorkbench')
+    const eligible = (id: SessionId) => !workbench?.isRemoved?.(found.workspaceId, id)
     return [
       { id: session.sessionId, name: 'Lead', role: 'lead', running: catalog.byId[session.sessionId]?.running === true },
-      ...found.team.members.filter(member => member.role === 'teammate' && member.phase === 'active').map(member => ({
+      ...found.team.members.filter(member => member.role === 'teammate' && member.phase === 'active' && eligible(member.id)).map(member => ({
         id: member.id, name: member.name, role: 'member' as const,
         running: catalog.byId[member.id]?.running === true,
       })),

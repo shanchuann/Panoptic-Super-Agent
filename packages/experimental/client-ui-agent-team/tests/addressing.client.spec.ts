@@ -4,6 +4,7 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import { LocaleRuntime } from '@deepseek-ai/dsh-client-locale/client'
 import type { InputTriggerSource } from '@deepseek-ai/dsh-client-ui-input-trigger/client'
+import { registerProjectWorkbench } from '../src/client/workbench.ts'
 import { registerTeamAddressing } from '../src/client/addressing.ts'
 
 const LEAD = 'lead-session' as SessionId
@@ -14,22 +15,28 @@ async function fixture(enabled = true) {
   const ctx = new Context()
   let source: InputTriggerSource | undefined
   const teamCommand = vi.fn(async () => ({ ok: true as const, value: { kind: 'message-accepted' as const } }))
+  ctx.provide('workspaces', {
+    list: { subscribe: () => () => {}, getSnapshot: () => ({ archivedSessionIds: [] }) },
+  } as never)
   ctx.provide('sessions', {
-    list: { getSnapshot: () => ({
+    list: { subscribe: () => () => {}, getSnapshot: () => ({
       ids: [LEAD, MEMBER],
       byId: { [LEAD]: { running: false }, [MEMBER]: { running: true } },
       projectionsBySession: { [LEAD]: { values: {
         teamWorkbench: { enabled, workspaceId: WORKSPACE, events: [] },
-        agentTeam: { members: [{ id: MEMBER, name: 'Researcher', role: 'teammate', phase: 'active' }] },
+        agentTeam: { tasks: [], members: [{ id: MEMBER, name: 'Researcher', role: 'teammate', phase: 'active' }] },
       } } },
     }) },
   } as never)
   ctx.provide('locale', new LocaleRuntime(ctx))
   ctx.provide('inputTriggers', { registerSource: (value: InputTriggerSource) => { source = value; return () => {} } })
   ctx.provide('remote.workspace', { teamCommand } as never)
-  const fiber = ctx.plugin({ inject: [], apply: child => registerTeamAddressing(child, { teamCommand } as never) })
+  const fiber = ctx.plugin({ inject: [], apply(child) {
+    registerProjectWorkbench(child)
+    registerTeamAddressing(child, { teamCommand } as never)
+  } })
   await fiber.await()
-  return { source: () => source!, teamCommand }
+  return { source: () => source!, teamCommand, workbench: ctx.projectWorkbench }
 }
 
 describe('team member addressing source', () => {
@@ -57,6 +64,24 @@ describe('team member addressing source', () => {
       workspaceId: WORKSPACE,
       command: { kind: 'send-message', memberId: MEMBER, text: 'please review this' },
     }, expect.any(AbortSignal))
+  })
+
+  it('drops removed members from the projection, suggestions and typed addresses without another request', async () => {
+    const f = await fixture()
+    const read = () => f.workbench.snapshot.getSnapshot().projects.get(WORKSPACE)
+    expect(read()).toEqual({ status: 'loading' })
+    f.workbench.selectRoom?.(WORKSPACE)
+    expect(read()).toMatchObject({ status: 'ready', projection: { members: [{ id: MEMBER }] } })
+    f.workbench.excludeMembers?.(WORKSPACE, [MEMBER])
+    expect(read()).toMatchObject({ status: 'ready', projection: { members: [] } })
+    f.workbench.selectRoom?.()
+    expect(read()).toEqual({ status: 'loading' })
+    const signal = AbortSignal.timeout(1000)
+    await expect(f.source().candidates({ sessionId: LEAD }, {
+      position: 'leading', query: 'Researcher', drilled: false, signal,
+    })).resolves.toEqual([])
+    await expect(f.source().matchClaim?.({ sessionId: LEAD }, '@Researcher', signal)).resolves.toBeUndefined()
+    expect(f.teamCommand).not.toHaveBeenCalled()
   })
 
   it('asks the Host to select one member without forwarding the address token', async () => {

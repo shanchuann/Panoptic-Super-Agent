@@ -128,6 +128,10 @@ The first model request after reopening includes the latest recovery references 
 
 When the project workbench is enabled, the controller installs project guards for verified Team members. In-workspace member operations subject to approval request a one-shot project owner decision, including when the session has the default delegation pin. The project audit attributes approval, rejection, and timeout to the member session, Team, Run, and project owner. An approved operation proceeds only while its original member Run remains active. The authenticated owner may grant a current Run repeated writes to one workspace-relative file, change the default preset for new members, or switch an idle member. The Full access preset requires explicit acknowledgement. Operations under either authorization still enter the member Run ledger and follow project recovery rules. Grant paths resolve to a file within the workspace. Resuming a member that received project Full access requires the active workbench guard.
 
+The controller checks the project’s removal record before resuming a former member, even if its Session retains a permission preset. Previous turns remain available as history.
+
+The owner’s entry request to `workbenchRecords` includes the selected room’s local agent names and registration status. A normal refresh reads project records only. A failed registration read leaves native team controls available. The controller checks the project’s Lead again after reading the registrations.
+
 An approved forced plan change, verification, or cancellation validates the parent command before stopping child work. The project checks the command again before committing the parent change.
 
 <a id="model-experience"></a>

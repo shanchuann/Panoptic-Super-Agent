@@ -19,9 +19,10 @@ import { TeamRuntimeLifecycle } from './lifecycle.ts'
 import { teamProjectionDefinition } from './projection.ts'
 import { routeMember } from './routers.ts'
 import { resolveActiveMember, TeamRoster } from './roster.ts'
+import { admissionDefinition } from './session-message.ts'
 import type { TeamMembership } from './roster.ts'
 import { TeamTaskBoard } from './task-board.ts'
-import { TeamId, TeamMessageId, TeamTaskId } from './types.ts'
+import { TeamId, TeamMessageId, TeamTaskId, type TeamWorkbenchEvent } from './types.ts'
 import { teamTimelineContent } from './workbench-message.ts'
 import { teamWorkbenchDefinition } from './workbench-projection.ts'
 import { ProjectTeamTasks } from './workbench-tasks.ts'
@@ -86,6 +87,7 @@ export class TeamService extends Service {
   private roster!: TeamRoster
   private tasks!: TeamTaskBoard
   private projectTasks: ProjectTeamTasks | undefined
+  private roomEvents?: (lead: Agent) => readonly TeamWorkbenchEvent[]
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'agentTeams')
@@ -111,12 +113,19 @@ export class TeamService extends Service {
     if (this.config.enabled) {
       const workspace = ctx.get('workspaceRegistry')
       if (workspace === undefined) throw new TeamError('Project workbench requires the Workspace registry', 'TEAM_INVALID_CONFIG')
-      await ctx.sessionProjections.register(teamWorkbenchDefinition(id => workspace.projects.ownerOf(id),
+      const timeline = await ctx.sessionProjections.register(teamWorkbenchDefinition(id => workspace.projects.ownerOf(id),
         id => Object.fromEntries(workspace.projects.listTasks(id).flatMap(task =>
           task.teamTask === undefined ? [] : [[task.teamTask.id, task.id]]))))
+      this.roomEvents = lead => timeline.stateOf(lead.session).events
     }
-    this.journal = new TeamJournal(ctx, teamProjectionHandle, (root) => { this.activity.notify(TeamId(root.id)) })
-    this.roster = new TeamRoster(ctx, this.journal, this.lifecycle, this.config.maxMembers,
+    this.journal = new TeamJournal(ctx, teamProjectionHandle, (root) => { this.activity.notify(TeamId(root.id)) },
+      this.config.enabled ? (lead) => {
+        const projects = ctx.workspaceRegistry.projects
+        const id = projects.ownerOf(lead)
+        return id === undefined ? [] : projects.roomView(id).removed
+      } : undefined)
+    const admission = await ctx.sessionProjections.register(admissionDefinition)
+    this.roster = new TeamRoster(ctx, this.journal, this.lifecycle, this.config.maxMembers, admission,
       this.config.enabled ? async (root, member, permission) => {
         const projects = ctx.workspaceRegistry.projects
         const id = projects.ownerOf(root.id)
@@ -130,7 +139,12 @@ export class TeamService extends Service {
       ctx.on('subagent/route-message', ({ sender, targetId, content, signal }, next) => {
         if (this.roster.tryMembership(sender)?.role !== 'lead') return next()
         const member = this.journal.state(sender).members.find(item => item.id === targetId)
-        if (member === undefined) return next()
+        if (member === undefined) {
+          if (this.journal.history(sender).members.some(item => item.id === targetId)) {
+            throw new TeamError('The member has left this room', 'TEAM_INVALID_TARGET')
+          }
+          return next()
+        }
         return this.sendMessage(sender, { target: member.name, content, signal }).then(result => result.messageId)
       })
     }
@@ -151,7 +165,7 @@ export class TeamService extends Service {
         const projects = ctx.workspaceRegistry.projects
         const id = projects.ownerOf(leadId)
         const agent = ctx.agents.get(sessionId)
-        return id !== undefined && agent !== undefined
+        return id !== undefined && agent !== undefined && !projects.roomView(id).removed.includes(sessionId)
           && projects.teamPermission(id, sessionId) === 'danger-full-access'
           && ctx.get('permissionPresets')?.current(agent.session) === 'danger-full-access'
           ? 'danger-full-access' : 'workspace-write'
@@ -225,19 +239,79 @@ export class TeamService extends Service {
     const lifetime = AbortSignal.any([signal, this.lifecycle.signal])
     lifetime.throwIfAborted()
     try {
-      if (request.kind === 'create-member') {
+      if ('leadId' in request && request.leadId !== leadId) {
+        throw new TeamError('Choose a message or invitation in this room', 'TEAM_INVALID_TARGET')
+      }
+      if (request.kind === 'invite-member' || request.kind === 'revoke-invite' || request.kind === 'resolve-mention') {
+        await this.journal.transact(leadId, async () => {
+          if (request.kind === 'invite-member' && this.journal.history(lead).members.some(item => item.name === request.name)) {
+            throw new TeamError('Choose an unused member name', 'TEAM_MEMBER_NAME_TAKEN')
+          }
+          lifetime.throwIfAborted()
+          await projects.recordRoomAction(workspaceId, audit, request, leadId)
+        })
+        return { kind: 'room-updated' }
+      }
+      if (request.kind === 'remove-member') {
+        await this.journal.transact(leadId, async () => {
+          const state = this.journal.state(lead)
+          const member = state.members.find(item => item.id === request.memberId && item.phase === 'active')
+          if (!member) throw new TeamError('Choose an active member', 'TEAM_INVALID_TARGET')
+          if (this.ctx.agents.get(member.id)?.status === 'running'
+            || state.tasks.some(task => task.ownerId === member.id && (task.status === 'pending' || task.status === 'in_progress'))
+            || state.messages.some(item => (item.senderId === member.id || item.targetId === member.id)
+              && !state.delivered.includes(item.id))) {
+            throw new TeamError('Wait for the member to finish current work', 'TEAM_MEMBER_BUSY')
+          }
+          lifetime.throwIfAborted()
+          await projects.recordRoomAction(workspaceId, audit, { ...request, name: member.name }, member.id)
+        })
+        await this.roster.stopTeammates(lead, [request.memberId])
+        this.activity.notify(TeamId(leadId))
+        return { kind: 'room-updated' }
+      }
+      if (request.kind === 'read-room' || request.kind === 'reply-message') {
+        await this.journal.transact(leadId, async () => {
+          const events = this.roomEvents?.(lead) ?? []
+          const row = events.find(item => item.seq === request.seq && item.kind === 'message')
+          if (!row?.summary?.trim() || (row.messageId && !events.some(item => item.messageId === row.messageId && item.title === ''))) {
+            throw new TeamError('The message is no longer visible in this room', 'TEAM_INVALID_TARGET')
+          }
+          lifetime.throwIfAborted()
+          if (request.kind === 'read-room') {
+            await projects.recordRoomAction(workspaceId, audit, request, leadId)
+            return
+          }
+          const member = this.journal.state(lead).members.find(item => item.id === request.memberId && item.phase === 'active')
+          if (request.memberId !== undefined && !member) throw new TeamError('Choose an active member', 'TEAM_INVALID_TARGET')
+          await projects.recordRoomAction(workspaceId, audit, {
+            kind: request.kind, seq: row.seq, text: request.text, excerpt: row.summary.trim().slice(0, 600),
+            ...(member && { mention: member.name }),
+          }, leadId)
+        })
+        return { kind: 'room-updated' }
+      }
+      if (request.kind === 'create-member' || request.kind === 'accept-invite') {
         if (this.ctx.subagents.getProvider(this.config.workbenchMemberProvider)?.prepareContinuable === undefined) {
           throw new TeamError('The workbench member provider must support native continuation', 'TEAM_INVALID_CONFIG')
         }
-        if (request.preset === 'danger-full-access') {
+        if (request.kind === 'create-member' && request.preset === 'danger-full-access') {
           if (!request.acknowledged) throw new TeamError('Full access requires confirmation', 'TEAM_PERMISSION_CONFIRMATION_REQUIRED')
           this.requireFullAccessPreset()
         }
-        const { member } = await this.spawnTeammate(lead, {
-          name: request.name, description: request.role, context: 'fresh', provider: this.config.workbenchMemberProvider,
+        const selection = request.kind === 'create-member' ? request
+          : projects.roomView(workspaceId).invites.find(item => item.position === request.position)
+        if (!selection) throw new TeamError('The invitation is unavailable', 'TEAM_INVALID_TARGET')
+        const { member } = await this.roster.spawn(lead, {
+          name: selection.name, description: selection.role, context: 'fresh', provider: this.config.workbenchMemberProvider,
           prompt: [{ type: 'text', text: 'Join this project team. Acknowledge your role and wait for a task assignment.' }],
-          projectPermission: { preset: request.preset, acknowledged: request.acknowledged }, signal: lifetime,
-        })
+          projectPermission: request.kind === 'create-member'
+            ? { preset: request.preset, acknowledged: request.acknowledged }
+            : { preset: 'workspace-write', acknowledged: false },
+          signal: lifetime,
+        }, request.kind === 'accept-invite' ? async () => {
+          await projects.recordRoomAction(workspaceId, audit, request, leadId)
+        } : undefined)
         await projects.recordTeamCommand(workspaceId, audit, request.kind, member.id)
         return { kind: 'member-created', memberId: member.id }
       }
@@ -247,7 +321,9 @@ export class TeamService extends Service {
           id => projects.teamPermission(workspaceId, id))
         const { messageId } = await this.sendOwnerMessage(lead, route.member.name, text, lifetime)
         const action = route.decidedBy === 'owner' ? request.kind : [request.kind, 'M1', route.decidedBy, route.skill].join('.')
-        await projects.recordTeamCommand(workspaceId, audit, action, messageId)
+        if (request.kind === 'send-message') {
+          await projects.recordRoomAction(workspaceId, audit, { kind: 'mention', member: route.member.name, text: text.slice(0, 600) }, messageId)
+        } else await projects.recordTeamCommand(workspaceId, audit, action, messageId)
         return { kind: 'message-accepted' }
       }
       const member = this.journal.state(lead).members.find(item => item.id === request.memberId && item.phase === 'active')
@@ -471,14 +547,20 @@ export class TeamService extends Service {
       kind: 'team-message', teamId: membership.id, messageId: TeamMessageId(randomUUID()), senderId: caller.id, senderName: sender ?? membership.name,
     } : undefined
     if (audit !== undefined) {
-      await this.journal.transact(root.id, () => this.journal.appendAndFlush(root, 'team/message/queued', {
-        version: 2,
-        teamId: audit.teamId,
-        message: {
-          id: audit.messageId, senderId: audit.senderId, senderName: audit.senderName,
-          targetId: target.id, content: teamTimelineContent(request.content),
-        },
-      }))
+      await this.journal.transact(root.id, async () => {
+        const current = resolveActiveMember(root, this.journal.state(root), request.target)
+        if (current.id !== target.id || !this.roster.tryMembership(caller)) {
+          throw new TeamError('The room membership changed', 'TEAM_INVALID_TARGET')
+        }
+        await this.journal.appendAndFlush(root, 'team/message/queued', {
+          version: 2,
+          teamId: audit.teamId,
+          message: {
+            id: audit.messageId, senderId: audit.senderId, senderName: audit.senderName,
+            targetId: target.id, content: teamTimelineContent(request.content),
+          },
+        })
+      })
       request.signal.throwIfAborted()
     }
     const source = audit ?? { kind: 'agent-message' as const, form: 'relay' as const, senderSessionId: caller.id }

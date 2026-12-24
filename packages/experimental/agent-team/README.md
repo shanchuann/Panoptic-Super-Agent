@@ -27,6 +27,10 @@ English | [中文](README.zh.md)
 
 The room and the primary conversation share the workspace operation vocabulary. Room routing still selects only an eligible roster member.
 
+The Workbench projection includes bounded text excerpts of owner messages, Lead replies and member reports. Reasoning and tool calls remain in the individual transcripts.
+
+Membership changes share the Lead’s transaction queue. An accepted local invitation uses Workspace Write and consumes a slot only after name and capacity checks. Removing an idle teammate preserves its historical name and messages. Active work, pending delivery and an open assignment block removal. Resuming, addressing or assigning a former member fails.
+
 Add this package when one agent needs named helpers in a shared working directory, direct peer messages, and durable roster and task state. Mount it with `@deepseek-ai/dsh-experimental-tool-agent-team` to expose the model tools.
 
 ### When to choose it
@@ -124,6 +128,8 @@ The [Agent Teams Agent Note](../../../.agents/notes/implemented/feature/2026-08-
 | [`src/lifecycle.ts`](src/lifecycle.ts) | Shared admission cutoff and bounded settlement |
 
 ### Team identity and roster
+
+The Host checks each child's own descriptor and initial message receipt through the `teamAdmission` projection. It ignores the inherited prefix and keeps only pending IDs until the first user prompt arrives. The browser receives no admission data.
 
 Every ordinary runtime root is the implicit Lead of a Team whose `TeamId` equals its `SessionId`; there is no creation event, and durable Team state begins with the first member or task record. `spawnTeammate()` first appends and flushes a `provisioning` member record, then asks the configured provider to create the reserved child; a provider failure appends a durable `failed` member. A fresh child starts with no Lead history; a fork child captures the Lead's completed-turn prefix once. Recovery reconciles an unterminated provisioning record against the child's independently persisted Session: a matching direct-parent and continuable descriptor plus a recorded initial user message produces `active`, and anything else produces `failed`. If recovery wins a same-process race, the creator accepts the terminal state or reports `TEAM_PROVISIONING_CONFLICT` and drains the child. Names are reserved by the first provisioning record and never reused.
 

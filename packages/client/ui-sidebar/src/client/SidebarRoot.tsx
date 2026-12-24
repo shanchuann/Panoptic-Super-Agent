@@ -117,7 +117,7 @@ function PanelMoreMenu({ wide, label, entries, onOpen, onPinnedChange, trackEntr
     setOpen(value => !value)
   }
   return (
-    <Menu open={open} onClose={onDismiss} portal autoFocus className={css.moreAnchor} listClassName={css.moreMenu}
+    <Menu open={open} onClose={onDismiss} portal side={projectHome ? 'top' : 'bottom'} autoFocus className={css.moreAnchor} listClassName={css.moreMenu}
       anchor={projectHome
         ? <WorkspaceAction id="more" label={label} icon={<IconAppsAddOutlineRegular size={16} />}
           aria-haspopup="menu" aria-expanded={open} onClick={toggle} />
@@ -278,26 +278,27 @@ export function SidebarRoot({
       renderSlot={renderSlot}
     />
   ))
+  const moreAction = hasEntryActions && (
+    <PanelMoreMenu
+      wide={navWide}
+      label={t('panels.more')}
+      entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
+        .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
+      onOpen={(id) => {
+        const entry = officialEntry(id)
+        if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
+        const panel = panels.find(candidate => candidate.id === id)
+        if (panel !== undefined) selectPanel(panel.id)
+      }}
+      onPinnedChange={setPinned}
+      trackEntryClick={trackEntryClick}
+      renderSlot={renderSlot}
+    />
+  )
   const panelActions = (
     <>
       {panelRows}
-      {hasEntryActions && (
-        <PanelMoreMenu
-          wide={navWide}
-          label={t('panels.more')}
-          entries={panels.filter(({ id }) => id !== FIXED_PANEL_ID)
-            .map(({ id, label }) => ({ id, label, pinned: !unpinned.includes(id), active: id === activePanelId }))}
-          onOpen={(id) => {
-            const entry = officialEntry(id)
-            if (entry !== undefined) trackEntryClick({ menu_name: entry, position: 'sidebar_more' })
-            const panel = panels.find(candidate => candidate.id === id)
-            if (panel !== undefined) selectPanel(panel.id)
-          }}
-          onPinnedChange={setPinned}
-          trackEntryClick={trackEntryClick}
-          renderSlot={renderSlot}
-        />
-      )}
+      {!projectHome && moreAction}
       {projectPanelId !== undefined && (projectHome
         ? <WorkspaceAction id={projectPanelId} label={t('project.list')}
           aria-current={activePanelId === projectPanelId ? 'page' : undefined}
@@ -325,6 +326,7 @@ export function SidebarRoot({
         {renderSlot('sidebar.settings', { wide: true, renderTrigger: action => <WorkspaceAction id="settings" {...action} /> })}
         <WorkspaceThemeAction scheme={workspaceTheme} onChange={setWorkspaceTheme}
           label={t(workspaceTheme === 'dark' ? 'theme.light' : 'theme.dark')} />
+        {moreAction}
       </WorkspaceActionBar>
       <Button variant="outline" className={css.drawerTrigger} aria-expanded={!collapsed}
         aria-keyshortcuts={shortcut?.aria} aria-controls="pcs-left-sidebar" data-pcs-open-left onClick={toggleSidebar}>
@@ -428,7 +430,7 @@ export function SidebarRoot({
         {!darwinDesktop && !projectHome && toggle}
       </div>
 
-      {projectHome && renderSlot('sidebar.project.search', { wide })}
+      {projectHome && <div className={css.projectSearch}>{renderSlot('sidebar.project.search', { wide })}</div>}
 
       {/* The label fades before the hover/focus shortcut, including on translucent backgrounds. */}
       {canStartSession && (

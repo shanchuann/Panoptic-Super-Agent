@@ -6,12 +6,12 @@ import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import type { ProjectArtifactId, ProjectGoalId, ProjectReviewId, ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
+import type { ProjectArtifactId, ProjectGoalId, ProjectReviewId, ProjectRunId, ProjectTaskId, ProjectTeamPermission, ProjectRoomView, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
 
 import {
   ARTIFACT_EDGES, RUN_EDGES, STANDARD_REVIEW_LENSES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
   codeReview as codeReviewSchema, codeReviewVerdict, decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation,
-  project, projectArchive, routing, run as runSchema, sourceEvidence, task as taskSchema, text,
+  project, projectArchive, roomAction, routing, run as runSchema, sourceEvidence, task as taskSchema, text,
 } from './project-model.ts'
 import type {
   ProjectArchive, ProjectArtifact, ProjectArtifactInput, ProjectAudit, ProjectCommand,
@@ -19,6 +19,8 @@ import type {
   ProjectRouting, ProjectRun,
   ProjectRunOutcome, ProjectTask, ProjectTaskInput, ProjectTaskTransition, ProjectToolReference,
 } from './project-model.ts'
+
+import { roomView } from './project-room.ts'
 
 /** Project tool execution record. A pending operation can have applied an effect. */
 export type ProjectOperation = z.infer<typeof operation>
@@ -315,6 +317,55 @@ export class ProjectRegistry {
     await this.change(id, command, 'team-command', target, current => [
       appendAudit(current, command, `team-command.${action}`, target, undefined, 'accepted', undefined, this.now()), undefined,
     ])
+  }
+
+  /**
+   * Read collaboration controls against the active Lead only.
+   * @param id - Registered project.
+   * @returns Outstanding invitations, mentions, replies, removals and the read cursor.
+   */
+  roomView(id: WorkspaceId): ProjectRoomView {
+    const current = this.visibleRecord(id)
+    if (!current) throw new ProjectCommandError('absent', 'room', 'project-unavailable')
+    return roomView(current)
+  }
+
+  /**
+   * Commit a local owner action. The Team provider resolves message and member identities first.
+   * @param id - Registered project.
+   * @param command - Authenticated command bound to the active Lead.
+   * @param action - Control-plane data to retain in the project audit.
+   * @param target - Associated Team message, member or Lead.
+   * @returns The original invitation when it was consumed for provisioning.
+   */
+  async recordRoomAction(id: WorkspaceId, command: ProjectCommand, action: z.infer<typeof roomAction>, target: string):
+  Promise<ProjectRoomView['invites'][number] | undefined> {
+    return this.change<ProjectRoomView['invites'][number] | undefined>(id, command, 'room', target, (current) => {
+      if (command.actor !== 'local-owner' || command.sessionId !== current.sessionId) {
+        throw new ProjectCommandError('room', 'control', 'owner-required')
+      }
+      const parsed = roomAction.safeParse(action)
+      if (!parsed.success) throw new ProjectCommandError('room', 'control', 'invalid-room-action')
+      const value = parsed.data
+      const view = roomView(current)
+      if (value.kind === 'invite-member' && view.invites.some(item => item.name === value.name)) {
+        throw new ProjectCommandError('room', value.kind, 'duplicate-invite')
+      }
+      const invitation = value.kind === 'accept-invite' || value.kind === 'revoke-invite'
+        ? view.invites.find(item => item.position === value.position) : undefined
+      if (((value.kind === 'accept-invite' || value.kind === 'revoke-invite') && !invitation)
+        || (value.kind === 'resolve-mention' && !view.mentions.some(item => item.position === value.position))
+        || (value.kind === 'remove-member' && (value.memberId === current.sessionId || view.removed.includes(value.memberId)))) {
+        throw new ProjectCommandError('room', value.kind, 'room-item-unavailable')
+      }
+      if (value.kind === 'remove-member' && current.runs.some(run => run.sessionId === value.memberId && isActiveRun(run.status))) {
+        throw new ProjectCommandError('room', value.kind, 'member-busy')
+      }
+      if (value.kind === 'read-room' && value.seq <= view.readThrough) return [current, undefined]
+      const row = auditEntry.parse({ ...command, action: 'team-command.' + (value.kind === 'mention' ? 'send-message' : value.kind),
+        target, at: this.now(), to: 'accepted', room: value })
+      return [{ ...current, audit: [...current.audit, row] }, invitation]
+    })
   }
 
   /**

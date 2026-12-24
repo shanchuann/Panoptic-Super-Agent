@@ -16,11 +16,13 @@ export class TeamJournal {
    * @param ctx - Team service context with the injected Session service.
    * @param teamProjectionHandle - Team state registration owned by the Team service.
    * @param onCommit - synchronous notification after the Team event flush succeeds.
+   * @param removed - Members excluded from authority by the local project owner.
    */
   constructor(
     private readonly ctx: Context,
     private readonly teamProjectionHandle: ProjectionHandle<TeamProjectionState>,
     private readonly onCommit: (root: Agent) => void,
+    private readonly removed?: (lead: SessionId) => readonly SessionId[],
   ) {}
 
   /**
@@ -30,6 +32,18 @@ export class TeamJournal {
    * @throws when the durable Team projection has failed.
    */
   state(root: Agent): TeamState {
+    const projection = this.history(root)
+    const removed = this.removed?.(root.id)
+    if (!removed?.length) return projection
+    return { ...projection, members: projection.members.filter(member => !removed.includes(member.id)) }
+  }
+
+  /**
+   * Include retired member names for collision checks and historical attribution only.
+   * @param root - Live Lead.
+   * @returns The original durable record without current access decisions.
+   */
+  history(root: Agent): TeamState {
     const projection = this.teamProjectionHandle.stateOf(root.session)
     if (projection.failure !== undefined) throw new Error(projection.failure)
     return projection

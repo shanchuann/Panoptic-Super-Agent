@@ -99,6 +99,10 @@ The project registry stores the execution ledger and one current checkpoint per 
 
 A Team reassignment checks the replacement executor and the task’s remaining attempts before stopping the previous executor. Releasing or reassigning an open Team task after a Host interruption keeps its terminal Run and checkpoint in project history.
 
+The project audit binds each room action to the local owner and current Lead. `roomView` folds read positions, threads, open mentions, invitations and removals in audit order. Positions belong to one Lead. Archived actions stay historical after import or a Lead change. Replies cannot advance tasks or approve operations.
+
+`roomAgents` reads the selected room’s active registrations from its existing database under `PCS_HOME/peers` and local tool labels from `mcp.json`. It opens the database read-only and closes it after the query. Missing files mean no registrations. A failed read returns a retryable state. Reading never starts a client or connects to a tool.
+
 The recovery summary selects the latest eligible attempt for a failed task or a task waiting for input, within the current plan or among standalone tasks. Unresolved operations take priority, and approved findings remain available in subsequent requests.
 
 <details>

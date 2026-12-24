@@ -5,6 +5,8 @@ kind: "package-reference"
 
 # @deepseek-ai/dsh-client-ui-workspace
 
+The settings overview keeps token usage, its privacy switch and account forms inside the content column.
+
 English | [中文](README.zh.md)
 
 Desktop product events use the optional [product analytics service](../product-analytics/README.md); ordinary Web interactions are excluded.
@@ -28,6 +30,8 @@ This package lets users browse grouped or flat Session lists, choose a Workspace
 
 <a id="use-this-package"></a>
 ## Use this package
+
+PCS **Search** opens registered workspaces, files in the active workspace and settings sections. Select a book to preview its path before opening it.
 
 The PCS left sidebar opens the current workspace's timeline. The centered cards, cable lines, and ruler use the beUI Timeline motion and fit the work area's height. Drag horizontally or use the arrow keys to navigate the creation date and the recorded sequence of plan, decisions, and evidence. Use the selected card's record action to open the source in the main conversation. In Settings, **Workspace account balance** stores the balance and currency you enter for each workspace in the current browser.
 
@@ -55,11 +59,15 @@ On devices without hover, Workspace rows keep their menu and New Session control
 
 ### Project collaboration
 
-The optional PCS Workbench opens on **Team chat**, which shows delivered team messages with sender, recipient, and time. **Lead** opens the primary conversation. Select a member from the roster to open their transcript and project approvals in the workbench. **Message** selects a recipient in the shared composer. **Tasks and activity** holds the task board, event feed, and permissions.
+The PCS Workbench opens on **Team chat**. Read your messages and replies from the Lead and members, and answer member approvals here. **Agent details** shows the selected transcript, including reasoning and tool calls, alongside member permissions. **Tasks and activity** shows progress, assignees and a filterable event feed. Select a task to inspect evidence.
 
 Select any primary tab from a member's transcript to return to that tab. The workbench labels a delivered message **You** only when it came from the project owner.
 
-The Workbench appears between Inbox and Board when the Host publishes an enabled projection. PCS Web loads it on startup. Choose a role in Create member, then use Auto-route or select a recipient in the main composer. The client event `workspace/team-message-sent` opens team chat from the current project graph. It shares the primary conversation composer and displays members, tasks, events, and project Run and audit records. The owner can create a member, assign a child task, change an idle member’s preset, or grant an active Run writes to a file inside the workspace. Full access requires risk acknowledgement. The Workbench task details display the criteria stored on the mapped project task.
+The Workbench appears between Inbox and Board when the Host publishes an enabled projection. Choose a role in Create member, then use Auto-route or select a recipient in the main composer. The client event `workspace/team-message-sent` opens team chat from the current project graph. It shares the primary conversation composer and displays members, tasks, events, and project Run and audit records. The owner can create a member, assign a child task, change an idle member’s preset, or grant an active Run writes to a file inside the workspace. Full access requires risk acknowledgement. The Workbench task details display the criteria stored on the mapped project task.
+
+Entering the room folds the sidebar and starts reading the selected project’s roster and execution records. **Exit** restores the sidebar, including on narrow screens. Opening a member transcript or workspace history keeps you in the room. The opening animation respects reduced motion. Local registrations load once on entry. Choose **Retry** after repairing an unreadable registration. Leaving cancels the read and clears the list.
+
+Filter delivered messages and replies by member, content and date in **Team chat**. Open **Reply** to start a thread. Mentions appear in the inbox until handled. Marking a room as read changes only its unread count. Choose a role for a local invitation. Acceptance uses Workspace Write. Remove members only after work finishes and messages have arrived.
 
 ### Search
 
@@ -117,6 +125,8 @@ The package injects the Client `remoteAccess` service and provides the root stan
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
+
+The PCS palette requests file paths through `conversation/search-files` for the selected Session and collects settings labels and navigation actions through `settings/search-sections`. Both events stay in the browser. Closing the palette or changing the query cancels pending file searches.
 
 <details>
 <summary>Implementation internals — click to expand</summary>

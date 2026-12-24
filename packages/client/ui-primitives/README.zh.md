@@ -46,7 +46,9 @@ kind: "package-library"
 
 在 PCS 中，共享按钮、开关、复选框和文本框采用 beUI 样式。按钮使用 40px 和 32px 高的胶囊，开关轨道为 48×28px，文本框为 44px 高，提供焦点环和无效状态。允许动画时，复选框会绘制勾选标记。控件保留原生表单与键盘行为。
 
-PCS 的共享按钮、输入框、开关、标签页和用户消息气泡使用 [beUI 注册表源码](https://beui.dev/docs/ai-agents)。项目书架、时间线、面包屑、余额卡片、轮播、颜色控件和倾斜卡片使用同一来源，遵循其 [MIT 许可证](src/beui/LICENSE)。Web 入口按 PCS 主题变量编译组件的工具类。
+PCS 的共享按钮、输入框、下拉选择器、开关、标签页和用户消息气泡使用 [beUI 注册表源码](https://beui.dev/docs/ai-agents)。项目书架、时间线、面包屑、余额卡片、轮播、颜色控件和倾斜卡片使用同一来源，遵循其 [MIT 许可证](src/beui/LICENSE)。Web 入口按 PCS 主题变量编译组件的工具类。
+
+PCS 使用 BeUI 的 Prompt Input 框架承载编辑器和操作槽位。Context Meter 接收已分配的用量和可选的会话明细，Voice Note 接收录音状态与实测音量。麦克风权限、音频处理和草稿插入由语音插件负责。
 
 长文本需要独立滚动时，给 `BouncyAccordion` 设置 `layoutMotion={false}`。视口变化时，折叠行保留测量高度和键盘操作。
 

@@ -744,7 +744,10 @@ export function loadProfile(
         `${binName}: profile ${JSON.stringify(name)} does not exist; create it with 'dsh plugin --profile ${name} add <package>'`,
       )
     }
-    initProfile(dir, template.bundles)
+    const withDictation = name === 'web' && process.env.PANOPTIC_STANDALONE === '1'
+    initProfile(dir, withDictation
+      ? [...template.bundles, '@deepseek-ai/dsh-experimental-voice-input-bundle']
+      : template.bundles)
   }
   removeLinkProjections(dir)
   normalizeShippedProfile(name, dir, readProfileManifest(binName, dir))

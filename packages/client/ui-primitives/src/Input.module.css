@@ -107,5 +107,6 @@
 }
 
 :global(body[data-pcs-beui]) .wrap.multiline {
+  height: auto;
   border-radius: var(--dsw-radius-xl);
 }

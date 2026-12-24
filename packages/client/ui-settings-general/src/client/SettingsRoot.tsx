@@ -96,7 +96,11 @@ function SettingsPanel({ t, rows, renderSlot, activeId, onSelect, onClose }: Pan
                 {navIcon(home.id)}<span className={css.navLabel}>{home.label}</span>
               </button>
               <BouncyAccordion value={expandedGroup} onValueChange={setExpandedGroup}
-                classNames={{ trigger: css.accordionTrigger ?? '', description: css.accordionItems ?? '' }}
+                classNames={{
+                  root: css.groups ?? '', item: css.group ?? '', trigger: css.accordionTrigger ?? '',
+                  title: css.groupTitle ?? '', icon: css.groupIcon ?? '', chevron: css.chevron ?? '',
+                  content: css.groupContent ?? '', description: css.accordionItems ?? '',
+                }}
                 items={groups.map(row => ({
                   id: row.id, title: row.label, icon: navIcon(row.id),
                   description: (row === accountGroup && legacy !== undefined ? [row, legacy] : [row]).map(child => (
@@ -130,7 +134,7 @@ function SettingsPanel({ t, rows, renderSlot, activeId, onSelect, onClose }: Pan
             <span className={css.hiddenLabel}>{renderSlot('settings.close', {})}</span>
           </button>
         </div>
-        <div className={css.options}>
+        <div className={css.options} data-settings-content="">
           {active !== undefined && renderSlot('settings.section', { close: onClose }, { only: active })}
         </div>
       </div>

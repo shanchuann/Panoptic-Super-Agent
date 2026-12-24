@@ -1,5 +1,5 @@
 /** The current project's attention items and sidebar launcher. */
-import { useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, Input, IconQueueOutlineRegular, Tooltip, relativeTime } from '@deepseek-ai/dsh-client-ui-primitives'
@@ -143,13 +143,51 @@ function RoutingActions({ card, workspaceId, act, t }: {
   </div>
 }
 
+type ResolveMention = (position: number, signal: AbortSignal) => Promise<boolean>
+
+function Mention({ item, resolve, t }: {
+  item: ReturnType<typeof buildProjectInbox>['mentions'][number]
+  resolve?: ResolveMention
+  t: Translate
+}) {
+  const pending = useRef<AbortController | undefined>(undefined)
+  const [status, setStatus] = useState<'idle' | 'busy' | 'failed' | 'done'>('idle')
+  useEffect(() => () => pending.current?.abort(), [])
+  const handle = async () => {
+    if (!resolve || pending.current) return
+    const controller = new AbortController()
+    pending.current = controller
+    setStatus('busy')
+    try {
+      const ok = await resolve(item.position, controller.signal)
+      if (!controller.signal.aborted) setStatus(ok ? 'done' : 'failed')
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        console.warn('Mention status could not be saved', error)
+        setStatus('failed')
+      }
+    } finally {
+      pending.current = undefined
+    }
+  }
+  return <div className={css.mention} data-inbox-category="mention">
+    <div><strong>@{item.member}</strong><p>{item.text}</p></div>
+    <Button size="sm" variant="outline" disabled={!resolve || status === 'busy' || status === 'done'}
+      onClick={() => { void handle() }}>{t(status === 'done' ? 'roomResolved' : status === 'busy' ? 'workbenchCommandPending' : 'roomResolve')}</Button>
+    {status === 'failed' && <span role="alert">{t('workbenchCommandFailed')}</span>}
+  </div>
+}
+
 /**
  * Show items derived from the current project snapshot and their read-only destinations.
  * @param props - Project, derived inbox and board data, and navigation callbacks.
  * @returns The inbox and its shared task dialog.
  */
-export function ProjectInbox({ routerAction, project, model, board, loading, feedback, onBack, openConversation, openRecord, t }: {
+export function ProjectInbox({
+  routerAction, resolveMention, project, model, board, loading, feedback, onBack, openConversation, openRecord, t,
+}: {
   routerAction?: Act
+  resolveMention?: ResolveMention
   project: WorkspaceView
   model: ReturnType<typeof buildProjectInbox>
   board: ReturnType<typeof buildProjectBoard>
@@ -164,13 +202,13 @@ export function ProjectInbox({ routerAction, project, model, board, loading, fee
   const card = selected === undefined ? undefined : board.byTask.get(selected)
   const history = [...board.byTask.values()].filter(({ task }) => task.routing && (task.routing.worker
     || task.routing.deferred || task.routing.decision)).reverse()
-  return <main className={css.inbox} aria-label={t('inbox')}>
+  return <main data-project-overview="" className={css.inbox} aria-label={t('inbox')}>
     <ProjectToolbar leading={<>
       <Button variant="outline" className={toolbar.button} onClick={onBack}>{t('back')}</Button>
-      <strong className={toolbar.title}>{project.title}</strong>
-    </>} />
-    <div className={css.body}>
-      <header className={css.heading}><h1>{t('inbox')}</h1><span>{t('inboxCount', { count: model.total })}</span></header>
+      <h1 className={toolbar.title}>{t('inbox')}</h1>
+      <span className={toolbar.context}>{project.title}</span>
+    </>} trailing={<span className={toolbar.count}>{t('inboxCount', { count: model.total })}</span>} />
+    <div className={css.body} data-inbox-scroll="">
       {feedback}
       {model.recovery !== undefined && <p className={css.recovery}>{t(model.recovery)}</p>}
       {loading && <p role="status" className={css.empty}>{t('inboxLoading')}</p>}
@@ -178,7 +216,13 @@ export function ProjectInbox({ routerAction, project, model, board, loading, fee
         <IconQueueOutlineRegular size={28} aria-hidden="true" />
         <h2>{t('inboxEmpty')}</h2><p>{t('inboxEmptyHint')}</p>
       </div>}
-      {model.total > 0 && <div className={css.groups}>
+      {model.mentions.length > 0 && <section className={css.group} aria-labelledby={`${id}-mentions`}>
+        <header className={css.sectionHeading}>
+          <h2 id={`${id}-mentions`}>{t('roomMentions')}</h2><span>{model.mentions.length}</span>
+        </header>
+        {model.mentions.map(item => <Mention key={item.position} item={item} t={t} {...resolveMention && { resolve: resolveMention }} />)}
+      </section>}
+      {model.items.length > 0 && <div className={css.groups}>
         {inboxCategories.map(category => <section key={category} className={css.group}
           role="region" aria-labelledby={`${id}-${category}`}>
           <header className={css.sectionHeading}>

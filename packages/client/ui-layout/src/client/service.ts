@@ -63,8 +63,11 @@ export interface ILayout {
    * @returns a signal aborted by the next navigation or layout disposal; check it before committing UI state.
    */
   beginNavigation(): AbortSignal
-  /** Toggle the sidebar panel (closed ⟷ contract default width). */
-  toggleSidebar(): void
+  /**
+   * Toggle the sidebar or request a specific presentation for a navigation transition.
+   * @param expanded - Omit for a manual toggle. A temporary fold preserves the dragged width.
+   */
+  toggleSidebar(expanded?: boolean): void
   /**
    * Report the right panel's presentation without changing its expanded state.
    * @param track - whether the normal panel width reserves a grid track,
@@ -119,9 +122,9 @@ export class LayoutController implements ILayout {
     this.navigation.abort()
   }
 
-  /** Toggle the sidebar panel (closed ⟷ contract default width). */
-  toggleSidebar(): void {
-    this.panels.toggleSidebar()
+  /** @param expanded - Requested visibility, or omit for a manual toggle. */
+  toggleSidebar(expanded?: boolean): void {
+    this.panels.toggleSidebar(expanded)
   }
 
   /** Report the right panel's track and fullscreen presentation. */

@@ -10,13 +10,14 @@ import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-test
 import { createUserMessage } from '@deepseek-ai/dsh-llm'
 import { SessionLogOffset, SessionId, type Session, type SessionEvent } from '@deepseek-ai/dsh-session'
 import * as JsonlSessionPersistence from '@deepseek-ai/dsh-session-persistence-jsonl'
-import SubagentService from '@deepseek-ai/dsh-subagent'
+import SubagentService, { snapshotSubagentDescriptor } from '@deepseek-ai/dsh-subagent'
 import { deliverSubagentPrompt, type HostPromptDeliverer } from '@deepseek-ai/dsh-subagent/internal'
 import * as SubagentFork from '@deepseek-ai/dsh-subagent-fork-in-process'
 import * as SubagentSpawn from '@deepseek-ai/dsh-subagent-spawn-in-process'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import TeamService, { TeamError, TeamId, TeamMessageId, TeamTaskId } from '../src/index.ts'
+import { admissionDefinition } from '../src/session-message.ts'
 import { TeamRuntimeLifecycle } from '../src/lifecycle.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamMemberSnapshot, TeamMessageSnapshot, TeamTaskSnapshot } from '../src/index.ts'
@@ -239,6 +240,34 @@ describe('Team identity and provisioning', () => {
     ])
     await expect(spawn(ctx, lead, 'third-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_LIMIT' })
     await expect(spawn(ctx, lead, 'fresh-worker')).rejects.toMatchObject({ code: 'TEAM_MEMBER_NAME_TAKEN' })
+  })
+
+
+  it('admits only child-owned messages and does not assign an independent Lead to a provider child', async () => {
+    const { ctx, lead } = await setup([])
+    const prompt = createUserMessage({ content: content('first prompt'), source: { kind: 'user' } })
+    const session = ctx.sessions.create(SessionId('team-admission-check'))
+    const queued = session.append('agent/inbox/spliced', { target: 'next-step', start: 0, inserted: [prompt] })
+    const removed = session.append('agent/inbox/spliced', { target: 'next-step', start: 0, removedCount: 1, inserted: [] })
+    const own = admissionDefinition.init(lead.session.header, SessionLogOffset(0))
+    const inherited = admissionDefinition.init(lead.session.header, SessionLogOffset(1))
+    expect(admissionDefinition.apply(inherited, queued)).toBe(inherited)
+    const next = admissionDefinition.apply(own, queued)
+    expect(next['next-step']).toEqual([prompt.id])
+    const stored = admissionDefinition.stateSchema.parse(JSON.parse(JSON.stringify(next)))
+    const claimed = session.append('user/message', prompt, { surfaceOp: 'append' })
+    const received = admissionDefinition.apply(stored, claimed)
+    expect(received.first).toBe(prompt.id)
+    expect(received['next-step']).toEqual([])
+    expect(admissionDefinition.apply(received, removed)).toBe(received)
+    expect(admissionDefinition.apply(stored, removed)['next-step']).toEqual([])
+    const descriptor = session.append('subagent/descriptor', snapshotSubagentDescriptor({
+      mode: 'continuable', provider: 'spawn', label: 'worker',
+    }))
+    expect(admissionDefinition.apply(own, descriptor).providerChild).toBe(true)
+    const prefix = admissionDefinition.init(lead.session.header, session.seq)
+    expect(admissionDefinition.apply(prefix, descriptor)).toBe(prefix)
+    expect(ctx.sessionProjections.snapshot(session).values).not.toHaveProperty('teamAdmission')
   })
 
   it('flushes the accepted child prompt before committing the active roster edge', async () => {

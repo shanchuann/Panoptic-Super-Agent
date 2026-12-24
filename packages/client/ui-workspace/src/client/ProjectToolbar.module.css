@@ -2,7 +2,7 @@
   display: flex;
   align-items: center;
   gap: 12px;
-  padding: 8px 24px;
+  padding: 8px clamp(12px, 2vw, 24px);
 }
 
 .leading, .trailing {
@@ -15,10 +15,9 @@
 .leading { flex: 1; }
 .trailing { justify-content: flex-end; }
 
-.title {
+.title, .context {
   min-width: 0;
   margin: 0;
-  margin-inline-end: auto;
   color: var(--dsw-alias-label-primary);
   font-size: 14px;
   font-weight: 500;
@@ -30,19 +29,34 @@
 .button {
   display: inline-flex;
   box-sizing: border-box;
-  min-height: var(--pcs-workspace-bar-height, 46px);
+  min-height: 34px;
+  height: 34px;
   flex: none;
   align-items: center;
   gap: 6px;
-  padding: 7px 12px;
+  padding: 4px 10px;
   border: 0.5px solid var(--dsw-alias-border-l3);
   border-radius: var(--dsw-radius-md);
   background: var(--dsw-alias-bg-base);
   color: var(--dsw-alias-label-primary);
   font: inherit;
+  font-size: 13px;
   cursor: pointer;
 }
 
 @media (hover: hover) and (pointer: fine) {
   .button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}
+
+.title { font-size: 16px; font-weight: 600; }
+.context, .count { font-size: 13px; font-weight: 400; color: var(--dsw-alias-label-secondary); }
+.context { padding-inline-start: 12px; border-inline-start: 0.5px solid var(--dsw-alias-border-l3); }
+@container (max-width: 800px) {
+  .context { display: none; }
+  .leading, .trailing { gap: 6px; }
+  .button { font-size: 12px; padding-inline: 6px; }
+  .title { font-size: 14px; }
+}
+@container (max-width: 420px) {
+  .trailing button { white-space: normal; line-height: 1.1; max-width: 92px; }
 }

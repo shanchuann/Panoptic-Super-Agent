@@ -227,6 +227,12 @@ declare module '@deepseek-ai/dsh-client-ui-slots' {
       owner: {
         /** Current primary Session transcript, available to the active project view. */
         transcript: ReactNode
+        /** Attach the live clock outside the graph answer scrollport. */
+        graphTranscript?: (clock: HTMLElement | null) => ReactNode
+        /** Live submission and interaction state for the selected Session. */
+        activity?: { running: boolean; waiting: boolean }
+        /** Render a Host-authorized member operation with its original answer channel. */
+        memberApproval?: (request: SessionPendingInteraction) => ReactNode
       }
     }
     /** Strict per-Session Conversation body. */
@@ -420,12 +426,16 @@ export interface InputZone {
 export interface ConversationSessionOwnerProps {
   view?: string
   embeddedTranscript?: true
+  /** Optional dock for the running indicator outside the transcript. */
+  clockDock?: HTMLElement | null
 }
 
 /** Conversation View entries obtain their data from registered standard hooks. */
 export interface ConvViewOwnerProps {
   /** The view is part of a project transcript and cannot open conversation branches. */
   embeddedTranscript?: true
+  /** Optional dock for the running indicator outside the transcript. */
+  clockDock?: HTMLElement | null
   /** Open a tool call's inspector when an inspection target is available. */
   inspectCall: ((callId: string) => void) | undefined
   /** Focus request addressed to the selected View. */

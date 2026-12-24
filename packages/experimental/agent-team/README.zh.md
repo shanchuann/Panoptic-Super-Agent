@@ -27,6 +27,10 @@ kind: "package-reference"
 
 协作室与主对话复用工作区操作词表。协作室仍然只选择名册内符合条件的成员。
 
+工作台投影包含所有者消息、主智能体回复和成员报告的限长文本。思考和工具调用保留在各自的会话记录中。
+
+成员变更进入同一 Lead 的事务队列。接受本地邀请时先核对姓名与名额，再使用工作区写入预设创建成员。移除空闲成员后保留历史姓名和消息。执行中、消息待送达或任务尚未结束时无法移除。不得恢复已移除成员、向其发送消息或给它分派任务。
+
 当一个 agent 需要共享工作目录中的具名助手、直接 peer 消息以及持久 roster 与任务状态时，加入本包。与 `@deepseek-ai/dsh-experimental-tool-agent-team` 一起挂载可提供模型工具。
 
 ### 何时选择
@@ -124,6 +128,8 @@ Lead 可以停止 teammate 的当前轮次，而不会删除其排队的消息�
 | [`src/lifecycle.ts`](src/lifecycle.ts) | 共享准入截止与有界结算 |
 
 ### Team 身份与 roster
+
+Host 通过 `teamAdmission` 投影核对成员自己的身份与首条消息回执。投影跳过继承的历史，在首条用户消息到达前只保留待收消息的标识。浏览器不接收这份投影。
 
 每个普通运行时 root 都是一个隐式 Team 的 Lead，其 `TeamId` 等于 `SessionId`；不存在创建事件，持久 Team 状态从第一条成员或任务记录开始。`spawnTeammate()` 先追加并 flush 一条 `provisioning` 成员记录，再要求配置的提供方创建预留 child；提供方失败会追加一条持久的 `failed` 成员。fresh child 不携带 Lead 历史；fork child 只捕获一次 Lead 的已完成 turn 前缀。恢复把未终结的 provisioning 记录对照 child 独立持久化的会话进行对账：直接 parent 与 continuable descriptor 匹配、且初始用户消息已记录则产生 `active`，其他任何情况都产生 `failed`。如果恢复在同进程竞争中先完成，creator 会接受终态，或报告 `TEAM_PROVISIONING_CONFLICT` 并 drain 该 child。名字由第一条 provisioning 记录保留，且永不复用。
 

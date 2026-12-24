@@ -77,6 +77,24 @@ export interface WorkbenchSource {
    * @param workspaceId - Workspace whose snapshot can be retried.
    */
   retry(workspaceId: WorkspaceId): void
+  /**
+   * Materialize the active roster only while its room is open.
+   * @param workspaceId - Active room, absent on exit.
+   */
+  selectRoom?(workspaceId?: WorkspaceId): void
+  /**
+   * Check a former member without opening the room from the composer.
+   * @param workspaceId - Project owning the current roster.
+   * @param id - Session selected for addressing.
+   * @returns Whether the owner has removed this member.
+   */
+  isRemoved?(workspaceId: WorkspaceId, id: string): boolean
+  /**
+   * Hide former members on both the workbench and the shared composer.
+   * @param workspaceId - Project whose active Lead owns the roster.
+   * @param memberIds - Removed Session identities in the project audit.
+   */
+  excludeMembers?(workspaceId: WorkspaceId, memberIds: readonly string[]): void
 }
 
 declare module '@deepseek-ai/cordis' {

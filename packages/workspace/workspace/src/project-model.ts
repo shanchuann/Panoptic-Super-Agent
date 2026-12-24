@@ -192,9 +192,19 @@ export const codeReview = command.extend({
   usage: reviewUsage,
   createdAt: timestamp,
 })
+const roomName = z.string().max(64).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/u).refine(value => value !== 'lead')
+/** Room controls are scoped to the current Lead and never grant execution privileges. */
+export const roomAction = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('invite-member'), name: roomName, role: text.max(200) }),
+  z.object({ kind: z.enum(['accept-invite', 'revoke-invite', 'resolve-mention']), position: timestamp }),
+  z.object({ kind: z.literal('remove-member'), memberId: sessionId, name: roomName }),
+  z.object({ kind: z.literal('read-room'), seq: timestamp }),
+  z.object({ kind: z.literal('reply-message'), seq: timestamp, text, excerpt: text, mention: roomName.optional() }),
+  z.object({ kind: z.literal('mention'), member: roomName, text }),
+])
 /** Validates metadata retained for a project command. */
 export const auditEntry = command.extend({
-  action: text, target: text, at: timestamp,
+  action: text, target: text, at: timestamp, room: roomAction.optional(),
   from: text.optional(), to: text.optional(), reason: text.optional(),
 })
 /** Reads original and extended v1 project records. */

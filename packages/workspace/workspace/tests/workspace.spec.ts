@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+import { DatabaseSync } from 'node:sqlite'
 import type { z } from 'zod'
 import { afterEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises'
@@ -197,6 +199,67 @@ async function makeDir(name: string): Promise<string> {
 afterEach(async () => {
   for (const dir of tempDirs.splice(0)) await rm(dir, { recursive: true, force: true })
   base = undefined as never
+})
+
+describe('local room registrations', () => {
+  it('loads only the selected room, omits disconnected clients and never sends connection details', async () => {
+    const home = await makeDir('local-room')
+    vi.stubEnv('PCS_HOME', home)
+    vi.stubEnv('PANOPTIC_STANDALONE', '1')
+    vi.stubEnv('PCS_COLLABORATION', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    const { registry } = await harness()
+    const room = await registry.create(await makeDir('first'))
+    const other = await registry.create(await makeDir('second'))
+    const path = join(home, 'peers', createHash('sha256').update(room.id).digest('hex'))
+    await mkdir(path, { recursive: true })
+    const db = new DatabaseSync(join(path, 'bus.sqlite'))
+    try {
+      db.exec('CREATE TABLE peers(id TEXT PRIMARY KEY, seen INTEGER, active INTEGER, secret TEXT)')
+      const insert = db.prepare('INSERT INTO peers VALUES(?,?,?,?)')
+      insert.run('codex', Date.now(), 1, 'private-registration')
+      insert.run('claude', 0, 1, 'not-displayed')
+      insert.run('dsh', 0, 0, 'disconnected')
+      const signal = new AbortController().signal
+      await expect(registry.roomAgents(other.id, signal)).resolves.toEqual([])
+      await expect(registry.roomAgents(room.id, signal)).resolves.toEqual([
+        { id: 'claude', name: 'Claude Code', status: 'offline' },
+        { id: 'codex', name: 'Codex', status: 'registered' },
+      ])
+      db.exec('UPDATE peers SET active=0')
+      await expect(registry.roomAgents(room.id, signal)).resolves.toEqual([])
+      await expect(registry.roomAgents(room.id, AbortSignal.abort())).rejects.toMatchObject({ name: 'AbortError' })
+    } finally {
+      db.close()
+    }
+  })
+
+  it('defers malformed registrations until entry and accepts a repaired list on retry', async () => {
+    const home = await makeDir('local-tools')
+    vi.stubEnv('PCS_HOME', home)
+    vi.stubEnv('PANOPTIC_STANDALONE', '1')
+    vi.stubEnv('PCS_COLLABORATION', '1')
+    onTestFinished(() => { vi.unstubAllEnvs() })
+    await mkdir(join(home, 'peers'))
+    const file = join(home, 'peers', 'mcp.json')
+    await writeFile(file, 'invalid')
+    const { registry } = await harness()
+    const room = await registry.create(await makeDir('repair'))
+    const signal = new AbortController().signal
+    await expect(registry.roomAgents(room.id, signal)).resolves.toBeNull()
+    const tool = { id: 'mcp-search', name: 'Local search', url: 'http://127.0.0.1:8131/query', tool: 'search', argument: 'text' }
+    await writeFile(file, JSON.stringify([tool, tool]))
+    await expect(registry.roomAgents(room.id, signal)).resolves.toBeNull()
+    await writeFile(file, JSON.stringify([tool]))
+    await expect(registry.roomAgents(room.id, signal)).resolves.toEqual([
+      { id: 'mcp-search', name: 'Local search', status: 'registered' },
+    ])
+    vi.stubEnv('PCS_COLLABORATION', '0')
+    await expect(registry.roomAgents(room.id, signal)).resolves.toEqual([])
+    vi.stubEnv('PCS_COLLABORATION', '1')
+    vi.stubEnv('PANOPTIC_STANDALONE', undefined)
+    await expect(registry.roomAgents(room.id, signal)).resolves.toEqual([])
+  })
 })
 
 describe('WorkspaceRegistry lifecycle and bootstrap', () => {
@@ -1453,6 +1516,65 @@ describe('project tasks and runs', () => {
     await expect(restored.transitionTask(id, task.id, { to: 'done' }, command)).resolves.toMatchObject({ status: 'done' })
   })
 
+
+  it('keeps replies, read cursors and mentions across reopen without mutating delivery or replaying an invitation', async () => {
+    const first = await open('room-notices')
+    const { projects, primary, workspace: { id } } = first
+    const owner = { ...command, actor: 'local-owner', sessionId: primary }
+    const post = (value: Parameters<typeof projects.recordRoomAction>[2]) => projects.recordRoomAction(id, owner, value, primary)
+    await projects.plan(id, draft, 10, command)
+    const tasks = projects.listTasks(id)
+    await post({ kind: 'invite-member', name: 'writer', role: 'Draft' })
+    const invite = projects.roomView(id).invites[0]!
+    await expect(post({ kind: 'invite-member', name: 'writer', role: 'Other' })).rejects.toMatchObject({ reason: 'duplicate-invite' })
+    const accepted = await Promise.allSettled([1, 2].map(() => post({ kind: 'accept-invite', position: invite.position })))
+    expect(accepted.filter(item => item.status === 'fulfilled')).toEqual([{ status: 'fulfilled', value: invite }])
+    await post({ kind: 'reply-message', seq: 12, excerpt: 'Heading', text: 'Please check', mention: 'writer' })
+    await post({ kind: 'read-room', seq: 12 })
+    await post({ kind: 'read-room', seq: 11 })
+    await post({ kind: 'remove-member', name: 'writer', memberId: SessionId('writer') })
+    expect(projects.listTasks(id)).toEqual(tasks)
+    expect(projects.readProject(id)?.runs).toEqual([])
+    const view = projects.roomView(id)
+    expect(view).toMatchObject({ readThrough: 12, invites: [], removed: ['writer'], mentions: [{ member: 'writer', text: 'Please check' }],
+      replies: [{ seq: 12, text: 'Please check' }] })
+    await first.ctx.fiber.dispose()
+    const second = await harness({ pool: first.pool })
+    onTestFinished(() => second.ctx.fiber.dispose())
+    const restored = second.registry.projects
+    expect(restored.roomView(id)).toEqual(view)
+    const archive = restored.exportProject(id)
+    const copy = await second.registry.create(await makeDir('room-copy'))
+    await restored.importProject(copy.id, archive)
+    expect(restored.roomView(copy.id)).toMatchObject({ invites: [], readThrough: -1, replies: [], mentions: [], removed: [] })
+    const action = { kind: 'resolve-mention' as const, position: view.mentions[0]!.position }
+    await restored.recordRoomAction(id, owner, action, primary)
+    expect(restored.roomView(id).mentions).toEqual([])
+    await expect(restored.recordRoomAction(id, owner, action, primary)).rejects.toMatchObject({ reason: 'room-item-unavailable' })
+    expect(restored.roomView(id).replies).toEqual(view.replies)
+  })
+
+  it('rejects foreign or malformed collaboration actions and traces denials without granting permissions', async () => {
+    const { projects, workspace: { id }, primary } = await open('room-authority')
+    const owner = { ...command, actor: 'local-owner', sessionId: primary }
+    const action = { kind: 'invite-member' as const, name: 'writer', role: 'Draft' }
+    for (const source of [{ ...owner, actor: 'member' }, { ...owner, sessionId: SessionId('other') }]) {
+      await expect(projects.recordRoomAction(id, source, action, primary)).rejects.toMatchObject({ reason: 'owner-required' })
+    }
+    await expect(projects.recordRoomAction(id, owner, { ...action, name: 'lead' }, primary))
+      .rejects.toMatchObject({ reason: 'invalid-room-action' })
+    await expect(projects.recordRoomAction(id, owner, { kind: 'remove-member', name: 'writer', memberId: primary }, primary))
+      .rejects.toMatchObject({ reason: 'room-item-unavailable' })
+    expect(projects.roomView(id).invites).toEqual([])
+    await projects.recordRoomAction(id, owner, action, primary)
+    const position = projects.roomView(id).invites[0]!.position
+    await projects.recordRoomAction(id, owner, { kind: 'revoke-invite', position }, primary)
+    await expect(projects.recordRoomAction(id, owner, { kind: 'accept-invite', position }, primary))
+      .rejects.toMatchObject({ reason: 'room-item-unavailable' })
+    expect(projects.roomView(id).invites).toEqual([])
+    expect(projects.readProject(id)?.audit.filter(row => row.reason === 'owner-required')).toHaveLength(2)
+    expect(projects.teamPermission(id)).toBe('workspace-write')
+  })
 
   it('requires a local owner confirmation and keeps imported Team permission records as history', async () => {
     const { registry, projects, workspace, primary } = await open('team-permissions')

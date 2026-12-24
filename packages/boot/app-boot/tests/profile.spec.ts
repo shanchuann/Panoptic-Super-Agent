@@ -280,6 +280,23 @@ describe('loadProfile', () => {
     expect(profile.layers.map(layer => layer.packageName)).toEqual(['bundle-a'])
   })
 
+  it('offers voice input on a fresh PCS web profile and preserves an explicit opt-out', () => {
+    const voice = '@deepseek-ai/dsh-experimental-voice-input-bundle'
+    const base = '@deepseek-ai/dsh-base'
+    const web = '@deepseek-ai/dsh-web-app'
+    const anchor = stageInstallation({ [base]: { patch: '[]\n' }, [web]: { patch: '[]\n' }, [voice]: { patch: '[]\n' } })
+    vi.stubEnv('PANOPTIC_STANDALONE', '1')
+    vi.stubEnv('PCS_COLLABORATION', '0')
+    try {
+      const fresh = tmp(), existing = tmp()
+      initProfile(resolveProfileDir('web', existing), [base, web])
+      expect(loadProfile('t', 'web', anchor, fresh).layers.map(layer => layer.packageName)).toEqual([base, web, voice])
+      expect(loadProfile('t', 'web', anchor, existing).layers.map(layer => layer.packageName)).toEqual([base, web])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it('keeps PCS collaboration on profile reload without editing the web manifest', () => {
     const web = '@deepseek-ai/dsh-web-app'
     const team = '@deepseek-ai/dsh-experimental-agent-team-profile'

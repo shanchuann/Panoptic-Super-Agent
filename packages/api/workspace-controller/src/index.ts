@@ -164,6 +164,8 @@ export class WorkspaceController extends TypertRemoteService {
         : { revision: plan.revision, goal: plan.goal, sourceSeq: plan.fromSeq }),
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
+      ...(state && principal === undefined && this.ctx.get('projectTeamIdentity')
+        ? { room: projects.roomView(workspaceId) } : {}),
       ...(state === undefined || tasks.length === 0 ? {} : {
         runs: state.runs.filter(run => !run.review).map(({
           id, taskId, status, executor, startedAt, endedAt, reason, artifactIds, steps: count,

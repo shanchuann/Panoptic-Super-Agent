@@ -1,3 +1,5 @@
+import { useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { ConversationSlotProps } from '../contract/slots.ts'
 import { conversationPhase } from '../contract/snapshot.ts'
 import { ConversationWidthControls } from './ConversationWidthControls.tsx'
@@ -43,9 +45,15 @@ export function ConversationMainPanel(props: ConversationSlotProps) {
     || (shellPhase === 'blank' && (openState === 'open' || summaryBlank === true)))
   const phase = settling && !projectGraph ? 'settling' : hero ? 'hero' : 'active'
 
+  const root = useRef<HTMLDivElement>(null)
+  const [host, setHost] = useState<HTMLElement | null>(null)
+  useLayoutEffect(() => {
+    if (projectGraph) setHost(root.current?.closest('[data-pcs-frame]')?.querySelector<HTMLElement>('[data-pcs-session-header]') ?? null)
+  }, [])
+  const header = renderSlot('conversation.header', {})
   return (
-    <div className={css.root} data-phase={phase} data-project-home={projectGraph || undefined}>
-      {renderSlot('conversation.header', {})}
+    <div ref={root} className={css.root} data-phase={phase} data-project-home={projectGraph || undefined}>
+      {host === null ? header : createPortal(header, host)}
       {renderFactorySlot('conversation.content', {
         variant: 'main',
         phase,

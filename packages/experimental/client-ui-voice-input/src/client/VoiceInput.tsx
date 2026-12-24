@@ -12,7 +12,7 @@ import type { SpeechReadiness } from './readiness.ts'
 import { Waveform } from './Waveform.tsx'
 import { VoiceSetupDialog } from './VoiceSetupDialog.tsx'
 import { NS } from './locales.ts'
-import { Button, IconCloseOutlineRegular, IconStopFillRegular, IconMicrophoneOutlineRegular, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { BeUiVoiceNote, usesBeUi, Button, IconCloseOutlineRegular, IconStopFillRegular, IconMicrophoneOutlineRegular, StateDot, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import css from './VoiceInput.module.css'
 
 /** Host calls injected without exposing a Cordis Context to React. */
@@ -150,17 +150,34 @@ export function VoiceInput({ sessionId, inputActions, locked, onActiveChange,
       if (run === generation.current) { current.current = undefined; feedback(failureText(failure, t)) }
     }
   }
+  const setup = <VoiceSetupDialog open={setupOpen && !usable}
+    needsInstallation={readiness.connected && provider?.location === 'host-local' && provider.preparation.phase === 'unprepared'}
+    onDismiss={() => { setSetupOpen(false) }}
+    onOpenDetails={navigable ? () => { setSetupOpen(false); openSettings() } : undefined} t={t} />
+  const requestRecording = (): void => { if (usable) void start(); else setSetupOpen(true) }
+  if (usesBeUi() && (phase === 'idle' || phase === 'recording')) return <>
+    <BeUiVoiceNote
+      data-pcs-voice-note={phase}
+      active={phase === 'recording'}
+      disabled={locked && phase === 'idle'}
+      level={() => current.current?.capture.amplitude() ?? 0}
+      onMouseDown={(event) => { event.preventDefault() }}
+      onRecordStart={requestRecording}
+      onDiscard={cancel}
+      onSend={() => { void finish() }}
+      labels={{ record: t(usable ? 'start' : 'setupPrompt.trigger'), send: t('stop'), discard: t('cancel'),
+        recording: t('recording'), sent: t('transcribingShort') }}
+    />
+    {setup}
+  </>
   if (!expanded) return <>
     <Tooltip label={t('dictate')} disabled={!usable} side="top" portal>
       <span className={css.triggerAnchor}><Button className={css.trigger} size="sm" disabled={locked}
         aria-label={t(usable ? 'start' : 'setupPrompt.trigger')} aria-haspopup={usable ? undefined : 'dialog'}
         onMouseDown={(event) => { event.preventDefault() }}
-        onClick={() => { if (usable) void start(); else setSetupOpen(true) }}><IconMicrophoneOutlineRegular size={18} /></Button></span>
+        onClick={requestRecording}><IconMicrophoneOutlineRegular size={18} /></Button></span>
     </Tooltip>
-    <VoiceSetupDialog open={setupOpen && !usable}
-      needsInstallation={readiness.connected && provider?.location === 'host-local' && provider.preparation.phase === 'unprepared'}
-      onDismiss={() => { setSetupOpen(false) }}
-      onOpenDetails={navigable ? () => { setSetupOpen(false); openSettings() } : undefined} t={t} />
+    {setup}
   </>
   return <div className={css.captureRow} data-voice-activity={phase}>
     <Button type="button" className={css.roundButton} size="sm" aria-label={t(pending ? 'discard' : 'cancel')}

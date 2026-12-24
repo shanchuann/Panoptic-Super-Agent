@@ -1,6 +1,40 @@
-.overview, .balances { display: grid; align-content: start; gap: 16px; }
+.overview, .balances, .form, .form label {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  align-content: start;
+  gap: 16px;
+}
+.overview .usageCard {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 18px 20px;
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xl);
+}
+.usageCard p { margin: 0; }
+.usageCard button[aria-pressed] {
+  appearance: none;
+  border: none;
+  padding: 0;
+  width: 28px;
+  height: 28px;
+  display: inline-grid;
+  place-items: center;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  border-radius: var(--dsw-radius-md);
+  cursor: pointer;
+}
+.usageCard button[aria-pressed]:is(:hover, :focus-visible) {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.usageCard button[aria-pressed]:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); }
+.usageCard .secondary { overflow-wrap: anywhere; }
+.overview > .balances { margin-block-start: 8px; }
 .overview > h2, .sectionHeading > h2 { margin: 0; font-size: 18px; font-weight: 650; }
-.sectionHeading { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.sectionHeading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 .secondary { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 13px; }
 .usageDetails { display: grid; gap: 6px; margin: 0 0 12px; font-size: 13px; }
 .usageDetails > div { display: flex; justify-content: space-between; gap: 8px; }
@@ -37,8 +71,8 @@
 }
 .bankCard > strong { font-size: clamp(17px, 2vw, 24px); font-weight: 600; letter-spacing: .025em; }
 .bankCardLabel { color: #ffffffc7; font-size: 12px; }
-.form { display: grid; gap: 12px; }
-.form label { display: grid; gap: 4px; }
+.form { gap: 12px; }
+.form label { gap: 4px; }
 .form select { font: inherit; color: inherit; background: var(--dsw-alias-bg-layer-2); padding: 7px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-sm); }
 .formActions, .manageAccounts { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .manageAccounts { margin-top: 24px; justify-content: center; }

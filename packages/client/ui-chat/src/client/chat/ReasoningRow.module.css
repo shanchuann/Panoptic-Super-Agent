@@ -26,6 +26,8 @@
 }
 
 .title {
+  white-space: nowrap;
+  flex: none;
   font-weight: 400;
 }
 
@@ -77,6 +79,9 @@
 }
 
 .agentTrigger {
+  box-sizing: border-box;
+  min-width: 0;
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -99,3 +104,7 @@
   .agentTrigger:hover { background: var(--dsw-alias-interactive-bg-hover); }
 }
 .agentTrigger[aria-expanded='true'] > svg:last-child { transform: rotate(180deg); }
+
+.agentTrigger > svg { flex: none; }
+.agentTrigger .summary { flex-basis: 0; text-align: start; }
+.root[data-preview] .agentTrigger { width: 100%; }
