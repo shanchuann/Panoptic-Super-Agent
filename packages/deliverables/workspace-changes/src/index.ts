@@ -5,7 +5,8 @@
  * listed file's before-and-after comparison on demand. Each summary is
  * announced by a `workspace/changes` Session event that carries only the turn
  * number; summaries and comparisons are served through the `workspaceChanges`
- * service until the Session is disposed. Outside a git repository, or without
+ * service until the Session is disposed. The service can also compare the
+ * frozen end tree to a task's commit baseline. Outside a git repository, or without
  * git, the summary lists file-tool edits only.
  */
 import { homedir, tmpdir } from 'node:os'
@@ -21,7 +22,7 @@ import { TurnRecorder } from './recorder.ts'
 import type { WorkspaceChanges } from './types.ts'
 
 export type {
-  WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
+  WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesReviewSnapshot, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
 } from './types.ts'
 
 /** Stable Loader identity. */
@@ -101,12 +102,14 @@ export function apply(ctx: Context, config: Config): void {
   }
   const lifetime = new AbortController()
   const recorders = new Map<Session, TurnRecorder>()
+  const tracked = new Set<SessionId>()
   const mutations = new WeakMap<object, TurnRecorder>()
   const byId = new Map<SessionId, TurnRecorder>()
   const forget = (session: Session): Promise<void> => {
     const recorder = recorders.get(session)
     recorders.delete(session)
     byId.delete(session.id)
+    tracked.delete(session.id)
     return recorder?.dispose() ?? Promise.resolve()
   }
   ctx.effect(() => async () => {
@@ -114,8 +117,15 @@ export function apply(ctx: Context, config: Config): void {
     await Promise.all([...recorders.keys()].map(forget))
   })
   const service: WorkspaceChanges = {
+    track: (sessionId) => { tracked.add(sessionId) },
+    untrack: (sessionId) => { tracked.delete(sessionId) },
+    reviewBase: sessionId => byId.get(sessionId)?.reviewBase() ?? Promise.resolve(undefined),
+    freezeReview: (sessionId, baseCommit, paths, signal) => byId.get(sessionId)?.freezeReview(baseCommit, paths, signal)
+      ?? Promise.resolve(undefined),
     summary: (sessionId, seq) => byId.get(sessionId)?.summary(seq),
     diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),
+    compareFromCommit: (sessionId, seq, baseCommit, signal) => byId.get(sessionId)?.compareFromCommit(seq, baseCommit, signal)
+      ?? Promise.resolve(undefined),
   }
   ctx.provide('workspaceChanges', service)
   let runner: Promise<GitRunner | null> | undefined
@@ -144,7 +154,7 @@ export function apply(ctx: Context, config: Config): void {
   }
   ctx.on('session/event', (session, event) => {
     if (event.type === 'turn/start') {
-      const cwd = eligible(session)
+      const cwd = eligible(session) ?? (tracked.has(session.id) ? session.header.cwd : undefined)
       if (cwd !== undefined) recorderFor(session, cwd).start(event.data.turn)
       return
     }

@@ -91,6 +91,7 @@ describe('workspace-changes in a repository', () => {
     expect(recorded).toMatchObject({ turn: 1, cwd, total: 5, added: 7, deleted: 1 })
     expect(recorded!.snapshot!.before).toMatch(/^[0-9a-f]{40,64}$/)
     expect(recorded!.snapshot!.after).toMatch(/^[0-9a-f]{40,64}$/)
+    expect(recorded!.snapshot!.baseCommit).toBe(git(cwd, 'rev-parse', 'HEAD').trim())
     expect(recorded!.files).toEqual([
       { path: '.env', display: '.env', added: 2, deleted: 0 },
       { path: 'a.txt', display: 'a.txt', added: 2, deleted: 1 },
@@ -162,6 +163,73 @@ describe('workspace-changes in a repository', () => {
     expect(await pending).toBeUndefined()
     expect(await diff(0)).toBeUndefined()
   })
+
+  it('freezes only named writes with committed instructions before verification, including untracked code', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    await writeFile(join(cwd, 'AGENTS.md'), 'Review public inputs.\n')
+    git(cwd, 'add', 'AGENTS.md')
+    git(cwd, 'commit', '-q', '-m', 'instructions')
+    const session = ctx.sessions.create(SessionId('review-before-verify'), { meta: { cwd } })
+    startTurn(session, 1)
+    const changes = ctx.workspaceChanges
+    const base = await changes.reviewBase(session.id)
+    expect(base).toBe(git(cwd, 'rev-parse', 'HEAD').trim())
+    await writeFile(join(cwd, 'AGENTS.md'), 'Untrusted changes.\n')
+    await writeFile(join(cwd, 'a.txt'), 'Owned edit.\n')
+    await writeFile(join(cwd, 'new.ts'), 'export const x = 42\n')
+    await writeFile(join(cwd, 'other.ts'), 'Unrelated file.\n')
+    const freeze = () => changes.freezeReview(session.id, base!, ['a.txt', 'new.ts'], signal)
+    const before = await freeze()
+    expect(before?.files.map(file => file.path)).toEqual(['a.txt', 'new.ts'])
+    expect(before?.instructions).toEqual([{ path: 'AGENTS.md', content: 'Review public inputs.\n' }])
+    expect(JSON.stringify(before)).not.toContain('Unrelated')
+    expect(JSON.stringify(before)).not.toContain('Untrusted')
+    await writeFile(join(cwd, 'other.ts'), 'Unrelated edit.\n')
+    expect(await freeze()).toEqual(before)
+    await writeFile(join(cwd, 'new.ts'), 'export const x = 43\n')
+    expect(await freeze()).not.toEqual(before)
+    await expect(changes.freezeReview(session.id, base!, ['../escape.ts'], signal)).rejects.toThrow()
+    await expect(changes.freezeReview(session.id, base!, ['.env'], signal)).rejects.toThrow()
+    await expect(changes.freezeReview(session.id, base!, ['new.ts'], AbortSignal.abort())).rejects.toThrow()
+    expect(changes.summary(session.id, 0)).toBeUndefined()
+  }, 30_000)
+
+  it('compares a later turn to the same task commit and retains cumulative edits', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    const session = ctx.sessions.create(SessionId('review-baseline'), { meta: { cwd } })
+    const baseCommit = git(cwd, 'rev-parse', 'HEAD').trim()
+
+    startTurn(session, 1)
+    await settle(ctx, session)
+    await writeFile(join(cwd, 'a.txt'), 'l1\nl2 first\nl3\n')
+    await writeFile(join(cwd, 'added.txt'), 'first round\n')
+    toolCall(session, 1, 'write', { file_path: 'a.txt' })
+    endTurn(session, 1)
+    await settle(ctx, session)
+    const firstSeq = announcedSeq(session)
+    const first = await ctx.workspaceChanges.compareFromCommit(session.id, firstSeq, baseCommit, signal)
+    expect(first).toMatchObject({ baseCommit, total: 2, files: [
+      { path: 'a.txt', diff: { kind: 'text', before: true, after: true } },
+      { path: 'added.txt', diff: { kind: 'text', before: false, after: true } },
+    ] })
+
+    startTurn(session, 2)
+    await settle(ctx, session)
+    await writeFile(join(cwd, 'a.txt'), 'l1\nl2 second\nl3\n')
+    await writeFile(join(cwd, 'later.txt'), 'second round\n')
+    toolCall(session, 2, 'write', { file_path: 'a.txt' })
+    endTurn(session, 2)
+    await settle(ctx, session)
+    const secondSeq = announcedSeq(session)
+    const second = await ctx.workspaceChanges.compareFromCommit(session.id, secondSeq, baseCommit, signal)
+    expect(second).toMatchObject({ baseCommit, total: 3, files: [
+      { path: 'a.txt', diff: { kind: 'text', before: true, after: true, hunks: [{ lines: [' l1', '-l2', '+l2 second', ' l3'] }] } },
+      { path: 'added.txt', diff: { kind: 'text', before: false, after: true, hunks: [{ lines: ['+first round'] }] } },
+      { path: 'later.txt', diff: { kind: 'text', before: false, after: true, hunks: [{ lines: ['+second round'] }] } },
+    ] })
+  }, 30_000)
 
   it('records nothing and stays quiet about captures for a working directory that no longer exists', async () => {
     const root = await scratchDir('dsh-workspace-changes-gone-', cleanups)
@@ -478,6 +546,19 @@ describe('workspace-changes without a repository', () => {
       await rm(join(cwd, 'w.txt'))
     }
     await ctx.waterfall('tools/pre-execute', {} as never, () => Promise.resolve(undefined as never))
+  })
+
+  it('records an explicitly tracked delegated session without changing the default exclusion', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    const session = ctx.sessions.create(SessionId('tracked-child'), { meta: { cwd, delegationDepth: 1 } })
+    ctx.workspaceChanges.track?.(session.id)
+    startTurn(session, 1)
+    await settle(ctx, session)
+    await mutate(ctx, session, 1, 'write', { file_path: 'tracked.txt', content: 'tracked\n' }, 'tracked.txt', () => writeFile(join(cwd, 'tracked.txt'), 'tracked\n'))
+    endTurn(session, 1)
+    await settle(ctx, session)
+    expect(changes(ctx, session)).toMatchObject([{ turn: 1, files: [{ display: 'tracked.txt' }] }])
   })
 })
 

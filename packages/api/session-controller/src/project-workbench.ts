@@ -20,21 +20,24 @@ export function workbenchRecords(record: ProjectRecord, permissions: {
   const runs = new Map<string, ProjectTaskId>(record.runs.map(run => [run.id, run.taskId]))
   const artifacts = new Map(record.artifacts.map(artifact => [String(artifact.id), artifact]))
   const operations = new Map(record.operations.map(operation => [operation.id, operation]))
-  const events: SessionWorkbenchRecord[] = record.audit.map((row, index) => {
+  const reports = new Map<string, ProjectTaskId>(record.reviews.map(item => [item.id, item.taskId]))
+  const childRuns = new Set<string>(record.runs.filter(item => item.review).map(item => item.id))
+  const events: SessionWorkbenchRecord[] = record.audit.flatMap((row, index): SessionWorkbenchRecord[] => {
+    if (childRuns.has(row.target)) return []
     const artifact = artifacts.get(row.target)
     const operation = operations.get(row.target)
-    const taskId = tasks.get(row.target) ?? runs.get(row.target) ?? runs.get(artifact?.runId ?? operation?.runId ?? '')
+    const taskId = reports.get(row.target) ?? tasks.get(row.target) ?? runs.get(row.target) ?? runs.get(artifact?.runId ?? operation?.runId ?? '')
     const kind = artifact !== undefined ? 'artifact' : ['project-limit', 'TEAM_MEMBER_LIMIT', 'TEAM_TASK_LIMIT'].includes(row.reason ?? '') ? 'limit'
       : row.reason === 'interrupted' ? 'recovery'
         : row.action === 'authority.denied' || row.action === 'approval.decided' || row.action.startsWith('team-permission.') || row.action === 'team-write.granted'
           || operation !== undefined ? 'approval' : 'task'
     const detail = row.reason ?? artifact?.path ?? row.to
-    return {
+    return [{
       id: `audit:${index}`, kind, at: row.at, action: row.action,
       ...(detail === undefined ? {} : { detail }), ...(taskId === undefined ? {} : { taskId }),
       ...((row.reason === 'TEAM_MEMBER_LIMIT' || row.reason === 'TEAM_TASK_LIMIT') ? { severity: 'failed' as const } : {}),
       ...(row.sessionId === undefined ? {} : { sessionId: row.sessionId }),
-    }
+    }]
   })
   for (const operation of record.operations) {
     if (operation.teamActor === undefined || operation.startedAt === undefined) continue

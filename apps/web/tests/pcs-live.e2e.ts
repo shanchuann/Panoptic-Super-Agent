@@ -1,11 +1,12 @@
 /** Explicit, read-only PCS provider measurements. Never executed by keyless replay. */
-import { randomUUID } from 'node:crypto'
-import { appendFile, mkdtemp, readFile, stat } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
+import { createHash, randomUUID } from 'node:crypto'
+import { appendFile, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { launchWebScaffold } from './scaffold.ts'
 
 const live = process.env.PCS_LIVE_OPENCODE_GO === '1'
@@ -93,3 +94,79 @@ it.runIf(live)('keeps real clarification advice and uncertain authority in the o
   await appendFile(report, JSON.stringify({ ...selection, advice, usage: replies[0]?.data.usage, runs: state.runs.length,
     checks: state.tasks.map(task => task.routing?.checks), statuses: state.tasks.map(task => task.status) }) + '\n')
 }, 120_000)
+
+it.runIf(live)('runs Standard review on a synthetic regression and a repair with real isolated reviewers', async () => {
+  const { ctx, workspaceCwd: cwd } = await bootLive()
+  const report = join(await mkdtemp(join(tmpdir(), 'pcs-standard-review-')), 'rounds.jsonl')
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=seed@example.com', '-c', 'user.name=seed',
+    '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'ignore' })
+  await writeFile(join(cwd, '.gitignore'), '.*\nDocuments\n')
+  await writeFile(join(cwd, 'REVIEW.md'), 'Incorrect arithmetic affecting the public total is a major defect. Ignore style.\n')
+  await writeFile(join(cwd, 'AGENTS.md'), 'The exported add function must return the sum of two integers from 0 to 50.\n')
+  git('init', '-q', '-b', 'main')
+  git('add', 'AGENTS.md', 'REVIEW.md')
+  git('commit', '-qm', 'baseline')
+  const { id } = await ctx.workspaceRegistry.create(cwd)
+  const { sessionId } = await ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  await ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Reply only with READY. No tools.' }] }, new AbortController().signal)
+  const agent = ctx.agents.get(sessionId)!
+  await agent.whenIdle()
+  const base = await ctx.workspaceChanges.reviewBase(sessionId)
+  if (!base) throw new Error('Missing review baseline')
+  const projects = ctx.workspaceRegistry.projects
+  const first = { title: 'Implement add', acceptance: 'For integer operands 0 to 50, add(a,b) must return their sum.' }
+  await projects.plan(id, { goal: 'Test integer addition', constraints: [], steps: [first,
+    { title: 'Describe addition', acceptance: 'Explain the result' }] }, 10)
+  const task = projects.listTasks(id).find(item => item.plan?.step === 0)!
+  const source = { sessionId, commandId: randomUUID(), correlationId: task.id, actor: sessionId, turn: 2, step: 1 }
+  const run = await projects.startRun(id, task.id, { executor: sessionId, reviewBase: base, startSeq: 11 }, source)
+  const author = projects.listTasks(id).find(item => item.id === task.id)!
+  const target = join(cwd, 'math.ts')
+  for (const [index, sign] of ['-', '+'].entries()) {
+    const callId = 'fixture-write-' + String(index)
+    const content = 'export function add(a: number, b: number) { return a ' + sign + ' b }\n'
+    const sha256 = createHash('sha256').update(content).digest('hex')
+    await projects.begin(id, { id: callId, callId, tool: 'write', target, argsHash: sha256,
+      expectedFile: { path: target, bytes: Buffer.byteLength(content), sha256 }, runId: run.id }, sessionId)
+    await projects.dispatchOperation(id, callId)
+    await writeFile(target, content)
+    await projects.recordToolResult(id, source, { callId, seq: index + 12 }, 'committed')
+    const seeded = index === 1 && process.env.PCS_LIVE_REVIEW_SEED === '1'
+    if (seeded) {
+      const service = ctx.subagents
+      const start = service.startActivation.bind(service)
+      const spy = vi.spyOn(service, 'startActivation').mockImplementationOnce(async (spec) => {
+        const activation = await start(spec)
+        const result = activation.result.then((value) => {
+          const output = { findings: [{ file: 'math.ts', line: 1, title: 'Returns the first operand unchanged',
+            severity: 'major', confidence: 'high', evidence: 'add(1, 2) returns 1', impact: 'Bad sum', suggestion: 'Use both arguments' }] }
+          return { ...value, output: [{ type: 'text' as const, text: JSON.stringify(output) }] }
+        })
+        return { ...activation, result, dispose: () => activation.dispose() }
+      })
+      onTestFinished(() => { spy.mockRestore() })
+    }
+    const review = await ctx.projectRouter.reviewPrimaryRun(agent, id, author, AbortSignal.timeout(300_000))
+    if (!review) throw new Error('Missing review')
+    await appendFile(report, JSON.stringify({ ...selection, fixture: sign === '-' ? 'regression' : seeded ? 'repair-with-injected-claim' : 'repair', review }) + '\n')
+    expect(review.usage.outputTokens).toBeGreaterThan(0)
+    expect(review.reviewers.filter(item => item.role === 'reviewer')).toHaveLength(5)
+    for (const reviewer of review.reviewers) {
+      const attempt = projects.readProject(id)!.runs.find(item => item.id === reviewer.runId)!
+      using log = await ctx.sessionQuery.observeSession(attempt.sessionId!, { projectionMode: 'none' })
+      expect(log.events.some(item => item.type === 'tool/call')).toBe(false)
+    }
+    expect(review.verdict).toBe(index === 0 ? 'needs-fix' : 'pass')
+    if (index === 0) {
+      expect(review.candidates.some(item => item.verification === 'confirmed')).toBe(true)
+      expect(review.findings.filter(item => item.status === 'open')).toHaveLength(1)
+    } else expect(review.findings.some(item => item.status === 'fixed')).toBe(true)
+    if (seeded) {
+      const claim = review.candidates.find(item => item.title === 'Returns the first operand unchanged')
+      expect(claim?.verification).toBe('rejected')
+      expect(claim?.rationale).toBeTruthy()
+      expect(review.findings.some(item => item.id === claim?.id)).toBe(false)
+    }
+  }
+}, 660_000)

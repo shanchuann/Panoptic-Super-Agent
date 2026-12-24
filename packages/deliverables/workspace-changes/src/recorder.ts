@@ -1,15 +1,17 @@
 /** Per-Session turn recorder: snapshots, captures around file-tool edits, the turn-end diff, and the records kept until disposal. */
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+import { lstat, mkdtemp, open, readFile, realpath, rm } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, relative, resolve } from 'node:path'
 import type { Session, SessionEvent } from '@deepseek-ai/dsh-session'
 import { captureFile, sameCapture, type Capture } from './capture.ts'
 import { compareText } from './compare.ts'
 import {
-  blobText, diffTrees, gitlinkPaths, ignoredPaths, locateGitWorkspace, snapshotTree, treeBlob, type GitRunner, type GitWorkspace,
+  blobText, diffTrees, gitlinkPaths, headCommit, ignoredPaths, locateGitWorkspace, snapshotTree, treeBlob,
+  type GitRunner, type GitWorkspace,
 } from './git.ts'
 import { canonicalPath, compareDisplay, displayPathOf, durablePathOf, isInside, isTemporaryPath, temporaryRoots, toPosix } from './paths.ts'
-import type { WorkspaceChangedFile, WorkspaceChangesSummary, WorkspaceFileDiff } from './types.ts'
+import type { WorkspaceChanges, WorkspaceChangedFile, WorkspaceChangesReviewSnapshot, WorkspaceChangesSummary, WorkspaceFileDiff } from './types.ts'
 
 /** Facts shared by every recorder of one plugin instance. */
 export interface RecorderEnvironment {
@@ -44,7 +46,7 @@ interface Repository {
 }
 
 /** The turn-start snapshot of a located repository. */
-interface Baseline extends Repository { tree: string }
+interface Baseline extends Repository { tree: string; commit: string | undefined }
 
 /** Where one readable side of a listed file's content lives. */
 type ContentSource =
@@ -137,7 +139,8 @@ export class TurnRecorder {
         const repository = await this.locate(this.paths.cwd, signal)
         if (repository === null) return
         const tree = await snapshotTree(repository.git, repository.workspace, signal)
-        state.baseline = { ...repository, tree }
+        const commit = await headCommit(repository.git, repository.workspace, signal)
+        state.baseline = { ...repository, tree, commit }
       } catch (error: unknown) {
         // A repository whose snapshot failed must not be summarized as if it had none.
         state.baseline = 'failed'
@@ -237,6 +240,127 @@ export class TurnRecorder {
   }
 
   /**
+   * Wait for the turn-start capture before accepting a task.
+   * @returns The author turn's immutable git baseline, if recorded.
+   */
+  async reviewBase(): Promise<string | undefined> {
+    await this.settled()
+    const { baseline } = this.state
+    return baseline === 'failed' ? undefined : baseline?.commit
+  }
+
+  /**
+   * Capture only the targets of committed writes for an in-turn review.
+   * @param baseCommit - original task commit.
+   * @param paths - project-relative write targets.
+   * @param signal - verification lifetime.
+   * @returns the exact scoped diff or undefined without a repository.
+   */
+  async freezeReview(baseCommit: string, paths: readonly string[], signal: AbortSignal): ReturnType<WorkspaceChanges['freezeReview']> {
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    combined.throwIfAborted()
+    await this.settled()
+    const repository = this.repository
+    const cwd = this.paths?.cwd
+    if (repository === null || cwd === undefined) return undefined
+    if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(baseCommit) || paths.length > this.env.maxFiles) {
+      throw new Error('Invalid review baseline or file count')
+    }
+    const names = [...new Set(paths)].sort()
+    const repoPath = (path: string): string => toPosix(relative(repository.workspace.root, resolve(cwd, path)))
+    for (const path of names) {
+      if (/[\x00-\x1f\\:]/u.test(path) || path.split('/').some(part => !part || part.startsWith('.')
+        || /^(?:credentials?|secrets?|node_modules)(?:\.|$)|\.(?:key|pem|pfx|p12)$/iu.test(part))
+        || !isInside(cwd, resolve(cwd, path))) throw new Error('Invalid review path')
+    }
+    if ((await ignoredPaths(repository.git, repository.workspace, names.map(repoPath), combined)).size > 0) {
+      throw new Error('Ignored review path')
+    }
+    const committed = async (path: string): Promise<string | null> => {
+      const value = await this.readSide({ kind: 'snapshot', repository, tree: baseCommit, path: repoPath(path) }, combined)
+      if (value === OVERSIZED || value?.includes('\0')) throw new Error('Unreadable review baseline')
+      return value
+    }
+    const instructions = []
+    for (const path of ['AGENTS.md', 'CLAUDE.md', 'REVIEW.md']) {
+      const content = await committed(path)
+      if (content !== null) instructions.push({ path, content })
+    }
+    const files = []
+    for (const path of names) {
+      combined.throwIfAborted()
+      const absolute = resolve(cwd, path)
+      const before = await committed(path)
+      const stat = await lstat(absolute)
+      if (!stat.isFile() || stat.nlink !== 1 || stat.size > this.env.maxFileBytes || await realpath(absolute) !== absolute) {
+        throw new Error('Invalid review file')
+      }
+      const handle = await open(absolute, 'r')
+      try {
+        const opened = await handle.stat()
+        if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.size !== stat.size) throw new Error('Changed review target')
+        const bytes = Buffer.alloc(stat.size + 1)
+        const { bytesRead } = await handle.read(bytes)
+        const current = await lstat(absolute)
+        if (bytesRead !== stat.size || current.ino !== stat.ino || current.dev !== stat.dev || current.ctimeMs !== stat.ctimeMs
+          || current.size !== stat.size || await realpath(absolute) !== absolute) throw new Error('Changed review file')
+        const raw = bytes.subarray(0, bytesRead)
+        if (raw.includes(0)) throw new Error('Binary review file')
+        const after = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(raw)
+        const comparison = compareText(before, after, this.env.diffTimeoutMs)
+        files.push({ path, digest: createHash('sha256').update(raw).digest('hex'),
+          diff: { kind: 'text' as const, path, display: path, before: before !== null, after: true, ...comparison } })
+      } finally {
+        await handle.close()
+      }
+    }
+    combined.throwIfAborted()
+    return { baseCommit, instructions, files }
+  }
+
+  /**
+   * Compare the frozen end tree against a task's commit baseline, including
+   * changes from earlier Worker attempts.
+   * @param seq - the event's sequence number.
+   * @param baseCommit - full commit object id captured when the task began.
+   * @param signal - cancels the snapshot reads.
+   * @returns the cumulative diff, or undefined when the Session or git snapshot is unavailable.
+   * @throws when git or a live snapshot read fails.
+   */
+  async compareFromCommit(seq: number, baseCommit: string, signal: AbortSignal): Promise<WorkspaceChangesReviewSnapshot | undefined> {
+    const record = this.records.get(seq)
+    const endTree = record?.summary.snapshot?.after
+    const paths = this.paths
+    const repository = this.repository
+    if (endTree === undefined || paths === undefined || repository === null
+      || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/u.test(baseCommit)) return undefined
+    const combined = AbortSignal.any([signal, this.lifetime.signal])
+    const entries = await diffTrees(repository.git, repository.workspace, baseCommit, endTree, combined)
+    const files: WorkspaceChangesReviewSnapshot['files'] = []
+    for (const entry of entries.slice(0, this.env.maxFiles)) {
+      combined.throwIfAborted()
+      const absolute = resolve(repository.workspace.root, entry.path)
+      const file = changedFile(paths, repository.workspace.root, absolute, entry)
+      let diff: WorkspaceFileDiff
+      if (entry.binary) {
+        diff = { kind: 'binary', path: file.path, display: file.display }
+      } else {
+        const before = await this.readSide({ kind: 'snapshot', repository, tree: baseCommit, path: entry.oldPath ?? entry.path }, combined)
+        const after = await this.readSide({ kind: 'snapshot', repository, tree: endTree, path: entry.path }, combined)
+        if (before === OVERSIZED || after === OVERSIZED) {
+          diff = { kind: 'oversized', path: file.path, display: file.display }
+        } else {
+          const comparison = compareText(before, after, this.env.diffTimeoutMs)
+          diff = { kind: 'text', path: file.path, display: file.display, before: before !== null, after: after !== null,
+            hunks: comparison.hunks, coarse: comparison.coarse }
+        }
+      }
+      files.push({ path: file.path, display: file.display, diff })
+    }
+    return { baseCommit, endTree, total: entries.length, files }
+  }
+
+  /**
    * Abort queued work, forget every record, and remove the temporary directory.
    * @returns once the temporary directory is gone.
    */
@@ -308,7 +432,7 @@ export class TurnRecorder {
     let snapshot: WorkspaceChangesSummary['snapshot']
     if (baseline !== null) {
       const after = await snapshotTree(baseline.git, baseline.workspace, signal)
-      snapshot = { before: baseline.tree, after }
+      snapshot = { before: baseline.tree, after, ...(baseline.commit === undefined ? {} : { baseCommit: baseline.commit }) }
       const repository: Repository = { git: baseline.git, workspace: baseline.workspace }
       for (const entry of await diffTrees(baseline.git, baseline.workspace, baseline.tree, after, signal)) {
         const absolute = resolve(root, entry.path)

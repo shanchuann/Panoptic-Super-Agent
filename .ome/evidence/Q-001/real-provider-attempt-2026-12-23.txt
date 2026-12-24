@@ -1,0 +1,6 @@
+# Q-001 real-provider attempt
+Date: 2026-12-23
+Command: pnpm dsh --profile headless "Return only JSON {\"verdict\":\"pass\"}. This is a non-M5 synthetic code-review probe. Diff: src/a.ts adds const x = 1 and exports it."
+Result: blocked before model execution.
+Reason: dsh reported MISSING_CREDENTIAL because DEEPSEEK_API_KEY was not available to the launching process.
+Disposition: no model output, no accuracy claim, no Q-001 acceptance.

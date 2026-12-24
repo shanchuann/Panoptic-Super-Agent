@@ -202,6 +202,52 @@ export interface WorkspaceProjectGraphTask {
   /** Recorded checks addressable in the current primary conversation. */
   readonly evidenceItems?: readonly { readonly seq: number; readonly tool: string }[]
   readonly evidence?: { readonly seq: number; readonly tool: string }
+  /** Most recent Standard automatic review for this task, when one exists. */
+  readonly review?: WorkspaceProjectGraphReview
+}
+
+/** Read-only projection of one persisted Standard automatic review. */
+export interface WorkspaceProjectGraphReview {
+  readonly id: string
+  readonly taskId: ProjectTaskId
+  readonly round: number
+  readonly reviewLevel: 'standard'
+  readonly rulesVersion?: string
+  readonly inspected?: readonly string[]
+  readonly rejectedCount?: number
+  readonly resolution?: string
+  readonly stale?: boolean
+  readonly state: string
+  readonly verdict: 'pass' | 'needs-fix' | 'uncertain'
+  readonly baseCommit: string
+  readonly diffHash: string
+  readonly files: readonly string[]
+  readonly reviewerCount: number
+  readonly verifierCount: number
+  readonly findings: readonly {
+    readonly id: string
+    readonly severity: 'blocker' | 'major' | 'minor' | 'nit'
+    readonly origin: 'introduced' | 'pre-existing'
+    readonly confidence: 'high' | 'medium' | 'low'
+    readonly file: string
+    readonly line: number | null
+    readonly title: string
+    readonly evidence: string
+    readonly impact: string
+    readonly suggestion: string
+    readonly lens: string
+    readonly lenses?: readonly string[] | undefined
+    readonly verification: 'confirmed' | 'rejected' | 'uncertain'
+    readonly status: 'open' | 'fixed' | 'dismissed'
+  }[]
+  readonly elapsedMs: number
+  readonly usage: {
+    readonly calls: number
+    readonly inputTokens: number
+    readonly outputTokens: number
+    readonly cachedTokens?: number | undefined
+  }
+  readonly createdAt: number
 }
 
 /** An unsettled effect, with metadata when recorded in the execution ledger. */
@@ -246,6 +292,8 @@ export interface WorkspaceProjectGraph {
     readonly bytes?: number
     readonly status: ProjectArtifactStatus
   }[]
+  /** Standard automatic review rounds, newest first. */
+  readonly reviews?: readonly WorkspaceProjectGraphReview[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
   readonly pending: readonly WorkspaceProjectGraphPending[]
   readonly recovery?: WorkspaceProjectRecovery

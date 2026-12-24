@@ -4672,7 +4672,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `source`: [`packages/workspace/workspace/src/index.ts:169`](../packages/workspace/workspace/src/index.ts)
+- `source`: [`packages/workspace/workspace/src/index.ts:171`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for project attempts. */
@@ -4685,6 +4685,12 @@ export interface Config {
   readonly maxRoutingAdviceMs?: number
   /** Total attempts per task ID, including the first. Defaults to 3. */
   readonly maxRetriesPerTask?: number
+  /** Maximum automatic review rounds per task, including repairs. Defaults to 3. */
+  readonly maxReviewRounds?: number
+  /** Maximum UTF-8 bytes of frozen evidence per review request. Defaults to 128 KiB. */
+  readonly maxReviewBytes?: number
+  /** Automatically review code writes before task verification. Defaults to true. */
+  readonly automaticCodeReview?: boolean
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
@@ -4695,7 +4701,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace-changes`
 
 - `inject`: `subprocess` · `fs`
-- `source`: [`packages/deliverables/workspace-changes/src/index.ts:34`](../packages/deliverables/workspace-changes/src/index.ts)
+- `source`: [`packages/deliverables/workspace-changes/src/index.ts:35`](../packages/deliverables/workspace-changes/src/index.ts)
 
 ```ts config-catalog
 /** Snapshot, capture, and comparison bounds. Invalid values fail plugin load. */

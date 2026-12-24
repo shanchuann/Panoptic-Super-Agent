@@ -4086,6 +4086,29 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Serves the summaries and file comparisons the recorder keeps for live Sessions.',
     methods: [
       {
+        signature: 'track?(sessionId: SessionId): void',
+        description: 'Opt a reserved Host-owned delegated Session identity into change recording before activation so its first turn cannot race registration.',
+        parameters: [{ name: 'sessionId', description: 'delegated Session identity whose working-directory changes are owned by the caller.' }],
+      },
+      {
+        signature: 'untrack?(sessionId: SessionId): void',
+        description: 'Remove an identity whose activation failed before a Session was published.',
+        parameters: [{ name: 'sessionId', description: 'delegated Session identity previously passed to `track`.' }],
+      },
+      {
+        signature: 'reviewBase(sessionId: SessionId): Promise<string | undefined>',
+        description: 'Read the commit captured before tools ran in the current turn.',
+        parameters: [{ name: 'sessionId', description: 'live author Session.' }],
+        returns: 'the commit, or undefined when no baseline is available.',
+      },
+      {
+        signature: 'freezeReview(sessionId: SessionId, baseCommit: string, paths: readonly string[], signal: AbortSignal): Promise<{ baseCommit: string instructions: Array<{ path: string; content: string }> files: Array<{ path: string; digest: string; diff: Extract<WorkspaceFileDiff, { kind: \'text\' }> }> } | undefined>',
+        description: 'Compare only the ledger\'s named writes against the pinned commit before verification.',
+        parameters: [{ name: 'sessionId', description: 'live author Session.' }, { name: 'baseCommit', description: 'full commit id at the start of the first attempt.' }, { name: 'paths', description: 'workspace-relative targets of committed file writes.' }, { name: 'signal', description: 'cancels the bounded file and instruction reads.' }],
+        returns: 'scoped text hunks and committed instructions, or undefined without a live repository.',
+        throws: ['when a target cannot be read completely and safely.'],
+      },
+      {
         signature: 'summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined',
         description: 'The summary announced by one `workspace/changes` event.',
         parameters: [{ name: 'sessionId', description: 'the Session that appended the event.' }, { name: 'seq', description: 'the event\'s sequence number.' }],
@@ -4097,6 +4120,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'sessionId', description: 'the Session that appended the event.' }, { name: 'seq', description: 'the event\'s sequence number.' }, { name: 'index', description: 'the file\'s index in the summary\'s `files`.' }, { name: 'signal', description: 'cancels the reads.' }],
         returns: 'the comparison, or undefined once its Session was disposed, when this Host never recorded it, or when no file has that index.',
         throws: ['when a snapshot read fails for a live Session.'],
+      },
+      {
+        signature: 'compareFromCommit( sessionId: SessionId, seq: number, baseCommit: string, signal: AbortSignal, ): Promise<WorkspaceChangesReviewSnapshot | undefined>',
+        description: 'Compare the frozen end tree against a task\'s commit baseline, including changes from earlier Worker attempts.',
+        parameters: [{ name: 'sessionId', description: 'the Session that appended the `workspace/changes` event.' }, { name: 'seq', description: 'the event\'s sequence number.' }, { name: 'baseCommit', description: 'full commit object id captured when the task began.' }, { name: 'signal', description: 'cancels the snapshot reads.' }],
+        returns: 'the cumulative diff, or undefined when the Session or git snapshot is unavailable.',
+        throws: ['when git or a live snapshot read fails.'],
       },
     ],
   },
@@ -6987,6 +7017,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectArtifactStatus = \'draft\' | \'candidate\' | \'verified\' | \'delivered\' | \'rejected\';',
   },
   {
+    name: 'ProjectCodeReview',
+    declaration: 'export type ProjectCodeReview = z.infer<typeof codeReview>;',
+  },
+  {
+    name: 'ProjectCodeReviewInput',
+    declaration: 'export type ProjectCodeReviewInput = Omit<ProjectCodeReview, \'id\' | \'projectId\' | \'commandId\' | \'correlationId\' | \'actor\' | \'sessionId\' | \'turn\' | \'step\' | \'createdAt\'>;',
+  },
+  {
     name: 'ProjectCommand',
     declaration: 'export type ProjectCommand = z.infer<typeof command>;',
   },
@@ -7019,16 +7057,28 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProjectionSnapshot {\n    asOfSeq: SessionSeqCursor;\n    values: Partial<SessionProjectionMap>;\n}',
   },
   {
+    name: 'ProjectOperation',
+    declaration: 'export type ProjectOperation = z.infer<typeof operation>;',
+  },
+  {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: WorkspaceId, member?: SessionId): ProjectTeamPermission;\n    hasGrantedTeamFullAccess(id: WorkspaceId, member: SessionId): boolean;\n    setTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId | undefined, preset: ProjectTeamPermission, confirmed: boolean): Promise<ProjectTeamPermission>;\n    async inheritTeamPermission(id: WorkspaceId, lead: SessionId, member: SessionId): Promise<void>;\n    async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void>;\n    teamWriteRun(id: WorkspaceId, member: SessionId, path: string): ProjectRunId | undefined;\n    bindTeamTask(id: WorkspaceId, binding: {\n        teamTaskId: string;\n        parentTaskId: Pro /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {\n        scopeHash: string;\n        writes: ProjectOperation[];\n        baseCommit: string | undefined;\n    } | undefined;\n    startReviewRun(id: WorkspaceId, parentRunId: ProjectRunId, child: SessionId, role: \'reviewer\' | \'verifier\', lens: string, diffHash: string): Promise<ProjectRun>;\n    async finishReviewRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, steps: 0 | 1): Promise<void>;\n    recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview>;\n    listCodeReviews(id: WorkspaceId, taskId?: ProjectTaskId): readonly ProjectCodeReview[];\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    async recordTeamApproval(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, outcome: \'allowed-once\' | \'rejected\' | \'timed-out\' | \'cancelled\' | \'unavailable\'): Promise<void>;\n    teamPermission(id: Works /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectRouting',
     declaration: 'export type ProjectRouting = z.infer<typeof routing>;',
   },
   {
+    name: 'ProjectRun',
+    declaration: 'export type ProjectRun = z.infer<typeof run>;',
+  },
+  {
     name: 'ProjectRunId',
     declaration: 'export type ProjectRunId = Branded<\'ProjectRunId\'>;',
+  },
+  {
+    name: 'ProjectRunOutcome',
+    declaration: 'export type ProjectRunOutcome = Exclude<ProjectRun[\'status\'], \'queued\' | \'provisioning\' | \'running\' | \'paused\'>;',
   },
   {
     name: 'ProjectRunStatus',
@@ -9359,8 +9409,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceChangedFile {\n    path: string;\n    display: string;\n    added: number;\n    deleted: number;\n    binary?: true;\n    oversized?: true;\n}',
   },
   {
+    name: 'WorkspaceChangesReviewSnapshot',
+    declaration: 'export interface WorkspaceChangesReviewSnapshot {\n    baseCommit: string;\n    endTree: string;\n    total: number;\n    files: Array<{\n        path: string;\n        display: string;\n        diff: WorkspaceFileDiff;\n    }>;\n}',
+  },
+  {
     name: 'WorkspaceChangesSummary',
-    declaration: 'export interface WorkspaceChangesSummary {\n    turn: number;\n    cwd: string;\n    files: WorkspaceChangedFile[];\n    total: number;\n    added: number;\n    deleted: number;\n    snapshot?: {\n        before: string;\n        after: string;\n    };\n}',
+    declaration: 'export interface WorkspaceChangesSummary {\n    turn: number;\n    cwd: string;\n    files: WorkspaceChangedFile[];\n    total: number;\n    added: number;\n    deleted: number;\n    snapshot?: {\n        before: string;\n        after: string;\n        baseCommit?: string;\n    };\n}',
   },
   {
     name: 'WorkspaceCreateRequest',
@@ -9452,15 +9506,19 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceProjectGraph',
-    declaration: 'export interface WorkspaceProjectGraph {\n    readonly revision?: number;\n    readonly sourceSeq?: number;\n    readonly goal?: string;\n    readonly constraints: readonly string[];\n    readonly tasks: readonly WorkspaceProjectGraphTask[];\n    readonly runs?: readonly {\n        readonly id: ProjectRunId;\n        readonly taskId: ProjectTaskId;\n        readonly status: ProjectRunStatus;\n        readonly steps?: number;\n        readonly executor?: string;\n        readonly startedAt?: number;\n        readonly endedAt?: number;\n        readonly reason?: string;\n        readonly artifactIds?: readonly ProjectArtifactId[];\n    }[];\n    readonly artifacts?: readonly {\n        readonly id: ProjectArtifactId;\n        readonly runId: ProjectRunId;\n        readonly taskId?: ProjectTaskId;\n        readonly path: string;\n        readonly version: number;\n        readonly sha256: string;\n        readonly bytes?: number;\n        readonly status: ProjectArtifactStatus;\n    }[];\n    readonly decisions: readonly {\n        readonly key: string;\n        readonly value: string;\n        readonly sourceSeq: number;\n    }[];\n    readonly pending: readonly WorkspaceProjectGraphPending[];\n    readonly recovery?: WorkspaceProjectRecovery;\n}',
+    declaration: 'export interface WorkspaceProjectGraph {\n    readonly revision?: number;\n    readonly sourceSeq?: number;\n    readonly goal?: string;\n    readonly constraints: readonly string[];\n    readonly tasks: readonly WorkspaceProjectGraphTask[];\n    readonly runs?: readonly {\n        readonly id: ProjectRunId;\n        readonly taskId: ProjectTaskId;\n        readonly status: ProjectRunStatus;\n        readonly steps?: number;\n        readonly executor?: string;\n        readonly startedAt?: number;\n        readonly endedAt?: number;\n        readonly reason?: string;\n        readonly artifactIds?: readonly ProjectArtifactId[];\n    }[];\n    readonly artifacts?: readonly {\n        readonly id: ProjectArtifactId;\n        readonly runId: ProjectRunId;\n        readonly taskId?: ProjectTaskId;\n        readonly path: string;\n        readonly version: number;\n        readonly sha256: string;\n        readonly bytes?: number;\n        readonly status: ProjectArtifactStatus;\n    }[];\n    readonly reviews?: readonly WorkspaceProjectGraphReview[];\n    readonly decisions: readonly {\n        readonly key: string;\n        readonly value: string;\n        readonly sourceSeq: number;\n    }[];\n    readonly pending: readonly WorkspaceProjectGraphPending[];\n    readonly recovery?: WorkspaceProjectRecovery;\n}',
   },
   {
     name: 'WorkspaceProjectGraphPending',
     declaration: 'export interface WorkspaceProjectGraphPending {\n    readonly id: string;\n    readonly tool: string;\n    readonly startedAt?: number;\n    readonly target?: string;\n    readonly reason?: string;\n}',
   },
   {
+    name: 'WorkspaceProjectGraphReview',
+    declaration: 'export interface WorkspaceProjectGraphReview {\n    readonly id: string;\n    readonly taskId: ProjectTaskId;\n    readonly round: number;\n    readonly reviewLevel: \'standard\';\n    readonly rulesVersion?: string;\n    readonly inspected?: readonly string[];\n    readonly rejectedCount?: number;\n    readonly resolution?: string;\n    readonly stale?: boolean;\n    readonly state: string;\n    readonly verdict: \'pass\' | \'needs-fix\' | \'uncertain\';\n    readonly baseCommit: string;\n    readonly diffHash: string;\n    readonly files: readonly string[];\n    readonly reviewerCount: number;\n    readonly verifierCount: number;\n    readonly findings: readonly {\n        readonly id: string;\n        readonly severity: \'blocker\' | \'major\' | \'minor\' | \'nit\';\n        readonly origin: \'introduced\' | \'pre-existing\';\n        readonly confidence: \'high\' | \'medium\' | \'low\';\n        readonly file: string;\n        readonly line: number | null;\n        readonly title: string;\n        readonly evidence: string;\n        readonly impact: string;\n        readonly suggestion: string;\n        readonly lens: string;\n        readonly lenses?: readonly string[] | undefined;\n        readonly verification: \'confirmed\' | \'rejected\' | \'uncertain\';\n        readonly status: \'open\' | \'fixed\' | \'dismissed\';\n    }[];\n    readonly elapsedMs: number;\n    readonly usage: {\n        readonly calls: number;\n        readonly inputTokens: number;\n        readonly outputTokens: number;\n        readonly cachedTokens?: number | undefine /* …truncated — full shape in source */',
+  },
+  {
     name: 'WorkspaceProjectGraphTask',
-    declaration: 'export interface WorkspaceProjectGraphTask {\n    readonly routing?: import(\'@deepseek-ai/dsh-workspace/types\').ProjectRouting;\n    readonly id?: ProjectTaskId;\n    readonly status?: ProjectTaskStatus;\n    readonly runId?: ProjectRunId;\n    readonly title: string;\n    readonly acceptance: string;\n    readonly criteria?: readonly string[];\n    readonly role?: string;\n    readonly blockedBy?: readonly ProjectTaskId[];\n    readonly missing?: readonly string[];\n    readonly updatedAt?: number;\n    readonly evidenceCount?: number;\n    readonly evidenceItems?: readonly {\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n    readonly evidence?: {\n        readonly seq: number;\n        readonly tool: string;\n    };\n}',
+    declaration: 'export interface WorkspaceProjectGraphTask {\n    readonly routing?: import(\'@deepseek-ai/dsh-workspace/types\').ProjectRouting;\n    readonly id?: ProjectTaskId;\n    readonly status?: ProjectTaskStatus;\n    readonly runId?: ProjectRunId;\n    readonly title: string;\n    readonly acceptance: string;\n    readonly criteria?: readonly string[];\n    readonly role?: string;\n    readonly blockedBy?: readonly ProjectTaskId[];\n    readonly missing?: readonly string[];\n    readonly updatedAt?: number;\n    readonly evidenceCount?: number;\n    readonly evidenceItems?: readonly {\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n    readonly evidence?: {\n        readonly seq: number;\n        readonly tool: string;\n    };\n    readonly review?: WorkspaceProjectGraphReview;\n}',
   },
   {
     name: 'WorkspaceProjectRecovery',

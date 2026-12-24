@@ -16,6 +16,7 @@
     "src/catalog.ts",
     "src/commands.ts",
     "src/router.ts",
+    "src/review.ts",
     "src/control.ts",
     "src/file-references.ts",
     "src/history.ts",
@@ -126,6 +127,9 @@
     },
     {
       "path": "../../workspace/workspace"
+    },
+    {
+      "path": "../../deliverables/workspace-changes"
     },
     {
       "path": "../../session/working-directory"

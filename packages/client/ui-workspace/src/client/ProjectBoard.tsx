@@ -43,6 +43,7 @@ function Card({ row, onOpen, t }: { row: BoardCard; onOpen: () => void; t: Trans
   return <button type="button" className={css.card} data-project-task={task.id} data-task-state={task.status} onClick={onOpen}>
     <strong className={css.cardTitle}>{task.title}</strong>
     <span className={css.state}>{t(`taskStatus.${task.status}`)}</span>
+    {task.review && <span data-review-verdict={task.review.verdict}>{task.review.stale ? t('codeReviewStale') : t(`codeReviewVerdict.${task.review.verdict}`)}</span>}
     {task.role !== undefined && <span>{t('boardRole', { role: task.role })}</span>}
     {latestRun?.executor !== undefined && <span className={css.shortText} title={latestRun.executor}>
       {t('boardExecutor', { executor: latestRun.executor })}

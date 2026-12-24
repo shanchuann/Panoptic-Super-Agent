@@ -48,6 +48,8 @@ In PCS, shared buttons, switches, checkboxes, and text fields use beUI presentat
 
 PCS renders shared buttons, inputs, switches, tabs, and user message bubbles from the [beUI registry source](https://beui.dev/docs/ai-agents). The same source supplies the project bookshelf, timeline, breadcrumb, balance card, carousel, color controls, and tilt card under its [MIT license](src/beui/LICENSE). The Web entry compiles their utility classes against PCS theme tokens.
 
+Set `layoutMotion={false}` on `BouncyAccordion` for long, scrollable text. The rows keep their measured height and keyboard controls during viewport changes.
+
 | Export | What it is |
 |---|---|
 | `Button` | Clickable action; `variant` selects `primary`, `ghost`, `outline`, or `toolbar`. Outlined actions use an inset hairline. Its ref targets the native button for focus and overlay anchoring. |

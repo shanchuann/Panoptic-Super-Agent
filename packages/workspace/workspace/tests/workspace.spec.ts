@@ -22,6 +22,7 @@ import WorkspaceRegistry, {
 import type { Config, WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
 import * as workspacePaths from '../src/paths.ts'
+import { codeReviewVerdict, rankCodeReviewFindings } from '../src/project-model.ts'
 
 const DOMAIN_VERSION = 2
 
@@ -763,12 +764,16 @@ describe('project tasks and runs', () => {
     ])
   })
 
-  it('defaults to 64 admitted steps, a thirty-minute duration, and three total attempts', () => {
+  it('defaults to 64 admitted steps, a thirty-minute duration, three total attempts and Standard review', () => {
     expect(WorkspaceRegistry.Config.parse(undefined)).toEqual({
       maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRoutingAdviceMs: 30_000, maxRetriesPerTask: 3,
+      maxReviewRounds: 3, maxReviewBytes: 131072, automaticCodeReview: true,
     })
+    expect(WorkspaceRegistry.Config.safeParse({ maxReviewRounds: 0 }).success).toBe(false)
+    expect(WorkspaceRegistry.Config.safeParse({ maxReviewBytes: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.safeParse({ maxRoutingAdviceMs: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.safeParse({ maxRetriesPerTask: 0 }).success).toBe(false)
+    expect(WorkspaceRegistry.Config.parse({ automaticCodeReview: false }).automaticCodeReview).toBe(false)
   })
 
   it('honors a task step override and settles the Run and task in one write', async () => {
@@ -883,6 +888,177 @@ describe('project tasks and runs', () => {
     expect(projects.readProject(id)?.tasks.find(item => item.id === task.id)).toMatchObject({
       status: 'blocked', missing: ['Test receipt missing'],
     })
+  })
+
+  it.each(['write', 'shell'])('requires a current code review after %s and isolates reviewer attempts', async (tool) => {
+    const { projects, workspace, primary } = await open('review-protects-verification-' + tool)
+    const id = workspace.id
+    const source = { ...command, sessionId: primary, actor: primary, turn: 1, step: 1 }
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const run = await projects.startRun(id, task.id, { executor: primary, startSeq: 11 }, source)
+    await projects.begin(id, { id: 'op', tool, argsHash: 'a', ...(tool === 'write' ? { target: 'code.ts' } : {}), callId: 'write1', runId: run.id }, primary)
+    await projects.dispatchOperation(id, 'op')
+    await projects.recordToolResult(id, source, { callId: 'write1', seq: 12 }, 'committed')
+    await expect(projects.verify(id, 1, 0, { ...receipt, callSeq: 13, seq: 14 }, source))
+      .rejects.toMatchObject({ reason: 'current-code-review-required' })
+    expect(projects.listTasks(id)[0]?.status).toBe('running')
+    const child = SessionId('pcs-review-fixture')
+    const reviewer = await projects.startReviewRun(id, run.id, child, 'reviewer', 'correctness', 'a'.repeat(64))
+    expect(projects.listTasks(id)[0]?.runId).toBe(run.id)
+    await expect(projects.begin(id, { id: 'child-write', tool: 'write', argsHash: 'a', runId: reviewer.id }, child))
+      .rejects.toMatchObject({ reason: 'read-only-review' })
+    await projects.finishReviewRun(id, reviewer.id, 'succeeded', 1)
+    expect(projects.listTasks(id)[0]?.status).toBe('running')
+    expect(projects.readProject(id)?.runs).toMatchObject([{ status: 'running' }, { status: 'succeeded', steps: 1 }])
+  })
+
+  it('persists an idempotent Standard code review round in the project domain', async () => {
+    const { projects, workspace, primary, registry } = await open('standard-code-review')
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const author = { ...command, sessionId: primary, actor: primary, turn: 1, step: 1 }
+    const host = { ...author, actor: 'host' }
+    const baseCommit = 'f'.repeat(40)
+    const run = await projects.startRun(id, task.id, { executor: primary, reviewBase: baseCommit, startSeq: 11 }, author)
+    const write = async (seq: number) => {
+      const op = 'op-' + String(seq)
+      await projects.begin(id, { id: op, tool: 'write', argsHash: 'a', target: 'code.ts', callId: op, runId: run.id }, primary)
+      await projects.dispatchOperation(id, op)
+      await projects.recordToolResult(id, author, { callId: op, seq }, 'committed')
+    }
+    await write(12)
+    const diffHash = 'a'.repeat(64)
+    const reviewers = []
+    for (const lens of ['correctness', 'boundaries', 'concurrency/resources', 'input validation', 'compatibility/tests']) {
+      const child = SessionId('pcs-review-' + lens)
+      const reviewer = await projects.startReviewRun(id, run.id, child, 'reviewer', lens, diffHash)
+      reviewers.push({ id: child, role: 'reviewer' as const, lens, runId: reviewer.id })
+      await projects.finishReviewRun(id, reviewer.id, 'succeeded', 1)
+    }
+    const input = {
+      taskId: task.id, runId: run.id, baseCommit, diffHash, round: 1, reviewLevel: 'standard' as const,
+      state: 'reported' as const, verdict: 'pass' as const, rulesVersion: 'review-rules-v1', files: ['code.ts'],
+      scopeHash: projects.reviewScope(id, task.id)!.scopeHash, digests: [{ path: 'code.ts', sha256: 'a'.repeat(64) }],
+      inspected: ['code.ts'], reviewers, candidates: [], findings: [],
+      elapsedMs: 12, usage: { calls: reviewers.length, inputTokens: 40, outputTokens: 20 },
+    }
+    await expect(projects.recordCodeReview(id, input, author)).rejects.toMatchObject({ reason: 'review-binding-required' })
+    await expect(projects.recordCodeReview(id, { ...input, reviewers: [] }, host)).rejects.toMatchObject({ reason: 'invalid-review' })
+    const mutable = projects.reviewScope(id, task.id)!
+    mutable.writes[0]!.target = 'outside.ts'
+    expect(projects.reviewScope(id, task.id)?.writes[0]?.target).toBe('code.ts')
+    for (const invalid of [{ inspected: undefined }, { inspected: [] }, { reviewers: reviewers.slice(0, 4) },
+      { inspected: ['other.ts'] }, { digests: [{ path: 'unrelated.ts', sha256: diffHash }] }]) {
+      await expect(projects.recordCodeReview(id, { ...input, ...invalid }, host)).rejects.toMatchObject({ reason: 'invalid-review' })
+    }
+    const first = await projects.recordCodeReview(id, input, host)
+    const second = await projects.recordCodeReview(id, input, host)
+    await write(16)
+    await expect(projects.verify(id, 1, 0, { ...receipt, callSeq: 13 }, author, undefined, first.id))
+      .rejects.toMatchObject({ reason: 'inspect-after-latest-write' })
+    await expect(projects.verify(id, 1, 0, { ...receipt, seq: 18, callSeq: 17 }, author, undefined, first.id))
+      .rejects.toMatchObject({ reason: 'current-code-review-required' })
+    expect(second.id).toBe(first.id)
+    expect(projects.listCodeReviews(id, task.id, { baseCommit, diffHash })).toEqual([first])
+    expect(projects.listCodeReviews(id, task.id, { baseCommit: 'b'.repeat(40) })).toEqual([])
+    expect(projects.listCodeReviews(id, undefined, { diffHash: 'b'.repeat(64) })).toEqual([])
+    const archive = projects.exportProject(id)!
+    const target = await registry.create(await makeDir('review-import'))
+    await expect(projects.importProject(target.id, { ...archive, reviews: [{ ...first, projectId: target.id }] }))
+      .rejects.toMatchObject({ reason: 'invalid-reference' })
+    const copy = await projects.importProject(target.id, archive)
+    expect(copy.reviews[0]?.projectId).toBe(target.id)
+    expect(copy.operations).toEqual([])
+    expect(copy.sessionId).not.toBe(primary)
+    expect(projects.listCodeReviews(id, task.id)).toMatchObject([{ id: first.id, verdict: 'pass', reviewLevel: 'standard' }])
+  })
+
+  it.each(['step-limit', 'duration-limit'])('retains the incomplete review when the author reaches %s', async (reason) => {
+    let now = 100
+    const { projects, workspace: { id }, primary } = await open('review-' + reason,
+      { config: { maxStepsPerRun: 1, maxRunDurationMs: 100 }, now: () => now })
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const host = { ...command, actor: 'host', sessionId: primary, turn: 1, step: 1 }
+    const baseCommit = 'f'.repeat(40)
+    const run = await projects.startRun(id, task.id, { executor: primary, reviewBase: baseCommit }, host)
+    await projects.begin(id, { id: 'write', callId: 'write', tool: 'write', argsHash: 'a', target: 'code.ts', runId: run.id }, primary)
+    await projects.dispatchOperation(id, 'write')
+    await projects.recordToolResult(id, host, { callId: 'write', seq: 12 }, 'committed')
+    const diffHash = 'a'.repeat(64)
+    const child = SessionId('pcs-review-cap')
+    const attempt = await projects.startReviewRun(id, run.id, child, 'reviewer', 'correctness', diffHash)
+    if (reason === 'duration-limit') now += 100
+    await projects.finishReviewRun(id, attempt.id, 'failed', 0)
+    await projects.recordCodeReview(id, {
+      taskId: task.id, runId: run.id, baseCommit, diffHash, round: 1, reviewLevel: 'standard',
+      state: 'uncertain', verdict: 'uncertain', rulesVersion: 'rules', files: ['code.ts'], elapsedMs: now - 100,
+      scopeHash: projects.reviewScope(id, task.id)!.scopeHash, inspected: ['code.ts'],
+      reviewers: [{ id: child, role: 'reviewer', lens: 'correctness', runId: attempt.id }], candidates: [],
+      findings: [{ id: 'a', severity: 'major', origin: 'introduced', confidence: 'low', file: 'code.ts', line: 1,
+        title: 'Incomplete', evidence: 'No result', impact: 'No decision', suggestion: 'Inspect', lens: 'correctness',
+        verification: 'uncertain', status: 'open' }], usage: { calls: 0, inputTokens: 0, outputTokens: 0 },
+    }, host)
+    const saved = projects.readProject(id)!
+    expect(saved.runs[0]).toMatchObject({ status: 'limit_stopped', reason })
+    expect(saved.tasks[0]?.status).toBe('failed')
+    expect(saved.reviews[0]?.verdict).toBe('uncertain')
+    expect(saved.operations[0]?.state).toBe('committed')
+  })
+
+  it('drains review children on author interruption and preserves the baseline and retry limit', async () => {
+    const first = await open('review-interrupted', { config: { maxRetriesPerTask: 2, maxStepsPerRun: 2 } })
+    const { primary, projects, workspace: { id } } = first
+    const source = { ...command, actor: primary, sessionId: primary, turn: 1, step: 1 }
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const run = await projects.startRun(id, task.id, { executor: primary, reviewBase: 'b'.repeat(40) }, source)
+    await projects.begin(id, { id: 'write', runId: run.id, tool: 'edit', target: 'original.ts', argsHash: 'v1', callId: 'c' }, primary)
+    await projects.dispatchOperation(id, 'write')
+    await projects.recordToolResult(id, source, { callId: 'c', seq: 12 }, 'committed')
+    const start = (n: number) => projects.startReviewRun(id, run.id, SessionId('pcs-review-' + String(n)), 'reviewer', 'logic', 'a'.repeat(64))
+    const child = await start(1)
+    await start(2)
+    await expect(start(3)).rejects.toMatchObject({ reason: 'review-limit' })
+    await expect(projects.endRun(id, child.id, 'cancelled', source)).rejects.toMatchObject({ reason: 'read-only-review' })
+    await expect(projects.transitionTask(id, task.id, { to: 'cancelled' }, { ...source, sessionId: child.sessionId! }))
+      .rejects.toMatchObject({ reason: 'read-only-review' })
+    await first.ctx.fiber.dispose()
+    const reopened = await harness({ pool: first.pool, config: { maxRetriesPerTask: 2 } })
+    onTestFinished(() => reopened.ctx.fiber.dispose())
+    const saved = reopened.registry.projects
+    await saved.interruptRuns(id, primary)
+    await saved.interruptRuns(id, primary)
+    expect(saved.readProject(id)?.runs.map(item => item.status)).toEqual(['failed', 'cancelled', 'cancelled'])
+    await saved.transitionTask(id, task.id, { to: 'ready' }, command)
+    const retry = await saved.startRun(id, task.id, { executor: primary, reviewBase: 'a'.repeat(40) }, source)
+    expect(retry.reviewBase).toBe('b'.repeat(40))
+    expect(saved.readProject(id)?.operations).toHaveLength(1)
+  })
+
+  it('ranks duplicate findings and blocks only confirmed introduced important defects', () => {
+    const findings = rankCodeReviewFindings([
+      { id: 'b', severity: 'minor', origin: 'introduced', confidence: 'medium', file: 'src/a.ts', line: 4,
+        title: 'Unchecked result', evidence: 'second lens', impact: 'may hide failure', suggestion: 'check it', lens: 'safety', verification: 'confirmed', status: 'open' },
+      { id: 'a', severity: 'major', origin: 'introduced', confidence: 'high', file: 'src/a.ts', line: 4,
+        title: 'Unchecked result', evidence: 'first lens', impact: 'may hide failure', suggestion: 'check it', lens: 'correctness', verification: 'confirmed', status: 'open' },
+      { id: 'c', severity: 'blocker', origin: 'pre-existing', confidence: 'high', file: 'src/b.ts', line: 2,
+        title: 'Old defect', evidence: 'baseline', impact: 'existing', suggestion: 'track separately', lens: 'security', verification: 'confirmed', status: 'open' },
+    ])
+    expect(findings).toHaveLength(2)
+    expect(rankCodeReviewFindings([...findings, { ...findings[1]!, id: 'other', title: 'Missing timeout' }])).toHaveLength(3)
+    const repeated = rankCodeReviewFindings([
+      { ...findings[1]!, title: 'Subtracts instead of summing', cause: 'return a - b' },
+      { ...findings[1]!, title: 'Incorrect addition', cause: 'a - b' },
+      { ...findings[1]!, title: 'Missing timeout', cause: 'fetch()' },
+    ])
+    expect(repeated).toHaveLength(2)
+    expect(findings[0]).toMatchObject({ severity: 'blocker', file: 'src/b.ts' })
+    expect(findings[1]).toMatchObject({ severity: 'major', file: 'src/a.ts' })
+    expect(codeReviewVerdict(findings)).toBe('needs-fix')
+    expect(codeReviewVerdict(findings.map(item => ({ ...item, origin: 'pre-existing' as const })))).toBe('pass')
   })
 
   it('rejects starting a ready task with a lowered attempt limit after restart', async () => {

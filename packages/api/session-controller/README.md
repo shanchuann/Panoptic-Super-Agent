@@ -8,6 +8,8 @@ English | [中文](README.zh.md)
 
 Desktop analytics follows the [product collection policy](../../client/product-analytics/README.md), including its launch-time switch. Web usage is excluded.
 
+Before `project_verify` can complete a code-writing task, the Router freezes the scoped patch and dispatches tool-free reviewers. Independent verifiers check each candidate. Confirmed major defects and blockers introduced by this change go back to the author. An unresolved recheck pauses the task for an inbox decision. Owner replies preserve the original permissions and require a fresh inspection. Read-only work and disabled reviews make no review requests. A shell operation without file receipts or a patch matching a credential pattern withholds the entire diff. The owner must inspect the scope before making a decision.
+
 ## Summary
 
 `@deepseek-ai/dsh-api-session-controller` owns the Host `ctx.sessionController` service and the generated Client `session`, `skills`, and `fileReferences` Remote namespaces. It serves Session lifecycle and history, the Host-generation model catalog, human background-job kill, workspace-path opening, user-invocable skill discovery, and Agent-scoped file references. Use it through API Gateway when a Client needs operations addressed by a Session.

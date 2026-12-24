@@ -1,7 +1,7 @@
 /** Read-only task details and artifact versions shared by project views. */
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
+import { BouncyAccordion, Button, Modal } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { BoardCard, buildProjectBoard } from './project-board.ts'
 import { formatRunReason } from './project-graph-locales.ts'
 import css from './ProjectBoard.module.css'
@@ -28,6 +28,57 @@ export function ArtifactList({ values, showPath = true, t }: { values: BoardCard
 function Entries({ heading, rows, empty }: { heading: string; rows: readonly string[]; empty: string }) {
   return <section><h3>{heading}</h3>
     {rows.length ? <ul>{rows.map((item, index) => <li key={index}>{item}</li>)}</ul> : <p>{empty}</p>}
+  </section>
+}
+
+function ReviewRounds({ reviews, t }: { reviews: BoardCard['reviews']; t: Translate }) {
+  const latest = reviews[0]
+  if (!latest) return null
+  return <section className={css.reviewRounds}>
+    <h3>{t('boardCodeReview')}</h3>
+    <BouncyAccordion layoutMotion={false} key={latest.id} defaultValue={latest.id} classNames={{
+      item: css.round ?? '', title: css.roundTitle ?? '', trigger: css.roundTrigger ?? '',
+      content: css.roundContent ?? '', description: css.roundBody ?? '',
+    }} items={reviews.map(review => ({
+      id: review.id,
+      title: <span className={css.roundHeading}>
+        <span>{t('codeReviewRound', { round: review.round })}</span>
+        <span className={css.state} data-review-verdict={review.stale ? 'uncertain' : review.verdict}>
+          {review.stale ? t('codeReviewStale') : t(`codeReviewVerdict.${review.verdict}`)}
+        </span>
+      </span>,
+      description: <>
+        <p>{t('codeReviewLevel')} · {t('codeReviewFiles', { count: review.files.length })} · {t('codeReviewReviewers', {
+          reviewers: review.reviewerCount, verifiers: review.verifierCount,
+        })}</p>
+        <p>{t('codeReviewDuration', { time: (review.elapsedMs / 1000).toFixed(1), count: review.rejectedCount ?? 0 })}</p>
+        <p>{t('codeReviewUsage', { calls: review.usage.calls, input: review.usage.inputTokens,
+          output: review.usage.outputTokens, cached: review.usage.cachedTokens ?? 0 })}</p>
+        {review.findings.length === 0 && <p>{t('codeReviewNoFindings')}</p>}
+        {review.findings.map(finding => <article key={finding.id} className={css.finding}>
+          <strong>{finding.title}</strong>
+          <code>{finding.file}{finding.line === null ? '' : `:${finding.line}`}</code>
+          <p>{t('codeReviewFindingMeta', { severity: t(`reviewSeverity.${finding.severity}`),
+            verification: t(`reviewVerification.${finding.verification}`), origin: t(`reviewOrigin.${finding.origin}`) })}</p>
+          <p>{t(`reviewConfidence.${finding.confidence}`)} · {t(`reviewStatus.${finding.status}`)}</p>
+          <dl>
+            <dt>{t('codeReviewEvidence')}</dt><dd>{finding.evidence}</dd>
+            <dt>{t('codeReviewImpact')}</dt><dd>{finding.impact}</dd>
+            <dt>{t('codeReviewSuggestion')}</dt><dd>{finding.suggestion}</dd>
+          </dl>
+        </article>)}
+        {review.resolution && <p>{t('codeReviewDecision')} · {review.resolution}</p>}
+        <details>
+          <summary>{t('codeReviewDetails')}</summary>
+          <dl>
+            <dt>{t('codeReviewScope')}</dt><dd>{(review.inspected ?? review.files).join(', ') || t('boardNone')}</dd>
+            <dt>{t('codeReviewCommit')}</dt><dd><code>{review.baseCommit}</code></dd>
+            <dt>{t('codeReviewHash')}</dt><dd><code>{review.diffHash}</code></dd>
+            {review.rulesVersion && <><dt>{t('codeReviewRules')}</dt><dd><code>{review.rulesVersion}</code></dd></>}
+          </dl>
+        </details>
+      </>,
+    }))} />
   </section>
 }
 
@@ -61,6 +112,7 @@ export function ProjectTaskDetails({ card, byTask, openRecord, recordLabel, onCl
           <p>{card.task.routing.worker.output}</p>
         </>}
       </details>}
+      <ReviewRounds reviews={card.reviews} t={t} />
       <Entries heading={t('boardChecks')} rows={card.criteria} empty={noRecords} />
       <Entries heading={t('boardDependencies')} rows={dependencies} empty={noRecords} />
       {card.task.missing !== undefined && <Entries heading={t('boardMissing')} rows={card.task.missing} empty={noRecords} />}

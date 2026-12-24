@@ -8,6 +8,8 @@ kind: "package-reference"
 
 桌面埋点遵循[产品采集策略](../../client/product-analytics/README.zh.md)及其启动时开关，不包含 Web 使用情况。
 
+对写入代码的任务，Router 在 `project_verify` 结案前冻结范围内的补丁，交给无工具权限的评审者。独立验证者逐条复核候选问题。本次引入且确认的严重和阻断问题交作者修复，复核后仍不确定则暂停任务并转入收件箱。用户答复保留原有权限，仍须重新查验。只读任务或关闭评审时没有评审请求。缺少文件回执的命令或命中凭据特征的补丁会阻止整份差异外发。所有者需要先核对范围再做判断。
+
 ## 概述
 
 `@deepseek-ai/dsh-api-session-controller` 拥有 Host 的 `ctx.sessionController` 服务，以及生成的 Client `session`、`skills` 和 `fileReferences` Remote namespace。它提供 Session 生命周期与历史、Host generation 模型目录、人工后台任务终止、工作区路径打开、用户可调用 skill（技能）发现和 Agent（智能体）范围的文件引用。当 Client 需要按 Session 寻址的操作时，请通过 API Gateway 使用它。

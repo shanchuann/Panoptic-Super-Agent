@@ -87,3 +87,29 @@ it('distinguishes loading, empty, and retryable failure', () => {
   fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
   expect(retry).toHaveBeenCalledOnce()
 })
+
+it('opens the latest review and switches rounds without mixing reviewers with author attempts', () => {
+  const id = 'code' as NonNullable<Task['id']>
+  const review: NonNullable<Task['review']> = {
+    id: 'review-2', taskId: id, round: 2, reviewLevel: 'standard', state: 'passed', verdict: 'pass',
+    baseCommit: 'e'.repeat(40), diffHash: 'b'.repeat(64), files: ['sum.ts'], reviewerCount: 5, verifierCount: 0,
+    findings: [], elapsedMs: 1240, usage: { calls: 5, inputTokens: 80, outputTokens: 10, cachedTokens: 16 },
+    createdAt: 123, rulesVersion: 'c'.repeat(64),
+  }
+  const model = buildProjectBoard({ ...empty, tasks: [{ id, status: 'done', title: 'Add integers', acceptance: 'Check addition', review }],
+    reviews: [review, { ...review, id: 'review-1', round: 1, state: 'needs-fix', verdict: 'needs-fix',
+      findings: [{ id: 'wrong-op', file: 'sum.ts', line: 3, origin: 'introduced', severity: 'major', confidence: 'high',
+        verification: 'confirmed', status: 'open', title: 'Subtraction', lens: 'correctness', evidence: '3 minus 2 gives 1',
+        impact: 'Incorrect sum', suggestion: 'Use addition' }] }] })
+  render(<ProjectBoard {...options} model={model} loading={false} />)
+  fireEvent.click(screen.getByRole('button', { name: /Add integers/ }))
+  const dialog = within(screen.getByRole('dialog'))
+  const latest = dialog.getByRole('button', { name: /Round 2.*Review passed/ })
+  expect(latest.getAttribute('aria-expanded')).toBe('true')
+  fireEvent.click(dialog.getByRole('button', { name: /Round 1.*Fixes required/ }))
+  expect(latest.getAttribute('aria-expanded')).toBe('false')
+  expect(dialog.getByText('Incorrect sum')).toBeDefined()
+  expect(dialog.getByText('Use addition')).toBeDefined()
+  expect(dialog.getByText(/High confidence/)).toBeDefined()
+  expect(dialog.getByText('sum.ts:3')).toBeDefined()
+})

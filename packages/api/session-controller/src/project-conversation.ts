@@ -214,7 +214,7 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       if (reason === 'completed' && !isMember) {
         const state = projects.readProject(projectId)
         const attempts = state?.runs.filter(run => run.sessionId === agent.id && run.turn === turn && run.status === 'running'
-          && state.tasks.some(task => task.id === run.taskId && task.routing?.decision && !task.routing.worker)) ?? []
+          && state.tasks.some(task => task.id === run.taskId && task.routing?.decision && !task.routing.worker && !task.plan)) ?? []
         if (attempts.length) {
           using observation = await scope.sessionQuery.observeSession(agent.id, { projectionMode: 'none' })
           const entry = observation.events.findLast(row => row.type === 'assistant/message' && row.data.turn === turn)
@@ -801,8 +801,9 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           }
           if (args.action === 'start') {
             const selection = agent.model.current()
+            const reviewBase = projects.automaticCodeReview ? await ctx.get('workspaceChanges')?.reviewBase(agent.id) : undefined
             const run = await projects.startRun(projectId, task.id, {
-              executor: agent.id, startSeq, ...(selection === undefined ? {} : { model: selection.provider + '/' + selection.model }),
+              executor: agent.id, startSeq, ...(reviewBase === undefined ? {} : { reviewBase }), ...(selection === undefined ? {} : { model: selection.provider + '/' + selection.model }),
             }, source)
             return { taskId: task.id, status: 'running', runId: run.id }
           }
@@ -885,7 +886,26 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
         if (seq >= callSeq) throw new HarnessError('Cite an inspection that finished before this command.', 'PROJECT_SOURCE_UNAVAILABLE')
         const receipt = { seq, callSeq: call.seq, tool: call.data.name, sha256: hash(JSON.stringify(result.data.message)) }
         const closeChildren = args.force_children === true ? await requireForcedClosure(exec, 'cancelled') : undefined
-        await projectTool(() => projects.verify(projectId, revision, step, receipt, command, closeChildren))
+        await settlements
+        const task = projects.listTasks(projectId).find(item => item.plan?.revision === revision && item.plan.step === step)
+        if (task?.status === 'running' && projects.reviewScope(projectId, task.id)?.writes.some(item =>
+          item.runId === task.runId && item.resultRef && call.seq <= item.resultRef.seq)) {
+          throw new HarnessError('Inspect the latest write before requesting review.', 'PROJECT_EVIDENCE_REQUIRED')
+        }
+        const review = task?.status === 'running' && projects.automaticCodeReview
+          ? await projectTool(async () => ctx.get('projectRouter')?.reviewPrimaryRun(agent, projectId, task, exec.signal))
+          : undefined
+        if (review && review.verdict !== 'pass') {
+          const issues = review.findings.filter(item => item.status === 'open').slice(0, 6).map(item => ({
+            file: item.file, line: item.line, severity: item.severity, evidence: item.evidence, suggestion: item.suggestion,
+          }))
+          throw new HarnessError(JSON.stringify({
+            verdict: review.verdict, issues, guidance: projects.listTasks(projectId).find(item => item.id === task?.id)?.status === 'waiting_input'
+              ? 'Await the owner decision in the inbox. Stop this task.' : 'Fix the introduced defect, inspect the result and verify again.',
+          }), 'PROJECT_CODE_REVIEW_REQUIRED')
+        }
+        exec.signal.throwIfAborted()
+        await projectTool(() => projects.verify(projectId, revision, step, receipt, command, closeChildren, review?.id))
         return { revision, step, evidence: seq }
       },
     })))

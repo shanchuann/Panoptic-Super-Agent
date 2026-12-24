@@ -12,6 +12,7 @@ import type {} from '@deepseek-ai/dsh-shell'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { routeTask, skills, type WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
+import { reviewTask } from './review.ts'
 import type { ProjectRouting, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { RouterActionRequest, SessionRequestId } from './types.ts'
 
@@ -19,6 +20,13 @@ type Projects = WorkspaceRegistry['projects']
 type Task = ReturnType<Projects['listTasks']>[number]
 type Route = Parameters<Projects['routeRequest']>[2]
 type Choice = Pick<Route, 'kind' | 'reason'> & { role?: string; consult?: true; verify?: true }
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Project Router used by the primary-conversation settlement path. */
+    projectRouter: ProjectRouter
+  }
+}
 
 const CONTROLLED_TEST = 'pnpm exec vitest run packages/api/session-controller/tests/router.host.spec.ts --maxWorkers=2'
 const DIRECT_TEST = /^(?:(?:please )?(?:ask|have) (?:the |an? )?reviewer (?:to )?|@reviewer[, ]+)?(?:please )?(?:run|execute) /iu
@@ -397,9 +405,11 @@ function invalid(reason: string): never {
 export class ProjectRouter {
   private readonly consultations = new Map<SessionId, { child: SessionId; controller: AbortController }>()
   private readonly live = new Map<SessionId, Live>()
+  private readonly reviewParents = new Map<SessionId, SessionId>()
+  private readonly reviewing = new Map<SessionId, { controller: AbortController; done: Promise<void> }>()
 
   /** @param ctx - Session controller context. */
-  constructor(private readonly ctx: Context) {}
+  constructor(private readonly ctx: Context) { ctx.provide('projectRouter', this) }
 
   /** Bind execution guards before the child can take its first step. */
   install(): void {
@@ -420,6 +430,26 @@ export class ProjectRouter {
           entered = true
           return next()
         })
+        return
+      }
+      if (agent.id.startsWith('pcs-review-')) {
+        const parent = agent.session.header.parentSession
+        if (this.reviewParents.get(agent.id) !== parent || source !== 'startup') {
+          invalid('Automatic reviewer is no longer active.')
+        }
+        const tools = agent.ctx.get('tools')
+        if (!tools) invalid('Missing execution guards.')
+        tools.restrict({ allow: [] })
+        tools.guard(() => 'Automatic reviewers are read-only and receive a frozen diff.')
+        let entered = false
+        agent.ctx.on('agent/pre-step', async ({ agent: current }, next) => {
+          if (current !== agent) return next()
+          if (entered || !this.reviewParents.has(current.id)) return { kind: 'reject' }
+          entered = true
+          return next()
+        })
+        agent.ctx.on('tools/pre-execute', async ({ agent: current }, next) => current === agent
+          ? { kind: 'deny', reason: 'Automatic reviewers cannot use tools.' } : next())
         return
       }
       const projects = this.ctx.get('workspaceRegistry')?.projects
@@ -532,9 +562,11 @@ export class ProjectRouter {
     this.ctx.on('agent/disposed', ({ agent }) => { this.cancel(agent.id) })
     this.ctx.effect(() => async () => {
       for (const item of this.consultations.values()) item.controller.abort()
+      const reviews = [...this.reviewing.values()]
+      for (const item of reviews) item.controller.abort()
       const jobs = [...this.live.values()]
       for (const id of this.live.keys()) this.cancel(id)
-      await Promise.allSettled(jobs.map(job => job.done))
+      await Promise.allSettled([...jobs, ...reviews].map(job => job.done))
     })
   }
 
@@ -543,6 +575,7 @@ export class ProjectRouter {
    * @param id - Parent session.
    */
   cancel(id: SessionId): void {
+    this.reviewing.get(id)?.controller.abort()
     this.consultations.get(id)?.controller.abort()
     this.live.get(id)?.controller.abort()
   }
@@ -684,6 +717,28 @@ export class ProjectRouter {
   }
 
   /**
+   * Review a verified inspection's task before it can publish success.
+   * @param parent - Active author.
+   * @param id - Owning Workspace.
+   * @param task - Ordered task with its author Run.
+   * @param signal - Verification cancellation.
+   * @returns The report for this frozen scope, or undefined for read-only work.
+   */
+  async reviewPrimaryRun(parent: Agent, id: WorkspaceId, task: Task,
+    signal: AbortSignal): Promise<ReturnType<Projects['listCodeReviews']>[number] | undefined> {
+    if (this.reviewing.has(parent.id)) invalid('Review already in progress.')
+    const controller = new AbortController()
+    const drained = Promise.withResolvers<void>()
+    this.reviewing.set(parent.id, { controller, done: drained.promise })
+    try {
+      return await reviewTask(this.ctx, parent, id, task, this.reviewParents, AbortSignal.any([signal, controller.signal]))
+    } finally {
+      this.reviewing.delete(parent.id)
+      drained.resolve()
+    }
+  }
+
+  /**
    * Apply a local-owner action to one current task.
    * @param parent - Authorized primary Agent.
    * @param request - Validated action and optional answer.
@@ -732,6 +787,15 @@ export class ProjectRouter {
     if (action === 'append' || action === 'pause' || action === 'resume') invalid('Worker unavailable.')
     const task = await projects.judge(id, taskId, command, action, value)
     if (action === 'answer') {
+      if (task.plan && !task.routing) {
+        const decision = task.missing?.[0]
+        if (!decision) invalid('Missing review decision.')
+        parent.followup(createUserMessage({ source: { kind: 'user', rpcId: brandString<SessionRequestId>(command.commandId) },
+          content: [{ type: 'text', text: 'Review decision for ' + task.title + ': ' + decision
+            + (task.status === 'blocked' ? '\nPropose a revised plan for owner confirmation. No permissions changed.'
+              : '\nResume with project_task start and inspect again. No permissions changed.') }] }))
+        return
+      }
       const answer = task.routing?.decision?.value
       if (!answer) invalid('Missing owner decision.')
       parent.followup(createUserMessage({ source: { kind: 'user', rpcId: brandString<SessionRequestId>(task.commandId) },
@@ -767,12 +831,20 @@ export class ProjectRouter {
       const subagents = this.ctx.get('subagents')
       const provider = subagents?.getProvider('spawn')
       if (!subagents || !provider?.prepareContinuable || provider.inheritsParentContext) invalid('Worker unavailable.')
-      const activation = await subagents.startActivation({
-        provider: 'spawn', childId: child, label: task.role ?? task.title, delivery: 'caller', signal,
-        request: { parent, maxDepth: 1, prompt: [{ type: 'text', text: JSON.stringify({
-          task: task.title, ...task.routing?.worker, limits: task.limits,
-        }) }] },
-      })
+      const workspaceChanges = this.ctx.get('workspaceChanges')
+      workspaceChanges?.track?.(child)
+      let activation
+      try {
+        activation = await subagents.startActivation({
+          provider: 'spawn', childId: child, label: task.role ?? task.title, delivery: 'caller', signal,
+          request: { parent, maxDepth: 1, prompt: [{ type: 'text', text: JSON.stringify({
+            task: task.title, ...task.routing?.worker, limits: task.limits,
+          }) }] },
+        })
+      } catch (error) {
+        workspaceChanges?.untrack?.(child)
+        throw error
+      }
       const result = await (async () => {
         const stop = () => { void activation.dispose().catch((error: unknown) => { this.ctx.logger.warn('Worker teardown:', error) }) }
         signal.addEventListener('abort', stop, { once: true })

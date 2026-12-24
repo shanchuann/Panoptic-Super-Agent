@@ -25,6 +25,8 @@ export type ProjectTaskId = Branded<'ProjectTaskId'>
 export type ProjectRunId = Branded<'ProjectRunId'>
 /** Project-local artifact version identity. */
 export type ProjectArtifactId = Branded<'ProjectArtifactId'>
+/** Project-local automatic review identity. */
+export type ProjectReviewId = Branded<'ProjectReviewId'>
 
 /** Trusted project role derived from the Team roster and the Session's parent. */
 export interface ProjectTeamActor {

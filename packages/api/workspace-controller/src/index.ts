@@ -114,17 +114,35 @@ export class WorkspaceController extends TypertRemoteService {
     const state = projects.readProject(workspaceId)
     const recovery = projects.recoverySummary(workspaceId)
     const tasks = state?.tasks ?? []
+    const reviews = state?.reviews.toReversed().map(review => ({
+      id: review.id, taskId: review.taskId, round: review.round, reviewLevel: review.reviewLevel,
+      state: review.state, verdict: review.verdict, baseCommit: review.baseCommit, diffHash: review.diffHash,
+      rulesVersion: review.rulesVersion, rejectedCount: review.candidates.filter(item => item.verification === 'rejected').length,
+      ...(review.inspected === undefined ? {} : { inspected: review.inspected }),
+      ...(review.resolution ? { resolution: review.resolution.answer } : {}),
+      files: review.files, reviewerCount: review.reviewers.filter(item => item.role === 'reviewer').length,
+      verifierCount: review.reviewers.filter(item => item.role === 'verifier').length, findings: review.findings,
+      elapsedMs: review.elapsedMs, usage: review.usage, createdAt: review.createdAt,
+    }))
+    const latestReview = new Map<string, NonNullable<typeof reviews>[number]>()
+    for (const review of reviews ?? []) if (!latestReview.has(review.taskId)) latestReview.set(review.taskId, review)
     const byStep = new Map(tasks.filter(task => task.plan?.revision === plan?.revision && task.plan !== undefined)
       .map(task => [task.plan?.step, task]))
-    const taskFields = (task: typeof tasks[number]) => ({
-      id: task.id, status: task.status, ...(task.runId === undefined ? {} : { runId: task.runId }),
-      ...(task.routing ? { routing: task.routing } : {}),
-      criteria: task.acceptance, blockedBy: task.blockedBy, updatedAt: task.updatedAt,
-      ...(task.role === undefined ? {} : { role: task.role }),
-      ...(task.missing === undefined ? {} : { missing: task.missing }),
-      evidenceCount: task.evidence.length,
-      evidenceItems: task.evidence.filter(item => item.sessionId === state?.sessionId).map(({ seq, tool }) => ({ seq, tool })),
-    })
+    const taskFields = (task: typeof tasks[number]) => {
+      const latest = latestReview.get(task.id)
+      const review = latest && task.status !== 'done' && state?.reviews.findLast(item => item.taskId === task.id)?.scopeHash
+        !== projects.reviewScope(workspaceId, task.id)?.scopeHash ? { ...latest, stale: true } : latest
+      return {
+        id: task.id, status: task.status, ...(task.runId === undefined ? {} : { runId: task.runId }),
+        ...(task.routing ? { routing: task.routing } : {}),
+        criteria: task.acceptance, blockedBy: task.blockedBy, updatedAt: task.updatedAt,
+        ...(task.role === undefined ? {} : { role: task.role }),
+        ...(task.missing === undefined ? {} : { missing: task.missing }),
+        ...(review === undefined ? {} : { review }),
+        evidenceCount: task.evidence.length,
+        evidenceItems: task.evidence.filter(item => item.sessionId === state?.sessionId).map(({ seq, tool }) => ({ seq, tool })),
+      }
+    }
     const steps = (plan?.steps ?? []).map(({ title, acceptance, evidence }, index) => {
       const task = byStep.get(index)
       return {
@@ -147,7 +165,9 @@ export class WorkspaceController extends TypertRemoteService {
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
       ...(state === undefined || tasks.length === 0 ? {} : {
-        runs: state.runs.map(({ id, taskId, status, executor, startedAt, endedAt, reason, artifactIds, steps: count }) => ({
+        runs: state.runs.filter(run => !run.review).map(({
+          id, taskId, status, executor, startedAt, endedAt, reason, artifactIds, steps: count,
+        }) => ({
           ...(count === undefined ? {} : { steps: count }),
           id, taskId, status, executor, startedAt, ...(endedAt === undefined ? {} : { endedAt }),
           ...(reason === undefined ? {} : { reason }),
@@ -158,6 +178,7 @@ export class WorkspaceController extends TypertRemoteService {
           return { id, runId, path, version, sha256, status, ...(bytes === undefined ? {} : { bytes }),
             ...(taskId === undefined ? {} : { taskId }) }
         }),
+        reviews: reviews ?? [],
       }),
       decisions: decisions.flatMap(({ key, value, sourceSeq }) => value === null ? [] : [{ key, value, sourceSeq }]),
       pending: (state?.operations ?? []).flatMap(({ id, tool, state, startedAt, target, reason }) =>

@@ -130,3 +130,58 @@
 .detailList { display: grid; gap: 5px; }
 .detailList li { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 10px; }
 .detailList strong { font-weight: 500; }
+
+.reviewRounds { min-width: 0; }
+.reviewRounds .round {
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-primary);
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  overflow: hidden;
+}
+.round .roundTrigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 18px;
+  min-height: 46px;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  border: 0;
+  cursor: pointer;
+}
+.roundTrigger:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-alias-state-business-primary);
+  outline-offset: -3px;
+  border-radius: var(--dsw-radius-lg);
+}
+.roundTrigger .roundTitle { flex: 1; min-width: 0; font-size: 14px; white-space: normal; text-align: start; }
+.roundHeading { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; }
+.roundTrigger svg { width: 16px; height: 16px; }
+[data-review-verdict='pass'] { --task-dot: var(--dsw-alias-state-success-primary); }
+[data-review-verdict='needs-fix'] { --task-dot: var(--dsw-alias-state-error-primary); }
+[data-review-verdict='uncertain'] { --task-dot: var(--dsw-alias-state-warn-label); }
+.roundContent { overflow: hidden; }
+.roundContent > div { padding: 0 18px 14px; }
+.roundContent .roundBody, .finding {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.finding { border-top: 0.5px solid var(--dsw-alias-border-l3); padding-block-start: 12px; margin-block-start: 6px; }
+.roundBody :is(strong, dd, summary) { color: var(--dsw-alias-label-primary); }
+.roundBody summary { cursor: pointer; padding-block: 6px; }
+.roundBody dl { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 8px 14px; margin: 6px 0; }
+.roundBody dd { margin: 0; white-space: pre-wrap; }
+.roundBody code { word-break: break-all; white-space: normal; }
+@media (max-width: 480px) {
+  .details { padding-inline: 16px; }
+  .roundBody dl { grid-template-columns: minmax(0, 1fr); gap: 3px; }
+  .roundBody dd + dt { margin-block-start: 5px; }
+}

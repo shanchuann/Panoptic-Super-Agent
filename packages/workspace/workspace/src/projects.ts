@@ -6,16 +6,17 @@ import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storage-domain'
-import type { ProjectArtifactId, ProjectGoalId, ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
+import type { ProjectArtifactId, ProjectGoalId, ProjectReviewId, ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
 
 import {
-  ARTIFACT_EDGES, RUN_EDGES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
-  decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation, project, projectArchive,
-  routing, run as runSchema, sourceEvidence, task as taskSchema, text,
+  ARTIFACT_EDGES, RUN_EDGES, STANDARD_REVIEW_LENSES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
+  codeReview as codeReviewSchema, codeReviewVerdict, decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation,
+  project, projectArchive, routing, run as runSchema, sourceEvidence, task as taskSchema, text,
 } from './project-model.ts'
 import type {
   ProjectArchive, ProjectArtifact, ProjectArtifactInput, ProjectAudit, ProjectCommand,
-  ProjectEvidence, ProjectGoal, ProjectPlan, ProjectPosition, ProjectRecord, ProjectRouting, ProjectRun,
+  ProjectCodeReview, ProjectCodeReviewInput, ProjectEvidence, ProjectGoal, ProjectPlan, ProjectPosition, ProjectRecord,
+  ProjectRouting, ProjectRun,
   ProjectRunOutcome, ProjectTask, ProjectTaskInput, ProjectTaskTransition, ProjectToolReference,
 } from './project-model.ts'
 
@@ -87,7 +88,7 @@ function reviewBlock(id: WorkspaceId, record: ProjectRecord, now: number, task?:
   if (steps.length !== plan.steps.length || !steps.every((item, index) => item.plan?.step === index
     && item.projectId === id && item.sessionId === record.sessionId && item.commandId === row.commandId
     && item.id === ['plan', plan.revision, index].join('-') && item.title === plan.steps[index]?.title
-    && item.acceptance.length === 1 && item.acceptance[0] === plan.steps[index]?.acceptance)) return 'plan-review.changed'
+     && item.acceptance.length === 1 && item.acceptance[0] === plan.steps[index].acceptance)) return 'plan-review.changed'
   const standalone = task?.routing && !task.plan && !task.teamTask && task.sessionId === record.sessionId
   if ((task === undefined || standalone) && steps.every(item => item.status === 'done')) return
   if (now < row.at || !(now < Number(row.reason))) return 'plan-review.expired'
@@ -102,6 +103,9 @@ interface RunLimits {
   readonly maxRunDurationMs: number
   readonly maxRoutingAdviceMs: number
   readonly maxRetriesPerTask: number
+  readonly maxReviewRounds: number
+  readonly maxReviewBytes: number
+  readonly automaticCodeReview: boolean
 }
 
 /** Owns project state, task attempts, and the primary Session identity of each registered Workspace. */
@@ -149,6 +153,155 @@ export class ProjectRegistry {
       if (!detail) throw new ProjectCommandError(task.status, 'worker.test', 'test-summary-required')
       return [appendAudit(current, command, 'worker.test', runId, undefined, undefined, detail), undefined]
     })
+  }
+
+  /**
+   * Select code writes from every attempt of the same task and its completed children.
+   * @param id - Owning Workspace.
+   * @param taskId - Author task awaiting verification.
+   * @returns The operation binding and file targets, or undefined for read-only work and disabled review.
+   */
+  reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {
+    scopeHash: string
+    writes: ProjectOperation[]
+    baseCommit: string | undefined
+  } | undefined {
+    const current = this.visibleRecord(id)
+    return !this.automaticCodeReview || current === undefined ? undefined : structuredClone(reviewWrites(current, taskId))
+  }
+
+  /**
+   * Admit a one-step read-only reviewer within the author's remaining limits.
+   * @param id - Owning Workspace.
+   * @param parentRunId - Active author attempt.
+   * @param child - Reserved fresh reviewer Session.
+   * @param role - Independent Find or Verify role.
+   * @param lens - Review perspective.
+   * @param diffHash - Frozen review identity.
+   * @returns The durable child Run. The task keeps its author.
+   */
+  startReviewRun(id: WorkspaceId, parentRunId: ProjectRunId, child: SessionId, role: 'reviewer' | 'verifier',
+    lens: string, diffHash: string): Promise<ProjectRun> {
+    const command = { ...localCommand(parentRunId), actor: 'host' }
+    return this.change(id, command, 'review', parentRunId, (current) => {
+      const parent = requireRun(current, parentRunId, 'review')
+      const task = requireTask(current, parent.taskId, 'review')
+      const now = this.now()
+      const blocked = reviewBlock(id, current, now, task)
+      if (blocked) throw new ProjectCommandError(task.status, 'review', blocked)
+      if (!this.automaticCodeReview || parent.review || parent.status !== 'running' || task.runId !== parent.id
+        || task.status !== 'running' || !child.startsWith('pcs-review-') || current.runs.some(item => item.executor === child)
+        || !reviewWrites(current, task.id)) throw new ProjectCommandError(task.status, 'review', 'inactive-review')
+      const steps = (parent.steps ?? 0) + 1
+      if (steps > (task.limits?.steps ?? this.limits.maxStepsPerRun)
+        || now - parent.startedAt >= (task.limits?.durationMs ?? this.limits.maxRunDurationMs)
+        || current.reviews.filter(item => item.taskId === task.id).length >= this.limits.maxReviewRounds) {
+        throw new ProjectCommandError(parent.status, 'review', 'review-limit')
+      }
+      const run = runSchema.parse({
+        ...command, sessionId: child, id: randomUUID(), taskId: task.id, executor: child, status: 'running', startedAt: now,
+        steps: 0, review: { parentRunId, role, lens, diffHash },
+      })
+      const runs = [...current.runs.map(item => item.id === parent.id ? { ...item, steps } : item), run]
+      return [appendAudit({ ...current, runs }, command, 'review.started', run.id, undefined, role, lens, now), run]
+    })
+  }
+
+  /**
+   * Close a reviewer without advancing author or task state.
+   * @param id - Owning Workspace.
+   * @param runId - Reviewer or verifier Run identity.
+   * @param outcome - Final activation outcome.
+   * @param steps - Model steps observed before disposal.
+   */
+  async finishReviewRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, steps: 0 | 1): Promise<void> {
+    const command = { ...localCommand(runId), actor: 'host' }
+    await this.change(id, command, 'review', runId, (current) => {
+      const run = requireRun(current, runId, outcome)
+      if (!run.review) throw new ProjectCommandError(run.status, outcome, 'review-run-required')
+      if (!isActiveRun(run.status)) return [current, undefined]
+      return [moveRun(current, { ...run, steps }, outcome, command, undefined, this.now()).record, undefined]
+    })
+  }
+
+  /**
+   * Persist one complete Standard automatic code review round.
+   * @param id - Project Workspace identity.
+   * @param input - Frozen snapshot and Find/Verify/Rank/Report result.
+   * @param command - Durable command attribution.
+   * @returns The stored review, or the existing identical round on retry.
+   */
+  recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview> {
+    const reviewId = brandString<ProjectReviewId>(randomUUID())
+    return this.change(id, command, 'review', reviewId, (current) => {
+      const task = requireTask(current, input.taskId, 'review')
+      const run = input.runId && requireRun(current, input.runId, 'review')
+      const scope = reviewWrites(current, task.id)
+      if (!this.automaticCodeReview || command.actor !== 'host' || !run || run.review || task.runId !== run.id
+        || run.sessionId !== command.sessionId || !scope || input.scopeHash !== scope.scopeHash
+        || input.baseCommit !== (scope.baseCommit ?? 'unavailable') || input.resolution) {
+        throw new ProjectCommandError(task.status, 'review', 'review-binding-required')
+      }
+      const history = current.reviews.filter(item => item.taskId === task.id)
+      const previous = history.at(-1)
+      if (previous && previous.runId === run.id && previous.scopeHash === input.scopeHash && previous.diffHash === input.diffHash
+        && previous.round === input.round && previous.rulesVersion === input.rulesVersion) return [current, previous]
+      if (run.status !== 'running' || task.status !== 'running' || input.round !== history.length + 1
+        || input.round > this.limits.maxReviewRounds || input.verdict !== codeReviewVerdict(input.findings)
+        || input.reviewers.some((agent) => {
+          const child = current.runs.find(item => item.id === agent.runId)
+          return child?.review?.parentRunId !== run.id || child.review.role !== agent.role || child.review.lens !== agent.lens
+            || child.executor !== agent.id || child.review.diffHash !== input.diffHash || isActiveRun(child.status)
+            || (input.verdict !== 'uncertain' && child.status !== 'succeeded'
+              && !input.candidates.some(candidate => candidate.verifier !== agent.id && candidate.verification !== 'uncertain'
+                && candidate.checks?.some(check => check.verifier === agent.id && check.verdict === 'uncertain')))
+        }) || input.candidates.some(candidate => !input.reviewers.some(agent => agent.id === candidate.reviewer && agent.role === 'reviewer')
+          || (candidate.verification !== 'uncertain' && !input.reviewers.some(agent => agent.id === candidate.verifier && agent.role === 'verifier')))
+        || (input.verdict !== 'uncertain' && (!scope.baseCommit || !completeReview(input, previous)))) {
+        throw new ProjectCommandError(task.status, 'review', 'invalid-review')
+      }
+      const parsed = codeReviewSchema.safeParse({ ...input, ...command, id: reviewId, projectId: id, createdAt: this.now() })
+      if (!parsed.success) throw new ProjectCommandError(task.status, 'review', 'invalid-review')
+      const item = parsed.data
+      let next = appendAudit({ ...current, reviews: [...current.reviews, item] }, command, 'review.reported', item.id, undefined, item.verdict)
+      const at = this.now()
+      const expired = at - run.startedAt >= (task.limits?.durationMs ?? this.limits.maxRunDurationMs)
+      const exhausted = (run.steps ?? 0) >= (task.limits?.steps ?? this.limits.maxStepsPerRun)
+      if (expired || (exhausted && item.verdict === 'uncertain')) {
+        const reason = expired ? 'duration-limit' : 'step-limit'
+        next = moveRun(next, run, 'limit_stopped', command, reason, at).record
+        return [moveTask(next, task, { to: 'failed' }, command, { at, reason }).record, item]
+      }
+      if (item.verdict === 'uncertain' || (item.verdict === 'needs-fix' && item.round === this.limits.maxReviewRounds)) {
+        const reason = item.findings.find(finding => finding.status === 'open')?.evidence ?? 'Review evidence is incomplete.'
+        const question = 'Code review needs a decision. Supply corrected criteria or cancel this task.'
+        const detail: ProjectRouting = {
+          kind: 'clarify', reviewId: item.id, reason, question, checks: item.candidates.flatMap(candidate =>
+            candidate.checks?.map(check => check.rationale) ?? [candidate.rationale]).slice(-8),
+          elapsedMs: item.elapsedMs, options: [
+            { label: 'Recheck the evidence', reason: 'Use a fresh inspection and review within the remaining limit.' },
+            { label: 'Revise the plan', reason: 'Keep this task incomplete and agree on new acceptance criteria.' },
+          ],
+        }
+        next = moveRun(next, run, 'paused', command, 'review-decision').record
+        next = moveTask(next, { ...task, routing: detail }, { to: 'waiting_input', missing: [question] }, command).record
+      }
+      return [next, item]
+    })
+  }
+
+  /**
+   * List persisted code review rounds for one task, newest first.
+   * @param id - Project Workspace identity.
+   * @param taskId - Optional task filter.
+   * @param snapshot - Match the exact base commit, diff hash or both.
+   * @returns Durable review rounds in reverse creation order.
+   */
+  listCodeReviews(id: WorkspaceId, taskId?: ProjectTaskId,
+    snapshot?: { baseCommit?: string; diffHash?: string }): readonly ProjectCodeReview[] {
+    return (this.readProject(id)?.reviews ?? []).filter(item => (taskId === undefined || item.taskId === taskId)
+      && (snapshot?.baseCommit === undefined || snapshot.baseCommit === item.baseCommit)
+      && (snapshot?.diffHash === undefined || snapshot.diffHash === item.diffHash)).toReversed()
   }
 
   /**
@@ -516,6 +669,9 @@ export class ProjectRegistry {
       if (intent.idempotencyKey !== undefined && current.operations.some(item => item.idempotencyKey === intent.idempotencyKey)) {
         throw new ProjectCommandError('recorded', 'pending', 'operation-already-recorded')
       }
+      if (executor && current.runs.some(run => run.review && run.executor === executor)) {
+        throw new ProjectCommandError('review', 'pending', 'read-only-review')
+      }
       const matching = executor === undefined || intent.runId !== undefined ? []
         : current.runs.filter(run => run.executor === executor && run.status === 'running')
       if (matching.length > 1) throw new ProjectCommandError('running', 'pending', 'run-attribution-ambiguous')
@@ -723,7 +879,7 @@ export class ProjectRegistry {
   async guardRun(id: WorkspaceId, position: ProjectPosition, boundary: 'step' | 'tool'): Promise<boolean> {
     const record = this.visibleRecord(id)
     const teamTasks = new Set(record?.tasks.filter(task => task.teamTask !== undefined || task.routing?.worker).map(task => task.id))
-    const matches = (run: ProjectRun) => run.sessionId === position.sessionId && (run.turn === position.turn
+    const matches = (run: ProjectRun) => !run.review && run.sessionId === position.sessionId && (run.turn === position.turn
       || (run.status === 'running' && teamTasks.has(run.taskId)))
     const stopped = (run: ProjectRun) => run.status === 'limit_stopped'
       && (run.reason === 'step-limit' || run.reason === 'duration-limit')
@@ -989,9 +1145,10 @@ export class ProjectRegistry {
    * @param receipt - Validated Session result with inspection call position for a conversation-driven Run.
    * @param command - Attribution; omit for trusted local callers without a Session command.
    * @param closeChildren - Approved closure to run after verification validation, if required.
+   * @param reviewId - Current scoped report rechecked immediately before committing verification.
    */
   async verify(id: WorkspaceId, revision: number, step: number, receipt: z.infer<typeof evidence> & { callSeq?: number },
-    command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure): Promise<void> {
+    command: ProjectCommand = localCommand(id), closeChildren?: ChildClosure, reviewId?: ProjectReviewId): Promise<void> {
     await this.changeWithChildClosure(id, command, 'verification', id, closeChildren, (current, checkChildren) => {
       const { callSeq, ...savedEvidence } = receipt
       const latest = current.plans.at(-1)
@@ -1018,6 +1175,18 @@ export class ProjectRegistry {
         const run = task.runId === undefined ? undefined : requireRun(record, task.runId, 'succeeded')
         if (run?.startSeq !== undefined && (callSeq === undefined || callSeq <= run.startSeq || callSeq >= receipt.seq)) {
           throw new ProjectCommandError(task.status, 'done', 'cite-inspection-after-run-start')
+        }
+        const scope = this.automaticCodeReview ? reviewWrites(record, task.id) : undefined
+        if (scope) {
+          const blocked = reviewBlock(id, current, this.now(), task)
+          if (blocked) throw new ProjectCommandError(task.status, 'done', blocked)
+          if (scope.writes.some(item => item.runId === run?.id && item.resultRef && (callSeq ?? -1) <= item.resultRef.seq)) {
+            throw new ProjectCommandError(task.status, 'done', 'inspect-after-latest-write')
+          }
+          const review = record.reviews.findLast(item => item.taskId === task.id)
+          if (review?.verdict !== 'pass' || review.scopeHash !== scope.scopeHash || review.runId !== run?.id || review.id !== reviewId) {
+            throw new ProjectCommandError(task.status, 'done', 'current-code-review-required')
+          }
         }
         const withEvidence = { ...task, evidence: [...task.evidence, { ...savedEvidence, sessionId: current.sessionId }] }
         if (task.status === 'running') {
@@ -1092,6 +1261,9 @@ export class ProjectRegistry {
   /** P-005 ceilings also bound routing checks. */
   get routingLimits(): Readonly<RunLimits> { return this.limits }
 
+  /** Whether Worker file writes should enter the Standard automatic review gate. */
+  get automaticCodeReview(): boolean { return this.limits.automaticCodeReview }
+
   /**
    * Atomically audit selection and create at most one task for the owner request.
    * @param id - Project workspace.
@@ -1162,6 +1334,30 @@ export class ProjectRegistry {
         || task.sessionId !== current.sessionId) throw new ProjectCommandError(task.status, action, 'owner-required')
       const at = this.now()
       let updated: ProjectTask
+      if (detail.reviewId && (action === 'answer' || action === 'cancel')) {
+        const run = task.runId && requireRun(current, task.runId, action)
+        const report = current.reviews.findLast(item => item.taskId === task.id)
+        if (task.status !== 'waiting_input' || !run || run.status !== 'paused' || report?.id !== detail.reviewId
+          || report.resolution) throw new ProjectCommandError(task.status, action, 'not-waiting')
+        if (action === 'cancel') {
+          const closed = moveRun(current, run, 'cancelled', command, 'owner-cancelled', at)
+          const cancelled = moveTask(closed.record, task, { to: 'cancelled' }, command)
+          return [appendAudit(cancelled.record, command, 'router.cancel', task.id), cancelled.task]
+        }
+        const answer = text.parse(value)
+        const { routing: _routing, ...rest } = task
+        updated = { ...rest, updatedAt: at, missing: [answer] }
+        const reviews = current.reviews.map(item => item.id === report.id ? {
+          ...item, state: 'resolved' as const, resolution: { actor: 'local-owner' as const, answer, at },
+        } : item)
+        if (report.round >= this.limits.maxReviewRounds || answer === 'Revise the plan') {
+          const closed = moveRun({ ...current, reviews }, run, 'failed', command, 'review-revision-required', at)
+          const blocked = moveTask(closed.record, updated, { to: 'blocked', missing: [answer] }, command)
+          return [appendAudit(blocked.record, command, 'router.answer', task.id, task.status, 'blocked', answer, at), blocked.task]
+        }
+        return [appendAudit(replaceTask({ ...current, reviews }, updated), command, 'router.answer',
+          task.id, task.status, updated.status, answer, at), updated]
+      }
       if (action === 'revoke') {
         const decision = detail.decision
         if (!decision?.reversible || decision.revokedAt !== undefined || decision.source !== 'router') {
@@ -1283,6 +1479,7 @@ export class ProjectRegistry {
     model?: string
     initial?: 'queued' | 'running'
     startSeq?: number
+    reviewBase?: string
   }, command: ProjectCommand, reassign?: { stopOwner: () => Promise<void>; command: ProjectCommand }): Promise<ProjectRun> {
     return this.changeAfterPreparation(id, command, 'task', taskId, (before) => {
       const current = reassign === undefined ? before : this.releaseTeamAttempt(before, taskId, reassign.command)
@@ -1290,6 +1487,7 @@ export class ProjectRegistry {
       const task = requireTask(current, taskId, state)
       const blocked = reviewBlock(id, current, this.now(), task)
       if (blocked !== undefined) throw new ProjectCommandError(task.status, state, blocked)
+      if (task.routing?.reviewId) throw new ProjectCommandError(task.status, state, 'review-decision-required')
       if (task.routing && (task.sessionId !== current.sessionId || (task.runId !== undefined && task.status === 'ready'))) {
         throw new ProjectCommandError(task.status, state, 'dispatch-unavailable')
       }
@@ -1327,6 +1525,7 @@ export class ProjectRegistry {
         ...command, id: randomUUID(), taskId, executor: input.executor, status: state, startedAt: this.now(), steps: 0,
         ...(input.model === undefined ? {} : { model: input.model }),
         ...(input.startSeq === undefined ? {} : { startSeq: input.startSeq }),
+        reviewBase: current.runs.find(item => item.taskId === taskId && !item.review)?.reviewBase ?? input.reviewBase,
       })
       let next = appendAudit({ ...current, runs: [...current.runs, run] }, command, 'run.created', run.id, undefined, state)
       const assigned = { ...task, runId: run.id }
@@ -1338,13 +1537,14 @@ export class ProjectRegistry {
 
   private attemptsRemaining(current: ProjectRecord, task: ProjectTask): number {
     const limit = task.limits?.attempts ?? this.limits.maxRetriesPerTask
-    const used = current.runs.filter(run => run.taskId === task.id).length
+    const used = current.runs.filter(run => run.taskId === task.id && !run.review).length
     return Math.max(0, limit - used)
   }
 
   private requireReviewedRun(id: WorkspaceId, current: ProjectRecord, runId?: ProjectRunId): void {
     const run = runId === undefined ? undefined : requireRun(current, runId, 'executing')
     const task = run && requireTask(current, run.taskId, 'executing')
+    if (run?.review) throw new ProjectCommandError('plan', 'executing', 'read-only-review')
     if (task?.routing) throw new ProjectCommandError('plan', 'executing', 'text-only-response')
     const blocked = reviewBlock(id, current, this.now(), task)
     if (blocked !== undefined) throw new ProjectCommandError('plan', 'executing', blocked)
@@ -1393,6 +1593,10 @@ export class ProjectRegistry {
     await this.change(id, command, 'run', command.correlationId, (current) => {
       let record = current
       for (const run of current.runs.filter(outstanding)) {
+        if (run.review) {
+          record = moveRun(record, run, 'cancelled', command, reason).record
+          continue
+        }
         const task = requireTask(record, run.taskId, reason)
         const lastEffect = record.operations.findLast(item => item.runId === run.id && item.turn === run.turn
           && item.tool !== 'job_list' && item.tool !== 'job_output')
@@ -1432,6 +1636,7 @@ export class ProjectRegistry {
     'queued' | 'provisioning' | 'running' | 'paused'>, command: ProjectCommand): Promise<ProjectRun> {
     return this.change(id, command, 'run', runId, (current) => {
       const run = requireRun(current, runId, to)
+      if (run.review) throw new ProjectCommandError(run.status, to, 'read-only-review')
       const task = requireTask(current, run.taskId, to)
       const blocked = reviewBlock(id, current, this.now(), task)
       if (to !== 'paused' && blocked !== undefined) throw new ProjectCommandError(run.status, to, blocked)
@@ -1477,6 +1682,7 @@ export class ProjectRegistry {
     if (!detail) throw new ProjectCommandError('running', 'blocked', 'missing-reason-required')
     return this.change(id, command, 'run', runId, (current) => {
       const run = requireRun(current, runId, 'failed')
+      if (run.review) throw new ProjectCommandError(run.status, 'failed', 'read-only-review')
       const task = requireTask(current, run.taskId, 'failed')
       const next = moveRun(current, run, 'failed', command, 'verification-unknown')
       const blocked = moveTask(next.record, task, { to: 'blocked', missing: [detail] }, command)
@@ -1498,7 +1704,11 @@ export class ProjectRegistry {
     receipt?: ProjectEvidence, workerOutput?: string): Promise<ProjectRun> {
     return this.change(id, command, 'run', runId, (current) => {
       const run = requireRun(current, runId, outcome)
+      if (run.review) throw new ProjectCommandError(run.status, outcome, 'read-only-review')
       const task = requireTask(current, run.taskId, outcome)
+      if (outcome === 'succeeded' && this.automaticCodeReview && reviewWrites(current, task.id)) {
+        throw new ProjectCommandError(task.status, outcome, 'current-code-review-required')
+      }
       const next = moveRun(current, run, outcome, command)
       if (outcome === 'succeeded' && receipt === undefined) {
         throw new ProjectCommandError(run.status, outcome, 'verification-required')
@@ -1529,7 +1739,9 @@ export class ProjectRegistry {
   recordArtifact(id: WorkspaceId, input: ProjectArtifactInput, command: ProjectCommand): Promise<ProjectArtifact> {
     const artifactId = brandString<ProjectArtifactId>(randomUUID())
     return this.change(id, command, 'artifact', artifactId, (current) => {
-      requireRun(current, input.runId, input.status)
+      if (requireRun(current, input.runId, input.status).review) {
+        throw new ProjectCommandError('review', input.status, 'read-only-review')
+      }
       const previous = current.artifacts.findLast(item => item.path === input.path)
       const from = previous?.status ?? 'absent'
       const newContents = previous?.sha256 !== input.sha256
@@ -1632,6 +1844,7 @@ export class ProjectRegistry {
       goals: source.goals.map(item => ({ ...item, projectId: id })),
       tasks: source.tasks.map(item => ({ ...item, projectId: id })),
       artifacts: source.artifacts.map(item => ({ ...item, projectId: id })),
+      reviews: source.reviews.map(item => ({ ...item, projectId: id })),
       audit: source.audit.map(item => item.target === projectId ? { ...item, target: id } : item),
     }
     await this.reserveNew(id, async () => {
@@ -1746,6 +1959,9 @@ export class ProjectRegistry {
       this.assertRegistered(id)
       if (this.deleting.has(id)) throw new ProjectCommandError('present', 'write', 'project-deleting')
       try {
+        if (command.sessionId && current.runs.some(run => run.review && run.sessionId === command.sessionId)) {
+          throw new ProjectCommandError('review', entity, 'read-only-review')
+        }
         const [record, value] = transform(current)
         result = { kind: 'changed', value }
         return record
@@ -1764,6 +1980,35 @@ export class ProjectRegistry {
 const teamWritePath = z.string().min(1).max(600).refine(value => !/[\x00-\x1f\\:]/u.test(value)
     && value.split('/').every(part => part.length > 0 && part !== '.' && part !== '..'
       && !/^\.(?:git$|ssh$|env(?:\.|$))/iu.test(part)))
+
+function completeReview(input: ProjectCodeReviewInput, previous?: ProjectCodeReview): boolean {
+  const { digests, files, inspected, reviewers } = input
+  if (!digests?.length || !inspected || files.length !== digests.length || new Set(files).size !== files.length
+    || inspected.some(path => !files.includes(path)) || new Set(inspected).size !== inspected.length) return false
+  const incremental = previous?.runId === input.runId && previous?.rulesVersion === input.rulesVersion
+    && !previous.resolution && previous.verdict !== 'uncertain'
+  if (digests.some((item, i) => item.path !== files[i] || (item.changed !== false && !inspected.includes(item.path)
+    && !(incremental && previous.digests?.some(old => old.path === item.path && old.sha256 === item.sha256))))) return false
+  const lenses = reviewers.filter(agent => agent.role === 'reviewer').map(agent => agent.lens)
+  return inspected.length === 0 ? reviewers.length === 0 && input.candidates.length === 0
+    : lenses.length === STANDARD_REVIEW_LENSES.length && STANDARD_REVIEW_LENSES.every(lens => lenses.includes(lens))
+}
+
+function reviewWrites(current: ProjectRecord, taskId: ProjectTaskId) {
+  const included = new Set([taskId, ...current.tasks.filter(item => item.teamTask?.parentTaskId === taskId
+    && item.teamTask.closeReason === 'completed').map(item => item.id)])
+  const authors = current.runs.filter(item => !item.review && included.has(item.taskId))
+  const ids = new Set(authors.map(item => item.id))
+  const writes = current.operations.filter(item => item.runId && ids.has(item.runId)
+    && (item.state === 'committed' || item.state === 'verified-file')
+    && (item.tool === 'write' || item.tool === 'edit' || item.tool === 'shell' || item.tool === 'bash' || item.tool === 'powershell')
+    && !/(?:^|[/\\])(?:dist|build|coverage|generated|node_modules)(?:[/\\]|$)|(?:^|[/\\])(?:pnpm-lock\.yaml|package-lock\.json|yarn\.lock)$|\.(?:md|mdx|txt|rst|lock|png|jpe?g|gif|webp|woff2?|pdf|zip|bin)$/iu.test(item.target ?? ''))
+  if (!writes.length) return undefined
+  const scopeHash = createHash('sha256').update(JSON.stringify(writes.map(item => [
+    item.id, item.runId, item.tool, item.argsHash, item.target, item.expectedFile?.sha256, item.resultRef?.seq,
+  ]))).digest('hex')
+  return { scopeHash, writes, baseCommit: authors.find(item => item.taskId === taskId)?.reviewBase }
+}
 
 function teamWriteGranted(record: ProjectRecord, run: ProjectRunId, path: string): boolean {
   return record.audit.some(row => row.action === 'team-write.granted' && row.actor === 'local-owner'
@@ -1863,13 +2108,18 @@ function moveRun(current: ProjectRecord, run: ProjectRun, to: ProjectRun['status
     ...(reason === undefined ? {} : { reason }),
     ...(to !== 'running' || command.turn === undefined ? {} : { turn: command.turn, step: command.step }),
   }
-  const record = { ...current, runs: current.runs.map(item => item.id === run.id ? next : item) }
+  let record = { ...current, runs: current.runs.map(item => item.id === run.id ? next : item) }
+  if (!run.review && to !== 'running') {
+    for (const child of current.runs.filter(item => item.review?.parentRunId === run.id && isActiveRun(item.status))) {
+      record = moveRun(record, child, 'cancelled', command, 'author-stopped', at).record
+    }
+  }
   return { record: appendAudit(record, command, isActiveRun(to) ? 'run.state_changed' : 'run.ended', run.id, run.status, to, reason, at), run: next }
 }
 
 function validateArchive(archive: ProjectArchive): void {
   const reject = (reason: string): never => { throw new ProjectCommandError('absent', 'import', reason) }
-  for (const items of [archive.goals, archive.tasks, archive.runs, archive.artifacts]) {
+  for (const items of [archive.goals, archive.tasks, archive.runs, archive.artifacts, archive.reviews]) {
     if (new Set(items.map(item => item.id)).size !== items.length) reject('duplicate-identity')
   }
   const reason = invalidDependencies(archive.tasks)
@@ -1884,14 +2134,34 @@ function validateArchive(archive: ProjectArchive): void {
   if (archive.goals.some(item => item.projectId !== archive.projectId)) reject('invalid-reference')
   for (const run of archive.runs) {
     if (!tasks.has(run.taskId)) reject('invalid-reference')
+    if (run.review) {
+      const parent = attempts.get(run.review.parentRunId)
+      if (!parent || parent.review || parent.taskId !== run.taskId || parent.executor === run.executor
+        || (isActiveRun(run.status) && parent.status !== 'running')
+        || isActiveRun(run.status) !== (run.endedAt === undefined)) reject('invalid-review-run')
+      continue
+    }
     if (isActiveRun(run.status)) {
       if (run.endedAt !== undefined || active.has(run.taskId)) reject('invalid-run-state')
       active.add(run.taskId)
     } else if (run.endedAt === undefined) reject('invalid-run-state')
   }
+  for (const report of archive.reviews) {
+    const author = report.runId && attempts.get(report.runId)
+    if (report.projectId !== archive.projectId || !tasks.has(report.taskId)
+      || (report.runId && (!author || author.review || author.taskId !== report.taskId))
+      || report.reviewers.some((agent) => {
+        if (!agent.runId) return report.scopeHash !== undefined
+        const child = attempts.get(agent.runId)
+        return !child?.review || child.review.parentRunId !== report.runId || child.review.diffHash !== report.diffHash
+          || child.executor !== agent.id || child.review.role !== agent.role || child.review.lens !== agent.lens
+      })) reject('invalid-reference')
+  }
   for (const task of archive.tasks) {
+    if (task.routing?.reviewId && !archive.reviews.some(report => report.id === task.routing?.reviewId
+      && report.taskId === task.id && report.runId === task.runId)) reject('invalid-reference')
     if (task.projectId !== archive.projectId || !goals.has(task.goalId)
-      || (task.runId !== undefined && attempts.get(task.runId)?.taskId !== task.id)) reject('invalid-reference')
+      || (task.runId !== undefined && (attempts.get(task.runId)?.taskId !== task.id || attempts.get(task.runId)?.review))) reject('invalid-reference')
     const link = task.teamTask
     if (link !== undefined) {
       const parent = tasksById.get(link.parentTaskId)
