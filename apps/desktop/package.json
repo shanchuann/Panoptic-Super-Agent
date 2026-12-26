@@ -49,7 +49,7 @@
   "dependencies": {
     "electron-updater": "^6.8.11",
     "semver": "^7.8.6",
-    "ws": "^8.22.2",
+    "ws": "^8.23.0",
     "@deepseek-ai/dsh-api-gateway": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
   },
