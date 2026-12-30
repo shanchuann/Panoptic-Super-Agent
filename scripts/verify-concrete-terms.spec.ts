@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { findConcreteTermViolations, readTrackedSource } from './verify-concrete-terms.ts'
+import { checkHistoricalTermReports, findConcreteTermViolations, readTrackedSource } from './verify-concrete-terms.ts'
 
 const blockedTerm = 'prove' + 'nance'
 
@@ -43,6 +43,35 @@ describe('concrete terminology policy', () => {
     } finally {
       rmSync(repoRoot, { recursive: true, force: true })
     }
+  })
+
+  it.each([
+    ['.ome/evidence/C-002c/m3-doc-sync-retry.txt', 174],
+    ['.ome/evidence/C-002c/m4-doc-sync-final.txt', 161],
+    ['.ome/evidence/C-002c/m4-doc-sync-retry-2.txt', 143],
+    ['.ome/evidence/U-004/logs/09-doc-sync.txt', 244],
+  ] as const)('recognizes the exact historical checker output and scans every edit or copy of %s', (file, line) => {
+    const source = readTrackedSource(join(import.meta.dirname, '..'), file)
+    if (source === undefined) throw new Error('Missing historical report')
+    const message = source.split('\n')[line - 1]
+    expect(message).toBe(`verify-concrete-terms: ${blockedTerm} is forbidden; name the exact source, field, identity, or evidence:`)
+    expect(findConcreteTermViolations(file, source)).toEqual([])
+    const copy = file.replace('.txt', '-copy.txt')
+    expect(findConcreteTermViolations(copy, source)).toEqual([{ file: copy, line }])
+    expect(findConcreteTermViolations(file, source + 'additional text')).toEqual([{ file, line }])
+    expect(findConcreteTermViolations(file, source.replace(blockedTerm, blockedTerm.toUpperCase()))).toEqual([{ file, line }])
+    expect(findConcreteTermViolations(file, '\n' + source)).toEqual([{ file, line: line + 1 }])
+    expect(findConcreteTermViolations(file, blockedTerm + '\n' + source)).toEqual([{ file, line: 1 }, { file, line: line + 1 }])
+    expect(findConcreteTermViolations(file, message ?? '')).toEqual([{ file, line: 1 }])
+  })
+
+  it('requires all the original report bytes even after removal of the quoted warning', () => {
+    const root = join(import.meta.dirname, '..')
+    const original = (file: string) => readTrackedSource(root, file)
+    expect(() => { checkHistoricalTermReports(original) }).not.toThrow()
+    expect(() => { checkHistoricalTermReports(() => undefined) }).toThrow(/missing or changed/u)
+    expect(() => { checkHistoricalTermReports(file => original(file)?.replace(blockedTerm, 'source')) }).toThrow(/missing or changed/u)
+    expect(() => { checkHistoricalTermReports(file => original(file)?.replaceAll('\n', '\r\n')) }).toThrow(/missing or changed/u)
   })
 
   it('accepts exact replacement terms', () => {

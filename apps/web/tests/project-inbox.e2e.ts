@@ -106,6 +106,9 @@ it('opens five kinds of attention items from the sidebar and shares the graph pr
   const focused = (element: Element) => element.ownerDocument.activeElement === element
   await expect.poll(() => scroller.getAttribute('tabindex')).toBe('-1')
   await expect.poll(() => blockedClose.evaluate(focused)).toBe(true)
+  const conversation = blockedDetails.getByRole('button', { name: 'Open main conversation', exact: true })
+  await page.keyboard.press('Tab')
+  expect(await conversation.evaluate(focused)).toBe(true)
   await page.keyboard.press('Tab')
   expect(await blockedClose.evaluate(focused)).toBe(true)
   await page.setViewportSize({ width: 860, height: 320 })

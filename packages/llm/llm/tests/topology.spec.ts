@@ -251,6 +251,18 @@ describe('model discovery registry', () => {
     ])
   })
 
+  it('omits unsafe endpoint details and credential echoes from rejected model discovery', async () => {
+    const ctx = await setup()
+    const marker = 'draft-marker'
+    const baseURL = 'https://user:private@invalid.test/list?value=private'
+    ctx.llm.registerModelDiscovery('llm-example', () => Promise.reject(new Error(`Refused ${baseURL} using ${marker}`)))
+    const error = await ctx.llm.remoteDiscoverModels('llm-example', { baseURL, apiKey: marker }, new AbortController().signal)
+      .catch((reason: unknown) => reason)
+    expect(error).toMatchObject({ code: 'llm/model-discovery-rejected' })
+    if (!(error instanceof Error)) throw new Error('Expected a discovery rejection')
+    expect(/private|draft-marker/.test(error.message + JSON.stringify(error))).toBe(false)
+  })
+
   it('carries cancellation into Remote discovery and maps provider failures', async () => {
     const ctx = await setup()
     const discover = vi.fn()

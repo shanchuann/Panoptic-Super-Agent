@@ -287,7 +287,9 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     expect(copy).toContain('workspace list')
     expect(copy).toContain('permanently deletes saved project state')
     expect(copy).toContain('folder and session logs will be kept')
-    expect(copy).toContain('sessions will appear under Ungrouped')
+    expect(copy).toContain('main project conversation and its subagents will be hidden')
+    expect(copy).toContain('Other sessions will appear under Ungrouped')
+    expect(copy).toContain('project memory')
     await dialog.getByRole('button', { name: 'Delete workspace' }).click()
     await expect.poll(() => dialog.count(), { timeout: 10_000 }).toBe(0)
 

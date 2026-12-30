@@ -325,10 +325,15 @@ describe('SettingsPanel chrome seats', () => {
     expect(close.textContent).toContain('Close')
   })
 
-  it('renders header actions before the shell-owned close control', () => {
+  it('keeps configuration actions outside the section navigation and before the close control', () => {
     const { renderSlot } = mount()
     openPanel()
-    expect(screen.getByText('Open configuration file')).toBeTruthy()
+    const action = screen.getByText('Open configuration file')
+    const navigation = screen.getByRole('navigation')
+    expect(navigation.contains(screen.getByRole('button', { name: 'Models' }))).toBe(true)
+    expect(navigation.contains(action)).toBe(false)
+    expect(action.compareDocumentPosition(screen.getByRole('button', { name: 'Close' })) & Node.DOCUMENT_POSITION_FOLLOWING)
+      .toBe(Node.DOCUMENT_POSITION_FOLLOWING)
     expect(renderSlot).toHaveBeenCalledWith('settings.action', {})
   })
 })

@@ -29,9 +29,11 @@ export type {
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 export { realpathNormalize } from './paths.ts'
-export { projectDecisionInput, projectPlanInput } from './projects.ts'
+export { previewProjectRecord, projectDecisionInput, projectPlanInput, projectUnitVersion } from './projects.ts'
 export { routeTask, skills, type Skill } from './roles.ts'
 export { ProjectCommandError } from './project-model.ts'
+export { artifactSources, decodeHistory, type ProjectHistory, type ProjectHistoryLimits } from './project-history.ts'
+export { displayableArtifact, sensitiveProjectContent } from './project-content.ts'
 export { codeReviewVerdict, rankCodeReviewFindings, STANDARD_REVIEW_LENSES } from './project-model.ts'
 export type { ProjectReviewCandidate, ProjectReviewFinding } from './project-model.ts'
 
@@ -64,9 +66,8 @@ export class WorkspaceUnknownSessionError extends Error {
 }
 
 /**
- * An archiveSession request named a session that at least one
- * `workspace/session-activity` listener reported active. Nothing was written;
- * `activity` names what must stop before the session can be archived.
+ * A provider reported activity before archival or project removal.
+ * No mutation has committed. Stop the reported activity before retrying.
  */
 export class WorkspaceActiveSessionError extends Error {
   /**
@@ -74,7 +75,7 @@ export class WorkspaceActiveSessionError extends Error {
    * @param activity - The reported activity, in listener order.
    */
   constructor(readonly sessionId: SessionId, readonly activity: readonly SessionActivity[]) {
-    super(`cannot archive session '${sessionId}': the session is active (${activity.map(entry => entry.kind).join(', ')})`)
+    super(`session '${sessionId}' is active (${activity.map(entry => entry.kind).join(', ')})`)
     this.name = 'WorkspaceActiveSessionError'
   }
 }
@@ -229,7 +230,8 @@ export class WorkspaceRegistry extends Service {
 
   private readonly host: WorkspaceEntityHost = {
     table: () => this.requireTable(),
-    candidateMatches: (id, path) => this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id),
+    candidateMatches: (id, path) => !this.ctx.bail('session/is-hidden', id)
+      && (this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id)),
     readSessionHeader: id => this.readSessionHeader(id),
     rememberSessionPath: (id, path) => {
       this.sessionPaths.set(id, path)
@@ -414,7 +416,7 @@ export class WorkspaceRegistry extends Service {
    * @returns the archived session ids in archive order.
    */
   get archivedSessionIds(): readonly SessionId[] {
-    return this.requireState().archivedSessionIds
+    return this.requireState().archivedSessionIds.filter(id => !this.ctx.bail('session/is-hidden', id))
   }
 
   /**
@@ -487,7 +489,7 @@ export class WorkspaceRegistry extends Service {
    * @returns Session ids in pin order (most recently pinned first).
    */
   get pinnedSessionIds(): readonly SessionId[] {
-    return this.requireState().pinnedSessionIds
+    return this.requireState().pinnedSessionIds.filter(id => !this.ctx.bail('session/is-hidden', id))
   }
 
   /**
@@ -544,6 +546,7 @@ export class WorkspaceRegistry extends Service {
    * masquerade as an unknown session.
    */
   private async sessionKnown(id: SessionId): Promise<boolean> {
+    if (this.ctx.bail('session/is-hidden', id)) return false
     if (this.ctx.get('sessions')?.get(id) !== undefined) return true
     if (this.headers.has(id)) return true
     await this.indexHeaders(await this.listStoredHeaders())
@@ -657,6 +660,15 @@ export class WorkspaceRegistry extends Service {
   private async deleteKnown(id: WorkspaceId): Promise<boolean> {
     const entity = this.entities.get(id)
     if (entity === undefined) return false
+    const primary = this.projects.readProject(id)?.sessionId
+    if (primary !== undefined) {
+      for (const sessionId of await this.projects.removalSessions(primary)) {
+        const activity = await this.ctx.waterfall(
+          'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+        )
+        if (activity.length > 0) throw new WorkspaceActiveSessionError(sessionId, activity)
+      }
+    }
     const state = this.requireState()
     const nextState = {
       ...state,

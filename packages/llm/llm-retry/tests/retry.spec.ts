@@ -756,6 +756,18 @@ describe('provider-routed retry policy', () => {
     )).toBe(true)
   })
 
+  it('honors downstream model reselection without scheduling a same-model retry', async () => {
+    const adapter = new ScriptedAdapter([new LlmError('busy', 'RATE_LIMIT'), textResponse('recovered')])
+    ;({ ctx: context } = await harness(adapter, { mock: alwaysConfig() }))
+    context.on('agent/request-error', async () => ({ kind: 'reselect', selection: { provider: 'mock', model: 'second' } }))
+    const agent = await context.agentLoop.create(SessionId('retry-selected'), { provider: 'mock', model: 'first' })
+    const idle = waitForIdle(context, agent)
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'recover' }], source: { kind: 'user' } }))
+    await idle
+    expect(adapter.requests.map(request => request.model)).toEqual(['first', 'second'])
+    expect(agent.session.snapshotEvents().some(event => event.type === 'llm/retry')).toBe(false)
+  })
+
   it('lets downstream specialized recovery run before always fallback', async () => {
     const adapter = new ScriptedAdapter([
       new LlmError('requires specialized recovery', 'AUTH'),

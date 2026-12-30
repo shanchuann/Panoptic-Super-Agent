@@ -8,6 +8,8 @@ kind: "package-reference"
 
 项目图按时间倒序返回评审轮次。任务卡显示最新结论及其是否过期。评审子 Run 的数量和用量归入报告，作者尝试单独计数。
 
+仅当当前计划仍因拒绝而无法执行时，所有者的图谱才返回 `planDeclined`。从提示打开对话不会恢复提案或变更决定。
+
 ## 概述
 
 `@deepseek-ai/dsh-api-workspace-controller` 拥有 Host 的 `ctx.workspaceController` 服务和生成的 Client `ctx.remote.workspace` namespace。它的 Remote 方法负责创建、重命名、移除和重排 Workspace，在 Workspace 内重排 Session，归档与取消归档 Session，以及跟随完整的 Workspace 投影。当 Client 必须修改或跟随 Workspace 导航时，请通过 API 网关使用它。本包同时拥有 `ctx.directoryPickerController` 与生成的 `ctx.remote.directoryPicker` namespace，因为它承载的选目录 seam 是抽象的，自身从不作为 Loader entry。
@@ -23,6 +25,10 @@ kind: "package-reference"
 
 <a id="use-this-package"></a>
 ## 使用本包
+
+工作区订阅因错误终止后，调用 `ctx.workspaces.retryList()` 可重新读取一次完整列表。在正常订阅、恢复或释放时调用不会重复读取。收到访问拒绝后，列表立即隐藏工作区及归档、置顶会话。此前的命令响应即使迟到也不能恢复旧行。只有新列表读取成功后才重新显示允许访问的项目。
+
+`WorkspaceController.delete` 通过 `WorkspaceDeleteError.rpcError` 报告移除失败。`workspace/session-active` 列出所有者重试前需要停止的活动。删除请求不授予停止其他会话的权限。
 
 `projectGraph` 在有记录时返回任务路由依据、所有者决定和 Run 步数。Worker 回执保留独立会话身份，不用于跳转主会话事件。
 
@@ -51,6 +57,10 @@ Documents 查询占用注册表变更队列，因此其他 Workspace 变更（�
 -----
 
 `projectGraph` 仅允许所有者读取项目状态。项目有持久任务时，响应包含任务状态和 Run 引用、执行状态及相对路径的产物版本。没有持久任务时，响应字段保持不变。导入的会话证据保留在项目记录中，不会被当作新对话中的跳转目标。
+
+可交付文本报告的 `deliveryReadSeq` 指向任务引用的检查结果。`deliveryPending` 标出尚需核对回执的最近一次所有者决定。两项都来自当前项目，不授予写入或外发权限。
+
+导入历史或移除历史的回执待核对时，所有者可从收件箱打开项目数据面板。图谱提供核对所需的状态。历史正文由项目传输服务单独读取。
 
 `teamCommand` 允许项目所有者创建成员、分派子任务或发送消息。它解析项目主会话，再交给协作工作台服务执行。已登记项目上的拒绝会写入项目审计。显式填写的子任务验收条件会保存到项目任务，并随分派通知发送。省略时项目任务继承父任务的验收条件。分派未完成时可能保留待办任务，分派通知未确认送达时保留已分派的任务。
 

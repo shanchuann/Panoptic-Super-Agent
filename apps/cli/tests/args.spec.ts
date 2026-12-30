@@ -29,6 +29,14 @@ describe('parseDshArgs', () => {
     expect(pcs(['--profile', 'workbench'])).toEqual(parse(['workbench']))
   })
 
+  it('routes offline data operations only at the standalone PCS entry point', () => {
+    const parsePcs = (args: string[]) => parseDshArgs(args, '1.2.3', false, true)
+    expect(parsePcs(['--data', 'inspect'])).toEqual({ mode: 'local-data', args: ['inspect'] })
+    expect(parsePcs(['--data', 'restore', 'snapshot', 'new home'])).toEqual({ mode: 'local-data', args: ['restore', 'snapshot', 'new home'] })
+    expect(parsePcs(['web', '--data', 'inspect'])).toEqual({ mode: 'profile', profile: 'web', patches: [], args: ['--data', 'inspect'] })
+    expect(parsePcs(['data'])).toEqual({ mode: 'profile', profile: 'data', patches: [], args: [] })
+  })
+
   it('routes profile boots and shorthand, handing the rest to the app', () => {
     expect(parse(['--profile', 'tui'])).toEqual({ mode: 'profile', profile: 'tui', patches: [], args: [] })
     expect(parse(['--profile', 'tui', '--patch', 'a.yml', '--patch', 'b.yml']))

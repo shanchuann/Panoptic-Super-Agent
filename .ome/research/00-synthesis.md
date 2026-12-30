@@ -51,7 +51,7 @@
 - `Event { id, taskId, seq, type, ts, payloadHash, payloadRef }` ， 只追加；compaction 只写视图，不删事件；
 - `execute(name, input) 至 string` ， 统一所有手脚，MCP server 与内置工具同构；
 - `Approval { action, target, risk, evidence, decision }` ， 三类高危动作的审批记录；
-- `Artifact { id, taskId, path, mime, version, provenance }` ， 交付物一等公民。
+- `Artifact { id, taskId, path, mime, version, sourceRunIds }` ， 交付物一等公民。
 
 ## 4. 现在必须定死的 6 个决策（返工成本高）
 | # | 决策 | 建议 | 依据 | 反悔成本 |

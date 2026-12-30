@@ -62,6 +62,12 @@ export class TestWorkspaces implements IWorkspaces {
     this.stubs.set(method, impl as (...args: unknown[]) => unknown)
   }
 
+  /** Record a request for a new list after failure. */
+  retryList(): void {
+    this.calls.push({ method: 'retryList', args: [] })
+    this.stubs.get('retryList')?.()
+  }
+
   /**
    * Create a Workspace (recorded). The default echoes a view derived from
    * the input; stub for failure or list-coupled flows.

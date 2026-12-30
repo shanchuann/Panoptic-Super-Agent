@@ -19,6 +19,7 @@ import type { SessionWorkbenchPermissionRequest, SessionWorkbenchWriteGrantReque
 import type { WorkspaceTeamCommandRequest } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type {} from '@deepseek-ai/dsh-client-product-analytics/client'
 import type { Context } from '@deepseek-ai/cordis'
+import type { ConnectionHandle } from '@deepseek-ai/dsh-client-connection/client'
 import type { RemoteHostFacts } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ISessions, SessionForkError, SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import type {
@@ -68,8 +69,10 @@ import { ProjectAccountSettings } from './ProjectAccountSettings.tsx'
 import { ProjectDirectoryIntake } from './rows/ProjectDirectoryIntake.tsx'
 import { AccountBalances } from './AccountBalances.tsx'
 import { SettingsOverview } from './SettingsOverview.tsx'
+import { PondSettings } from './graph-pond/PondSettings.tsx'
 import { ProjectSearch } from './ProjectSearch.tsx'
 import { ProjectShelf } from './ProjectShelf.tsx'
+import { projectDataActions } from './project-data.ts'
 import type { MainPanelId, ProjectHistoryNode } from '@deepseek-ai/dsh-client-ui-layout/client'
 import { graphEn, graphZh } from './project-graph-locales.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type WorkspaceKey } from './locales.ts'
@@ -117,7 +120,7 @@ const NS = 'workspace'
  * declaration through `slots.inject()` instead of assuming order.
  */
 export const inject = [
-  'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
+  'slots', 'sessions', 'workspaces', 'connection', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
 ]
 
 /**
@@ -130,6 +133,7 @@ export function apply(ctx: Context): void {
   const projectHome = (globalThis as { __PANOPTIC_PROJECT_HOME__?: boolean }).__PANOPTIC_PROJECT_HOME__ === true
   const sessions = ctx.get('sessions') as ISessions
   const workspaces = ctx.get('workspaces') as IWorkspaces
+  const connection = ctx.get('connection') as ConnectionHandle
   // One viewing-store instance, created here as ui-layout does for its layout
   // store: the browser declares the handle, and the UiWorkspace service writes
   // view order through the same instance the renderer hands the browser.
@@ -141,9 +145,20 @@ export function apply(ctx: Context): void {
   const notify = (toast: RowToast): void => { rowToast.set({ ...toast, seq: ++toastSeq }) }
   const shortcutControls = createWorkspaceShortcutControls()
   const shelfPanel = 'panoptic-project-shelf' as MainPanelId
+  const requestNewProject = (): void => {
+    if (workspaces.list.getSnapshot().state !== 'idle' || connection.state.getSnapshot() !== 'connected') {
+      ctx.layout.selectPanel(shelfPanel)
+      return
+    }
+    shortcutControls.add()
+  }
+  const retryList = (): void => {
+    if (connection.state.getSnapshot() === 'disconnected') connection.reconnect()
+    else workspaces.retryList()
+  }
   const uiWorkspace = new UiWorkspaceService(
     ctx, ctx.remote.directoryPicker, workspaces, sessions, viewInstance.actions, notify, projectHome,
-    projectHome ? shortcutControls.add : undefined,
+    projectHome ? requestNewProject : undefined,
     projectHome ? shelfPanel : undefined,
   )
   ctx.slots.provideRoot({
@@ -173,6 +188,7 @@ export function apply(ctx: Context): void {
   }, 'ui-workspace: fold the sidebar during collaboration')
   const workbenchSnapshot = createSnapshotStore<WorkbenchSnapshot>(disabledWorkbench)
   const inboxCount = createSnapshotStore<ProjectInboxCount | undefined>(undefined)
+  const dataRequest = createSnapshotStore<WorkspaceId | undefined>(undefined)
   const projectCamera = createSnapshotStore<GraphCamera>(defaultGraphCamera)
   const updateCamera = (update: (camera: GraphCamera) => GraphCamera): void => {
     projectCamera.set(update(projectCamera.getSnapshot()))
@@ -257,6 +273,10 @@ export function apply(ctx: Context): void {
       inject: () => ({ refreshProjections: (id: SessionId) => sessions.refreshProjections(id) }),
     }, SettingsOverview))
     graphCtx.slots.inject('settings.section', () => graphCtx.slots.register({
+      name: 'settings.section', id: 'pcs-koi-pond', order: 15, locale: 'projectGraph',
+      label: () => graphText('pondTitle'),
+    }, PondSettings))
+    graphCtx.slots.inject('settings.section', () => graphCtx.slots.register({
       name: 'settings.section', id: 'pcs-account-balances', order: 80, locale: 'projectGraph',
       label: () => graphText('accountBalances'),
     }, AccountBalances))
@@ -274,14 +294,31 @@ export function apply(ctx: Context): void {
     graphCtx.slots.inject('conversation.projectGraph', () => {
       return graphCtx.slots.register({ name: 'conversation.projectGraph', locale: 'projectGraph', inject: () => ({
         hooks: { projectGraphSelection: graphSelection, projectCamera, projectView, workbenchSnapshot },
+        retryList,
         updateCamera,
         closeProjectView,
+        readArtifact: async (request: import('@deepseek-ai/dsh-api-session-controller/types').ProjectArtifactRequest, signal: AbortSignal) => {
+          if (!workbenchSession) throw new Error('Session service unavailable')
+          const result = await workbenchSession.projectArtifact(request, signal)
+          if (!result.ok) throw new Error(result.error.message)
+          return result.value
+        },
+        reviewArtifact: async (request: import('@deepseek-ai/dsh-api-session-controller/types').ProjectReportRequest,
+          signal: AbortSignal) => {
+          if (!transfer) return { kind: 'unavailable' } as const
+          const result = await transfer.reviewArtifact(request, signal)
+          return result.ok ? result.value : { kind: 'unknown' } as const
+        },
         routerAction: async (request: import('@deepseek-ai/dsh-api-session-controller/types').RouterActionRequest) => {
           if (!workbenchSession) return false
           const result = await workbenchSession.routerAction(request)
           return result.ok
         },
         publishInboxCount: (value: ProjectInboxCount) => { inboxCount.set(value) },
+        openData: (id: WorkspaceId) => {
+          dataRequest.set(id)
+          ctx.layout.selectPanel(shelfPanel)
+        },
         closeHistory: () => {
           graphCtx.layout.locateProjectHistory()
         },
@@ -322,7 +359,9 @@ export function apply(ctx: Context): void {
         },
         readGraph: async (id: WorkspaceId, signal: AbortSignal) => {
           const result = await graphCtx.remote.workspace.projectGraph(id, signal)
-          if (!result.ok && result.error.code === 'workspace/not-found') return 'unavailable' as const
+          if (!result.ok && (result.error.code === 'workspace/not-found' || result.error.code === 'remote-access/denied')) {
+            return 'unavailable' as const
+          }
           if (!result.ok) throw result.error
           if (!signal.aborted && result.value.room) graphCtx.get('projectWorkbench')?.excludeMembers?.(id, result.value.room.removed)
           return result.value
@@ -380,12 +419,58 @@ export function apply(ctx: Context): void {
     subscribe: listener => ctx.slots.subscribe(hole, listener),
   })
   const browserFlowSource = flowSource('sidebar.workspaces.directoryFlow')
+  let transfer: Context['remote']['projectTransfer'] | undefined
+  if (projectHome) ctx.inject(['remote.projectTransfer'], (owner) => {
+    owner.effect(() => {
+      transfer = owner.remote.projectTransfer
+      return () => { transfer = undefined }
+    })
+  })
+  let destination: ((id?: WorkspaceId) => void) | undefined
+  const projectData = projectDataActions(() => transfer, (signal) => {
+    const shortcut = shortcutControls.state.getSnapshot()
+    if (signal.aborted || destination || shortcut.addRequested || shortcut.directoryBusy
+      || connection.state.getSnapshot() !== 'connected' || workspaces.list.getSnapshot().state !== 'idle'
+      || !browserFlowSource.getSnapshot()) return Promise.resolve(undefined)
+    return new Promise((resolve) => {
+      const finish = (id?: WorkspaceId) => {
+        signal.removeEventListener('abort', cancelled)
+        destination = undefined
+        resolve(signal.aborted ? undefined : id)
+      }
+      const cancelled = () => {
+        if (shortcutControls.state.getSnapshot().directoryBusy) {
+          // The picker still owns a result. Consume it without opening a project after the shelf closed.
+          resolve(undefined)
+          return
+        }
+        shortcutControls.closeAdd()
+        finish()
+      }
+      destination = finish
+      signal.addEventListener('abort', cancelled, { once: true })
+      shortcutControls.add()
+    })
+  })
+  const pickedProject = (id?: WorkspaceId): void => {
+    if (destination) destination(id)
+    else showProjectGraph(id)
+  }
+  const directoryBusy = (busy: boolean): void => {
+    const wasBusy = shortcutControls.state.getSnapshot().directoryBusy
+    shortcutControls.directoryBusy(busy)
+    if (wasBusy && !busy) destination?.()
+  }
   if (projectHome) ctx.slots.inject('main', () => ctx.slots.register({
     name: 'main', key: shelfPanel, locale: 'projectGraph', inject: () => ({
-      hooks: { projectSelection: graphSelection, directoryFlow: browserFlowSource },
+      hooks: { projectSelection: graphSelection, directoryFlow: browserFlowSource, connectionState: connection.state, dataRequest },
+      consumeRequest: () => { dataRequest.set(undefined) },
+      projectData,
+      deleteWorkspace: async (workspaceId: WorkspaceId) => { await workspaces.delete(workspaceId) },
+      retryList,
       openProject: showProjectGraph,
       back: () => { ctx.layout.selectPanel(null) },
-      addProject: shortcutControls.add,
+      addProject: requestNewProject,
     }),
   }, ProjectShelf))
   const hostInfo: HostObservable<RemoteHostFacts> = {
@@ -505,7 +590,7 @@ export function apply(ctx: Context): void {
     // Explicit group actions keep their target; unscoped New Session inherits
     // the current Session Workspace before the recent-Workspace fallback.
     startSession: (workspaceId, options) => { uiWorkspace.startSession(workspaceId, options) },
-    ...(projectHome ? { showProjectGraph } : {}),
+    ...(projectHome ? { showProjectGraph: pickedProject } : {}),
     open: openSession,
     searchSessions,
     searchResultLimit: sessions.searchResultLimit,
@@ -521,7 +606,7 @@ export function apply(ctx: Context): void {
     requestSearch: shortcutControls.search,
     requestAddWorkspace: shortcutControls.add,
     closeAddWorkspace: shortcutControls.closeAdd,
-    setDirectoryBusy: shortcutControls.directoryBusy,
+    setDirectoryBusy: directoryBusy,
     hooks: { directoryFlow: browserFlowSource, hostInfo, workspaceShortcuts: shortcutControls.state, shortcuts: ctx.shortcuts.catalog },
   })
   const pickerInjected = (): WorkspacePickerInjected => ({

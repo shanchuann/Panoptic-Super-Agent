@@ -108,6 +108,7 @@ export function apply(ctx: ClientContext): void {
   }, PlanReviewOpen))
   ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab', key: previewId, locale: NS,
+    inject: () => ({ retryRead: (address: string) => { ctx.resources.retryRead(address) } }),
   }, PlanPreview))
   ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: previewId,

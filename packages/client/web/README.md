@@ -25,7 +25,7 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
-The PCS boot page reveals the Panoptic Super wordmark and then its slogan while client plugins load. If startup is faster than the reveal, it paints the completed brand before switching to the app. Reduced-motion preferences show both immediately.
+The PCS boot page reveals the Panoptic Super wordmark and then its slogan while client plugins load. The animation takes 610 milliseconds under normal playback. If startup is faster than the reveal, it paints the completed brand before switching to the app. Reduced-motion preferences show both immediately.
 
 Use it when you assemble the browser application: `apps/web`'s Vite entry runs `new AppWebEntry(container).run()` against the mount point, and the boot page carries the user through activation. Ordinary browser callers pass no options. A pre-injected page transport is the default ahead of the `seams` override: when `globalThis.__DSH_TRANSPORT__` carries `loadBundle`, the module stage adopts it as the bundle transport and skips the immediate-tier HTTP prefetch; when it carries `resolveAsset`, the module stage adopts it as the resolver that maps each `require.asset` package-asset reference to a URL the page can load; while explicit `seams` still win (for example jsdom tests, where external `<script>` execution cannot reach the page context).
 

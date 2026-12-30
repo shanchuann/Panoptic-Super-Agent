@@ -241,6 +241,31 @@ Project lifecycle and the domain write queue own all mutations.
 
 ```ts cordis-catalog
 /**
+ * Resolve a project-bound access revision. Pausing blocks reads immediately, including during the write.
+ * @param project - Selected workspace.
+ * @returns An opaque revision while this project accepts memory operations.
+ */
+activeRevision(project: WorkspaceId): string | undefined
+
+/**
+ * Pause or resume explicit use under the deployment policy. In-flight fact writes must settle first.
+ * @param project - Selected workspace.
+ * @param owner - Current primary Session.
+ * @param revision - Choice last displayed to the owner.
+ * @param paused - New choice.
+ */
+async setPaused(project: WorkspaceId, owner: SessionId, revision: string, paused: boolean): Promise<void>
+
+/**
+ * Read a bounded page of owner-confirmed facts or the paused state, without exposing deleted excerpts.
+ * @param project - Selected workspace.
+ * @param owner - Current primary Session.
+ * @param start - Offset in stable identity order.
+ * @returns A comparison token covering this view and the owner's current choice.
+ */
+inspect(project: WorkspaceId, owner: SessionId, start: number): MemoryPage
+
+/**
  * Validate a proposed summary and quote before showing the confirmation.
  * @param summary - Proposed L2 fact.
  * @param quote - Exact supporting excerpt.
@@ -255,6 +280,15 @@ accepts(summary: string, quote: string): boolean
  * @returns A detached fact without raw source text.
  */
 async remember(project: WorkspaceId, input: MemoryInput): Promise<MemoryHit>
+
+/**
+ * Read every current, explicitly confirmed fact for one owner, independently of search limits.
+ * Refuse while a write is pending so a removal cannot race an older snapshot.
+ * @param project - The selected source project.
+ * @param owner - Its current primary Session.
+ * @returns Detached facts in stable identity order, including the approved source excerpts.
+ */
+exportFacts(project: WorkspaceId, owner: SessionId): MemoryFact[]
 
 /**
  * Search only the specified project. Every result names an L0 reference.

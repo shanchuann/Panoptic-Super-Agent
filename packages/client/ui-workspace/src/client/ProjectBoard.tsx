@@ -1,12 +1,13 @@
-/** Read-only project task board and artifact library. */
+/** Project task board, report decisions and artifact library. */
 import { useId, useState, type ReactNode } from 'react'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
-import { Button, IconListPenOutlineRegular, Modal, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, IconListPenOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import { boardColumns, type BoardCard, type buildProjectBoard } from './project-board.ts'
+import { formatTaskBlocker } from './project-graph-locales.ts'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
-import { ArtifactList, ProjectTaskDetails } from './ProjectTaskDetails.tsx'
+import { ArtifactList, ProjectTaskDetails, TaskDetailDialog, type ReadArtifact, type ReviewArtifact } from './ProjectTaskDetails.tsx'
 import type { ProjectView } from './stores.ts'
 import css from './ProjectBoard.module.css'
 import toolbar from './ProjectToolbar.module.css'
@@ -40,6 +41,7 @@ export function ProjectBoardLauncher({ wide, className, useWorkspaces, usePanelI
 
 function Card({ row, onOpen, t }: { row: BoardCard; onOpen: () => void; t: Translate }) {
   const { task, criteria, artifacts, evidenceCount, latestRun, durationSeconds } = row
+  const missing = task.missing?.map(value => formatTaskBlocker(value, t)).join(' · ')
   return <button type="button" className={css.card} data-project-task={task.id} data-task-state={task.status} onClick={onOpen}>
     <strong className={css.cardTitle}>{task.title}</strong>
     <span className={css.state}>{t(`taskStatus.${task.status}`)}</span>
@@ -52,9 +54,7 @@ function Card({ row, onOpen, t }: { row: BoardCard; onOpen: () => void; t: Trans
     {latestRun !== undefined && <span>
       {t(`runStatus.${latestRun.status}`)}{durationSeconds === undefined ? '' : ` · ${t('boardDuration', { seconds: durationSeconds })}`}
     </span>}
-    {task.missing !== undefined && task.missing.length > 0 && <span className={css.shortText} title={task.missing.join(' · ')}>
-      {task.missing.join(' · ')}
-    </span>}
+    {missing && <span className={css.shortText} title={missing}>{missing}</span>}
     {task.updatedAt !== undefined && <time dateTime={new Date(task.updatedAt).toISOString()}>
       {t('boardUpdated', { time: new Date(task.updatedAt).toLocaleString() })}
     </time>}
@@ -63,19 +63,22 @@ function Card({ row, onOpen, t }: { row: BoardCard; onOpen: () => void; t: Trans
 
 /**
  * Show the board from the canvas's current graph response.
- * @param props - Project, derived cards and read-only navigation.
- * @returns The board and its two read-only dialogs.
+ * @param props - Project, derived cards, navigation and local report actions.
+ * @returns The board with task and artifact dialogs.
  */
-export function ProjectBoard({ project, model, attentionCount, goal, loading, feedback, onBack, openRecord, t }: {
-  project: WorkspaceView
-  model: Board
-  attentionCount: number
-  goal?: string
-  loading: boolean
-  feedback?: ReactNode
-  onBack: () => void
-  openRecord: (position: number, seq?: number) => void
-} & PropsLocale<'projectGraph'>) {
+export function ProjectBoard({ project, model, attentionCount, goal, loading, feedback, onBack, openRecord,
+  readArtifact, reviewArtifact, t }: {
+    readArtifact?: ReadArtifact | undefined
+    reviewArtifact?: ReviewArtifact | undefined
+    project: WorkspaceView
+    model: Board
+    attentionCount: number
+    goal?: string
+    loading: boolean
+    feedback?: ReactNode
+    onBack: () => void
+    openRecord: (position: number, seq?: number) => void
+  } & PropsLocale<'projectGraph'>) {
   const id = useId()
   const [selected, setSelected] = useState<BoardCard['task']['id']>()
   const [library, setLibrary] = useState(false)
@@ -115,15 +118,18 @@ export function ProjectBoard({ project, model, attentionCount, goal, loading, fe
       </>}
       <p className={css.readOnly}>{t('boardReadOnly')}</p>
     </div>
-    <ProjectTaskDetails card={card} byTask={model.byTask} openRecord={openRecord} t={t} onClose={() => { setSelected(undefined) }} />
-    <Modal open={library} title={t('boardLibrary')} closeLabel={t('boardClose')} onClose={() => { setLibrary(false) }}>
-      <div className={css.details}>
-        {model.files.length === 0 && feedback ? feedback : model.files.length === 0 && <p>{t('boardLibraryEmpty')}</p>}
+    <ProjectTaskDetails card={card} byTask={model.byTask} feedback={feedback} openRecord={openRecord}
+      readArtifact={readArtifact} reviewArtifact={reviewArtifact} t={t}
+      onClose={() => { setSelected(undefined) }} />
+    <TaskDetailDialog title={library ? t('boardLibrary') : undefined} closeLabel={t('boardClose')} onClose={() => { setLibrary(false) }}>
+      {library && <>
+        {feedback}
+        {!feedback && model.files.length === 0 && <p>{t('boardLibraryEmpty')}</p>}
         {model.files.map(file => <section key={file.path}>
           <h3>{file.path}</h3>
-          <ArtifactList values={file.versions} showPath={false} t={t} />
+          <ArtifactList values={file.versions} showPath={false} readArtifact={readArtifact} reviewArtifact={reviewArtifact} t={t} />
         </section>)}
-      </div>
-    </Modal>
+      </>}
+    </TaskDetailDialog>
   </main>
 }

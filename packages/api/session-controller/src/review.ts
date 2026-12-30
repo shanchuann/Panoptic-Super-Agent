@@ -12,6 +12,7 @@ import {
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { WorkspaceChanges } from '@deepseek-ai/dsh-workspace-changes'
 import { z } from 'zod'
+import { sensitiveProjectContent as sensitive } from './project-content.ts'
 
 type Projects = WorkspaceRegistry['projects']
 type Task = ReturnType<Projects['listTasks']>[number]
@@ -35,11 +36,6 @@ const verification = z.strictObject({
 const common = 'You are an independent read-only PCS reviewer. No tools, actions or delegation. Respond only with strict JSON. No fences. Each text field at most 500 characters. Severity: blocker, major, minor or nit. Confidence: high, medium or low. '
 const findPrompt = common + 'Find at most two distinct, reproducible defects through your assigned lens. Cite the exact path and new line number in the supplied patch. If clean return {"findings":[]}. Shape: {"findings":[{"file":"...","line":1,"title":"...","severity":"major","confidence":"high","evidence":"...","impact":"...","suggestion":"..."}]}.'
 const verifyPrompt = common + 'Verify one claim independently using the patch and criteria. Reject false positives. Identify whether the changed lines introduce the issue. Supply concrete evidence. For a confirmed defect put the exact faulty expression including its operands from the cited line in cause. Omit return, braces and statement terminators. Omit cause if the bug is an omission. Verdict: confirmed, rejected or uncertain. Origin: introduced or pre-existing. Shape: {"verdict":"confirmed","origin":"introduced","severity":"major","confidence":"high","rationale":"..."}'
-
-function sensitive(text: string): boolean {
-  return /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-|gh[pousr]_|github_pat_)[\w-]{12,}|\bBearer\s+[\w.~+/-]{8,}/iu.test(text)
-    || /(?:api[_-]?key|password|access[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["'](?!\s*["'])[^"'\r\n]+["']/iu.test(text)
-}
 
 function digest(data: object): string {
   return createHash('sha256').update(JSON.stringify(data)).digest('hex')

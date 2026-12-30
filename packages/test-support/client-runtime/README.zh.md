@@ -27,6 +27,8 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
+`runtime.workspaces.retryList()` 记录用户主动重试工作区列表的请求。用 `runtime.workspaces.stub('retryList', handler)` 观察调用，通过 `runtime.workspaces.update` 设置列表的加载、失败和恢复状态。
+
 本包让浏览器功能测试拥有可挂载的真实运行时：创建测试台，声明你的功能所占用的 slot，挂载功能插件，渲染一个 slot，在局部视图上断言，然后 dispose（资源释放）——全程不存在生产逻辑的第二份实现。
 
 ### 搭建功能测试

@@ -23,13 +23,15 @@ import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { CredentialInfo, LlmNativeAuth, SettingsNamespaceView, SettingsPathOpView } from '@deepseek-ai/dsh-api-remotes/client'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
+import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import { Collapsible, CollapsibleContent, CollapsibleIndicator, CollapsibleTrigger, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import {
   DeepSeekModelsEditor, modelDrafts, validateDeepSeekModels,
 } from './DeepSeekModelsEditor.tsx'
 import type { DeepSeekModelsValidationFailure } from './DeepSeekModelsEditor.tsx'
 import { apiKeyFailure } from './apiKey.ts'
-import { isHttpUrl } from './base-url.ts'
+import { isHttpUrl, modelEndpoint, testModelEndpoint } from './base-url.ts'
+import { availableProjectModels, modelIds, ProjectModelFields, readProjectModels } from './ProjectModelFields.tsx'
 import { EditorFooter } from './EditorFooter.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
@@ -194,6 +196,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const { namespace, schema, settingsPath, operations, t } = props
   const [draft, setDraft] = useState<Record<string, unknown>>(() => draftAt(schema, namespace, settingsPath))
   const [keyDraft, setKeyDraft] = useState('')
+  const [testing, setTesting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [listBusy, setListBusy] = useState(false)
   const { onBusyChange } = props
@@ -211,7 +214,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const fallback = schema.getPath(namespace.value, settingsPath)
   const disabled = props.readOnly || busy
   const layout = layoutOf(namespace.ns)
-  const keyRef = refFor(schema, namespace, settingsPath, props.provider)
+  const originalRef = refFor(schema, namespace, settingsPath, props.provider)
   // The same schema read the create card makes, so the choices offered here
   // and there cannot drift apart: both come from the adapter's own `Config`.
   // Only the pi-ai layout has a per-route protocol for the read to find, and
@@ -265,7 +268,19 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   // What the form currently shows, which is what an interrogation must ask:
   // an edited-but-unsaved endpoint, and a key typed but not yet stored.
   const probeApi = stringAt(draft, 'api') ?? stringAt(fallback, 'api')
-  const probeBaseURL = endpointDraft ?? stringAt(fallback, 'baseURL')
+  const prior = committedOriginal ?? fallback
+  const previousEndpoint = stringAt(prior, 'baseURL') ?? stringAt(fallback, 'baseURL')
+  const previousApi = stringAt(prior, 'api') ?? stringAt(fallback, 'api')
+  const inheritedEndpoint = stringAt(schema.getPath(namespace.base, settingsPath), 'baseURL') ?? props.defaultBaseURL
+  const probeBaseURL = endpointDraft ?? (stringAt(prior, 'baseURL') ? inheritedEndpoint : stringAt(fallback, 'baseURL'))
+  const moved = layout === 'pi-ai' && (modelEndpoint(probeBaseURL ?? inheritedEndpoint) !== modelEndpoint(previousEndpoint ?? inheritedEndpoint)
+    || (probeApi ?? 'openai-completions') !== (previousApi ?? 'openai-completions'))
+  const boundRef = stringAt(prior, 'apiKeyEnv') ?? stringAt(fallback, 'apiKeyEnv')
+  const needsNewKey = moved && boundRef !== undefined && keyValue.length === 0
+  const inheritedTiers = readProjectModels(schema.getPath(namespace.base, [...settingsPath, 'projectModels']))
+  const projectModels = readProjectModels(schema.getPath(draft, ['projectModels']) ?? inheritedTiers)
+  const configuredModels = schema.getPath(draft, ['models']) ?? schema.getPath(namespace.base, [...settingsPath, 'models'])
+  const ids = modelIds(modelDrafts(configuredModels))
   const probe = {
     settingsNs: namespace.ns,
     // Naming the route lets an adapter that already describes it answer from
@@ -283,10 +298,17 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
    */
   const applyOnce = async (): Promise<string | undefined> => {
     const ns = namespace.ns
-    // A pi-ai profile names the conventional reference only when this page is
-    // about to store a key. Otherwise the provider keeps its native auth path.
-    const next = layout === 'pi-ai' && stringAt(draft, 'apiKeyEnv') === undefined
-      && stringAt(fallback, 'apiKeyEnv') === undefined && keyValue.length > 0
+    if (needsNewKey) return t('projectNewKey')
+    if (layout === 'pi-ai' && (props.declared === true || moved || projectModels !== undefined)
+      && (probeBaseURL || props.declared === true)) {
+      setTesting(true)
+      const connection = await testModelEndpoint(operations, probe, ids)
+      setTesting(false)
+      if (connection) return t(connection)
+    }
+    const keyRef = moved && boundRef
+      ? deriveKeyRef(props.provider + '-pcs-' + randomUUID()) : boundRef ?? originalRef
+    const next = layout === 'pi-ai' && keyValue.length > 0 && (moved || !boundRef)
       ? schema.setPath(draft, ['apiKeyEnv'], keyRef)
       : draft
     if (props.connectionOnly !== true) {
@@ -315,7 +337,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     if (ops.length > 0) {
       const written = await operations.writeSettings(ns, ops, expectedRevision)
       if (written.kind !== 'written') return written.kind === 'conflict' ? t('conflict') : written.message
-      setCommittedOriginal(schema.getPath(written.view.user, settingsPath))
+      setCommittedOriginal(next)
       setExpectedRevision(written.view.revision)
       setDraft(next)
     }
@@ -548,11 +570,17 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
                   reasoningLevels={reasoningLevels}
                   defaultInput={Array.isArray(defaultInput) ? defaultInput : undefined}
                   probe={probe}
-                  probeBlocked={endpointInvalid ? 'customBaseUrlInvalid' : keyFailure}
+                  probeBlocked={endpointInvalid ? 'customBaseUrlInvalid' : needsNewKey ? 'projectNewKey' : keyFailure}
                   operations={operations}
                   onBusyChange={setListBusy}
                 />
               )}
+            {family === 'pi-ai' && (ownsIdentity || modelsOverridden || inheritedTiers || projectModels)
+              ? <ProjectModelFields t={t} ids={ids} value={projectModels} disabled={disabled}
+                onChange={(value) => { setDraft(current => value || inheritedTiers
+                  ? schema.setPath(current, ['projectModels'], value ?? false)
+                  : schema.deletePath(current, ['projectModels'])) }} />
+              : null}
           </div>
         </ProviderAdvanced>}
       </>
@@ -574,7 +602,8 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       {layout === 'unknown'
         ? <p className={styles['advancedHint']}>{`${t('advancedHint')} (${namespace.ns})`}</p>
         : curatedFields(layout)}
-      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
+      {needsNewKey ? <p className={styles['notice']} role="status">{t('projectNewKey')}</p> : null}
+      {failure !== undefined ? <p className={styles['error']} role="alert">{failure}</p> : null}
       {props.connectionOnly === true || modelFailure === undefined
         ? null
         : (
@@ -585,13 +614,14 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       <EditorFooter
         t={t}
         busy={busy}
-        submitDisabled={disabled || layout === 'unknown'
+        submitDisabled={disabled || listBusy || layout === 'unknown' || needsNewKey
+          || !availableProjectModels(projectModels, ids)
           || (props.connectionOnly !== true && modelFailure !== undefined)
           || endpointInvalid
           || shownKeyFailure !== undefined
           || (props.credentialRequired === true && keyValue.length === 0)}
         submitLabelKey={props.submitLabelKey ?? 'apply'}
-        submitBusyLabelKey={props.submitBusyLabelKey ?? 'applying'}
+        submitBusyLabelKey={testing ? 'projectTesting' : props.submitBusyLabelKey ?? 'applying'}
         {...props.cancelLabelKey === undefined ? {} : { cancelLabelKey: props.cancelLabelKey }}
         onCancel={() => { props.onClose(false) }}
         onSubmit={() => { props.onSubmitCredential?.(); void apply() }}

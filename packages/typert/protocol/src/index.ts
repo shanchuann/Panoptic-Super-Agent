@@ -13,6 +13,7 @@ import type {
   TypertResourceReaders,
 } from './types.ts'
 
+export { remoteEventIdOf, TYPERT_REMOTE_EVENT_ID, type RemoteEventId } from './event-id.ts'
 export { RemoteError, remoteErrorOf } from './remote-error.ts'
 export { TYPERT_OWNED_VALUE, isTypertOwnedValue, typertOwnedValue } from './owned-value.ts'
 export type { TypertOwnedValue } from './owned-value.ts'

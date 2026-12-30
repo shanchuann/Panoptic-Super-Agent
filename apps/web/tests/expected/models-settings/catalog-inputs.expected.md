@@ -57,6 +57,8 @@
             - checkbox "图片" [checked]
             - text: 图片
           - button "添加模型"
+        - text: 按项目角色选择模型
+        - switch "按项目角色选择模型"
       - button "取消"
       - button "保存"
     - listitem:

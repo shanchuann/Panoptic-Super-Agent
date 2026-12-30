@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process'
+import { lstatSync, readFileSync } from 'node:fs'
 import { availableParallelism } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -70,8 +71,19 @@ function completeFrom(result: { readonly signal: NodeJS.Signals | null; readonly
   process.exitCode = result.status ?? 1
 }
 
+function needsTypedFix(args: readonly string[]): boolean {
+  if (!isFixInvocation(args) || args.includes('--type-aware') || !args.includes('.oxlintrc.staged.json')) return false
+  return args.some((path) => {
+    if (!/\.[cm]?tsx?$/iu.test(path) || !lstatSync(path, { throwIfNoEntry: false })?.isFile()) return false
+    // Syntax-only fixes cannot tell whether a type-aware rule still needs its directive.
+    return /(?:oxlint|eslint)-disable[^\r\n]*\btypescript\//u.test(readFileSync(path, 'utf8'))
+  })
+}
+
 function main(): void {
-  const invocation = resolveOxlintInvocation(process.argv.slice(2), process.env)
+  const args = process.argv.slice(2)
+  if (needsTypedFix(args)) args.unshift('--type-aware')
+  const invocation = resolveOxlintInvocation(args, process.env)
   if (!isFixInvocation(invocation.args)) {
     const result = spawnSync(process.execPath, [oxlintCli, ...invocation.args], {
       env: invocation.env,

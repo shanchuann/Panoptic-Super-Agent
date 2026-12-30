@@ -261,6 +261,8 @@ export interface WorkspaceProjectGraphPending {
 
 /** Project state projected onto the workspace graph. */
 export interface WorkspaceProjectGraph {
+  /** The owner's latest refusal still blocks this project's plan. No proposal text or approval is carried. */
+  readonly planDeclined?: true
   /** Present only on the local owner's connection when collaboration is enabled. */
   readonly room?: ProjectRoomView
   readonly revision?: number
@@ -293,10 +295,16 @@ export interface WorkspaceProjectGraph {
     readonly sha256: string
     readonly bytes?: number
     readonly status: ProjectArtifactStatus
+    /** Primary Session result that checked the latest report after its write. */
+    readonly deliveryReadSeq?: number
+    /** An owner decision still to be acknowledged after reconnecting. */
+    readonly deliveryPending?: true
   }[]
   /** Standard automatic review rounds, newest first. */
   readonly reviews?: readonly WorkspaceProjectGraphReview[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
   readonly pending: readonly WorkspaceProjectGraphPending[]
   readonly recovery?: WorkspaceProjectRecovery
+  /** A local transfer whose result still needs owner review. Never includes imported text or an authorization. */
+  readonly historyReview?: { readonly action: 'import' | 'remove'; readonly at: number }
 }

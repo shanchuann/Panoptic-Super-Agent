@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for ADR-0009-event-driven-runtime.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0009-event-driven-runtime.md
+/adr-0009-event-driven-runtime-and-watchdog:
+  en: b138582daacc32e3
+  zh: 5eb4690c9bd2998a
+/adr-0009-event-driven-runtime-and-watchdog/background:
+  en: 06d8180746aa567b
+  zh: a3ada98fe6321eb5
+/adr-0009-event-driven-runtime-and-watchdog/decision:
+  en: a15c7c13f167e5ac
+  zh: 63bcc2ef60c2f344
+/adr-0009-event-driven-runtime-and-watchdog/decision/d1-trigger-service:
+  en: 8f2fff299330ab1a
+  zh: 5ecc9ad020a4b0fa
+/adr-0009-event-driven-runtime-and-watchdog/decision/d2-router-and-worker-layers:
+  en: 6b3925dc55404277
+  zh: ec051b0c063c9991
+/adr-0009-event-driven-runtime-and-watchdog/decision/d3-subscriptions-and-direct-delivery:
+  en: 59d117597ec93c51
+  zh: 8aa6f0356856133e
+/adr-0009-event-driven-runtime-and-watchdog/decision/d4-full-duplex-communication:
+  en: 457072c81060a00a
+  zh: 9bf824f9f6a80725
+/adr-0009-event-driven-runtime-and-watchdog/decision/d5-watchdog:
+  en: 093921279b7628d4
+  zh: 93101739facb40a4
+/adr-0009-event-driven-runtime-and-watchdog/decision/d6-separate-storage-and-execution-reserved:
+  en: 2f950549423a6c36
+  zh: 478f4d464306d30e
+/adr-0009-event-driven-runtime-and-watchdog/decision/d7-security-boundaries:
+  en: 5e672c3c189945f5
+  zh: 21cb9c8102575c54
+/adr-0009-event-driven-runtime-and-watchdog/alternatives-considered:
+  en: 1c3581d4040585c2
+  zh: 60b532849cfd1775
+/adr-0009-event-driven-runtime-and-watchdog/consequences-and-risks:
+  en: 29d829560c573b7b
+  zh: 346ad9df59719579

@@ -17,6 +17,7 @@
 // settings unsets reach the wire.
 import { assertModelInputLayout } from './model-input-layout.ts'
 import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { Browser, Page, Request, Route } from 'playwright'
@@ -44,8 +45,30 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
   let browser: Browser
   let page: Page
   let tripwire: ReturnType<typeof watchConsole>
+  let endpoint: string
+  let currentRef: string
+  const checks: Array<{ path: string; replacement: boolean }> = []
+  const listing = createServer((request, response) => {
+    const path = request.url ?? ''
+    checks.push({ path, replacement: request.headers.authorization === 'Bearer new-test-value'
+      || request.headers['x-api-key'] === 'new-test-value' })
+    if (path.startsWith('/refused')) {
+      response.writeHead(401)
+      response.end('untrusted account details')
+      return
+    }
+    response.setHeader('Content-Type', 'application/json')
+    response.end(JSON.stringify({ data: ['acme-large', 'order-second', 'order-third', 'MiniMax-M2.7'].map(id => ({ id })) }))
+  })
 
   beforeAll(async () => {
+    await new Promise<void>((resolve, reject) => {
+      listing.once('error', reject)
+      listing.listen(0, '127.0.0.1', resolve)
+    })
+    const address = listing.address()
+    if (!address || typeof address === 'string') throw new Error('Missing local model server address')
+    endpoint = 'http://127.0.0.1:' + String(address.port)
     vi.stubEnv('OPENAI_API_KEY', 'models-settings-test-key')
     scaffold = await launchWebScaffold({})
     browser = await chromium.launch()
@@ -84,6 +107,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
 
   afterAll(async () => {
     vi.unstubAllEnvs()
+    await new Promise<void>((resolve) => { listing.close(() => { resolve() }) })
     await browser?.close()
     await scaffold?.close()
   })
@@ -217,7 +241,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await page.content()).not.toContain('sk-e2e-minimax')
   }, 60_000)
 
-  it('saves the visible Base URL alongside the existing credential reference', async () => {
+  it('checks a moved endpoint before storing a separate credential reference', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-customized'))
     const dialog = page.getByRole('dialog', { name: '设置' })
     await dialog.getByRole('button', { name: '编辑 minimax-cn' }).click()
@@ -226,15 +250,26 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     expect(await dialog.textContent()).not.toMatch(/oauth/i)
     const url = dialog.getByLabel('API 地址')
     await url.waitFor({ timeout: 10_000 })
-    await url.fill('https://gateway.minimax.example/v1')
-    await dialog.getByRole('button', { name: '保存', exact: true }).click()
-    // The editor closes back to the row; the endpoint write merged into the
-    // stored profile beside the reference.
+    const save = dialog.getByRole('button', { name: '保存', exact: true })
+    const patch = join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml')
+    const before = await readFile(patch, 'utf8')
+    await url.fill(endpoint + '/refused')
+    expect(await save.isDisabled()).toBe(true)
+    await dialog.getByRole('textbox', { name: 'API 密钥', exact: true }).fill('new-test-value')
+    await save.click()
+    await dialog.getByText('连接失败，请检查地址、协议和 API 密钥后重试。').waitFor({ timeout: 10_000 })
+    expect(await dialog.textContent()).not.toContain('untrusted account details')
+    expect(await readFile(patch, 'utf8')).toBe(before)
+    await url.fill(endpoint + '/minimax/v1')
+    await save.click()
     await expect.poll(async () => dialog.getByLabel('API 地址').count(), { timeout: 10_000 }).toBe(0)
     await dialog.getByText('已保存 minimax-cn。', { exact: true }).waitFor({ timeout: 10_000 })
     const document = await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')
-    expect(document).toContain('baseURL: https://gateway.minimax.example/v1')
-    expect(document).toContain('apiKeyEnv: MINIMAX_CN_API_KEY')
+    expect(document).toContain('baseURL: ' + endpoint + '/minimax/v1')
+    currentRef = /apiKeyEnv: (MINIMAX_CN_PCS_[A-F0-9_]+_API_KEY)/u.exec(document)?.[1] ?? ''
+    expect(currentRef).not.toBe('')
+    expect(document).not.toContain('new-test-value')
+    expect(checks.slice(-2).every(item => item.replacement)).toBe(true)
     const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
     await compareOrRefreshGolden(CONFIGURED_EXPECTED, snapshot, MODE)
     expect(tripwire.pageErrors).toEqual([])
@@ -300,7 +335,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     const custom = dialog.getByRole('tabpanel', { name: '自定义模型 API' })
     await custom.getByLabel('Provider ID').fill('acme-gateway')
     await custom.getByLabel('显示名称').fill('Acme Gateway')
-    await custom.getByLabel('API 地址').fill('https://gateway.acme.example/v1')
+    await custom.getByLabel('API 地址').fill(endpoint + '/acme/v1')
     // No provider-scoped reasoning control: effort is a per-model capability
     // and the models under one provider disagree about it, so each model row
     // declares its own levels instead.
@@ -361,7 +396,9 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       .toEqual(['off', 'low', 'high'])
     expect(await reasoning.getByLabel('high API 参数值').inputValue()).toBe('high')
     await assertModelInputLayout(page, dialog)
-    const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd)
+    const snapshot = await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd, {
+      replacements: [[endpoint, '<listing-server>']],
+    })
     await compareOrRefreshGolden(DECLARED_EDIT_EXPECTED, snapshot, MODE)
 
     await protocol.selectOption('anthropic-messages')
@@ -465,7 +502,9 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       expect(await inputs.getByRole('checkbox', { name: '文本' }).isChecked()).toBe(false)
       expect(await inputs.getByRole('checkbox', { name: '图片' }).isDisabled()).toBe(true)
       await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'image-only.expected.md'),
-        await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd), MODE)
+        await captureStableAria(page, '[role="dialog"]', scaffold.workspaceCwd, {
+          replacements: [[endpoint, '<listing-server>']],
+        }), MODE)
       await dialog.getByRole('button', { name: '取消', exact: true }).click()
     } finally {
       releaseAll()
@@ -592,7 +631,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
         { id: 'order-third', name: 'order-third' },
         { id: 'acme-large', input: ['image'], reasoningEfforts: { off: null, low: 'low', high: 'deep' } },
       ] },
-      'minimax-cn': { apiKeyEnv: 'MINIMAX_CN_API_KEY', baseURL: 'https://gateway.minimax.example/v1' },
+      'minimax-cn': { apiKeyEnv: currentRef, baseURL: endpoint + '/minimax/v1' },
     } })
     await edit.click()
     await dialog.getByText('自定义设置').click()
@@ -665,6 +704,47 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     }, 60_000,
   )
 
+  it('round trips project roles and a fallback through the Web editor without changing the provider credential', async () => {
+    const dialog = page.getByRole('dialog', { name: '设置' })
+    const edit = dialog.getByRole('button', { name: '编辑 Acme 网关 (acme-gateway)' })
+    const enable = dialog.getByRole('switch', { name: '按项目角色选择模型' })
+    const save = dialog.getByRole('button', { name: '保存', exact: true })
+    const open = async () => {
+      await edit.click()
+      await dialog.getByText('自定义设置').click()
+      await enable.waitFor({ timeout: 10_000 })
+    }
+    const roleModel = (role: 'lead' | 'builder' | 'writer') => scaffold.ctx.llm.resolve({
+      provider: 'acme-gateway', role, maxSteps: 4, durationMs: 5000,
+    })
+    const config = join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml')
+    const before = await readFile(config, 'utf8')
+    expect(roleModel('lead')).toBeUndefined()
+    await open()
+    expect(await enable.getAttribute('aria-checked')).toBe('false')
+    await enable.focus()
+    await page.keyboard.press('Space')
+    await dialog.getByLabel('强档', { exact: true }).selectOption('order-third')
+    await dialog.getByLabel('中档', { exact: true }).selectOption('order-second')
+    await dialog.getByLabel('经济档', { exact: true }).selectOption('order-second')
+    await dialog.getByLabel('备用模型 1', { exact: true }).selectOption('order-third')
+    await save.click()
+    await enable.waitFor({ state: 'detached', timeout: 10_000 })
+    await expect.poll(() => roleModel('lead')?.model).toBe('order-third')
+    expect(roleModel('builder')).toMatchObject({ tier: 'medium', model: 'order-second' })
+    expect(roleModel('writer')).toMatchObject({ tier: 'cheap', model: 'order-second', fallback: [{ model: 'order-third' }] })
+    await open()
+    expect(await enable.getAttribute('aria-checked')).toBe('true')
+    expect(await dialog.getByLabel('强档', { exact: true }).inputValue()).toBe('order-third')
+    expect(await dialog.getByLabel('备用模型 1', { exact: true }).inputValue()).toBe('order-third')
+    await enable.click()
+    await save.click()
+    await enable.waitFor({ state: 'detached', timeout: 10_000 })
+    await expect.poll(() => roleModel('writer')).toBeUndefined()
+    expect(await readFile(config, 'utf8')).toBe(before)
+    expect(tripwire.pageErrors).toEqual([])
+  }, 60_000)
+
   it('confirms an identified provider deletion before removing its profile and key', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-delete'))
     expect(await readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8')).not.toContain('openai:')
@@ -688,8 +768,9 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
       async () => readFile(join(scaffold.harnessHome, 'profiles', 'scaffold', 'cordis.patch.yml'), 'utf8'),
       { timeout: 10_000 },
     ).not.toContain('minimax-cn:')
-    expect(await readFile(join(scaffold.harnessHome, '.credentials.yaml'), 'utf8'))
-      .not.toContain('MINIMAX_CN_API_KEY')
+    const credentials = await readFile(join(scaffold.harnessHome, '.credentials.yaml'), 'utf8')
+    expect(credentials).not.toContain(currentRef)
+    expect(credentials).toContain('MINIMAX_CN_API_KEY: sk-e2e-minimax')
     await expect.poll(
       async () => page.getByRole('dialog', { name: '删除 minimax-cn？' }).count(),
       { timeout: 10_000 },

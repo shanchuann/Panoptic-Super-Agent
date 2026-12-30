@@ -56,6 +56,8 @@ Two fields: the database path and the journal mode. `:memory:` opens an in-proce
 
 Missing directories and database files are created owner-only (`0o700`/`0o600`); an existing database keeps its modes. A unit whose stored format version differs from its descriptor rejects `version-mismatch`, and a database stamped with a physical layout version other than the current one rejects outright — no migration, pre-release stance. Failures carry stable `StorageError` codes (`version-mismatch`, `malformed-medium`, `unknown-state`, `closed`); single-record writes and committed batches are durable once resolved. A batch that cannot open or roll back its transaction rejects with `unknown-state`, after which every later operation except `close()` rejects, and calls after close reject `closed`.
 
+`previewSqliteUnit` accepts a verified closed backup of a single-table unit without a journal. It checks the physical version, table layout, unit version and database integrity before passing records to the domain reader. Never use it with an active database.
+
 -----
 
 <a id="understand-the-implementation"></a>

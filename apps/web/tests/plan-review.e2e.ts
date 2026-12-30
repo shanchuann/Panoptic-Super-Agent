@@ -13,7 +13,8 @@ import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
 import type { Browser, ConsoleMessage, Page } from 'playwright'
 import { chromium } from 'playwright'
-import { afterAll, beforeAll, describe, expect, it, onTestFailed } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished } from 'vitest'
+import { observeProjectView } from './release-view-evidence.ts'
 import { deriveReplayScript, parseSessionLog } from '@deepseek-ai/dsh-llm-replay'
 import type { SessionEvent } from '@deepseek-ai/dsh-session'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
@@ -25,7 +26,9 @@ import {
 import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/plan-review', import.meta.url))
-const FIXTURE = join(SNAPSHOT_DIR, 'session.v3.jsonl')
+// Windows contributes one model-visible sandbox diagnosis skill. Keep both full event sequences.
+const WINDOWS_DIR = fileURLToPath(new URL('../../../snapshots/web/plan-review-pwsh', import.meta.url))
+const FIXTURE = process.platform === 'win32' ? join(WINDOWS_DIR, 'session.v4.jsonl') : join(SNAPSHOT_DIR, 'session.v3.jsonl')
 // The waiting golden owns the decision card; the approved golden owns the
 // transcript the approval leaves behind — the state the card cannot see.
 const REVIEW_EXPECTED = join(SNAPSHOT_DIR, 'review.expected.md')
@@ -266,6 +269,7 @@ describe('web e2e: plan review takeover round trip', () => {
   }, 60_000)
 
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
+    await assertFixtureInventory(WINDOWS_DIR, ['session.v4.jsonl'])
     await assertFixtureInventory(SNAPSHOT_DIR, [
       'session.v3.jsonl', 'review.expected.md', 'sidebar.expected.md', 'preview.expected.md',
       'approved.expected.md', 'approved-expanded.expected.md',
@@ -396,6 +400,94 @@ describe.skipIf(MODE === 'record')('web e2e: pending plan review across Sidebar 
     })
   })
 })
+
+/** Let the sidebar start a real Session read, withholding its first response from this page only. */
+async function interruptPlanRead(page: Page) {
+  let armed = false
+  let requests = 0
+  let interrupt: (() => void) | undefined
+  await page.routeWebSocket('**/api/remote.mux', (client) => {
+    const server = client.connectToServer()
+    let held: string | undefined
+    client.onMessage((message) => {
+      if (armed && typeof message === 'string') {
+        const frame = JSON.parse(message) as { type: string; streamId: string; endpoint?: string }
+        if (frame.type === 'open' && frame.endpoint === 'session/follow' && ++requests === 1) held = frame.streamId
+      }
+      server.send(message)
+    })
+    server.onMessage((message) => {
+      if (held !== undefined && typeof message === 'string') {
+        const frame = JSON.parse(message) as { type: string; streamId: string; value?: { type?: string } }
+        if (frame.streamId === held && frame.type === 'item' && frame.value?.type === 'snapshot') {
+          const streamId = held
+          held = undefined
+          interrupt = () => {
+            server.send(JSON.stringify({ type: 'cancel', streamId }))
+            client.send(JSON.stringify({ type: 'error', streamId,
+              error: { code: 'gateway/internal', message: 'Private plan diagnostic', details: {} } }))
+          }
+          return
+        }
+      }
+      client.send(message)
+    })
+  })
+  return {
+    arm: () => { armed = true },
+    count: () => requests,
+    fail: async () => {
+      await expect.poll(() => interrupt !== undefined).toBe(true)
+      interrupt?.()
+    },
+  }
+}
+
+it.skipIf(MODE === 'record')('leaves a loading plan and retries the failed read without sending a decision', async () => {
+  const host = await launchWebScaffold({})
+  onTestFinished(() => host.close())
+  const session = await seedSession(host, await readFile(FIXTURE, 'utf8'), 'plan-retry')
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 900)
+  page.setDefaultTimeout(9000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const { capture, finish } = observeProjectView(page, 'intake-preview')
+  const read = await interruptPlanRead(page)
+  await page.goto(host.authenticatedUrl)
+  const group = page.locator('[data-row-key^="workspace:"]').first()
+  await group.waitFor()
+  if (await group.getAttribute('aria-expanded') !== 'true') await group.click()
+  await page.locator(`[data-row-key="session:${session}"]`).click()
+  const card = page.locator('[data-plan-card]')
+  await card.waitFor()
+  using original = await host.ctx.sessionQuery.observeSession(session)
+  const eventCount = original.events.length
+  read.arm()
+  await card.press('Enter')
+  const loading = page.getByText('Loading plan…', { exact: true })
+  await capture('UI3-2', loading, [group])
+  await page.locator('[data-sidebar-right-toggle]').press('Enter')
+  await loading.waitFor({ state: 'hidden' })
+  await card.press('Enter')
+  await loading.waitFor()
+  await read.fail()
+  const warning = page.getByRole('status').filter({ hasText: 'Could not load plan' })
+  await warning.waitFor()
+  expect(await warning.innerText()).not.toContain('Private plan diagnostic')
+  await capture('UI3-3', warning.getByText('Session history is unavailable'), [group])
+  await page.getByRole('button', { name: 'Retry', exact: true }).press('Enter')
+  const preview = page.locator('[data-plan-preview]')
+  await preview.waitFor()
+  expect(await preview.getByRole('heading', { level: 1 }).textContent()).toContain('--greeting')
+  expect(await preview.getAttribute('data-plan-preview')).toBe(await card.getAttribute('data-plan-card'))
+  expect(read.count()).toBe(2)
+  expect(await warning.count()).toBe(0)
+  using current = await host.ctx.sessionQuery.observeSession(session)
+  expect(current.events).toHaveLength(eventCount)
+  finish()
+}, 75_000)
 
 describe('web e2e: dismissed plan history', () => {
   it.skipIf(MODE === 'record')('reopens the permanent plan card after dismissing its review', async () => {

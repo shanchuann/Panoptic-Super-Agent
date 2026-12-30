@@ -32,6 +32,26 @@ function fail(message: string, code: string): () => never {
 }
 
 describe('agent/request-error', () => {
+  it('reselects on a fresh step without admitting the failed request input twice', async () => {
+    const adapter = new MockAdapter([fail('busy', 'RATE_LIMIT'), textResponse('ok')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('reselect'), { provider: 'mock', model: 'first' })
+    const models: string[] = []
+    ctx.on('agent/pre-step', async ({ step, modelSelection }, next) => {
+      models.push(String(step) + '/' + modelSelection.model)
+      return next()
+    })
+    ctx.on('agent/request-error', async () => ({ kind: 'reselect', selection: { provider: 'mock', model: 'second' } }))
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'once' }], source: { kind: 'user' } }))
+    await agent.whenIdle()
+    expect(models).toEqual(['1/first', '2/second'])
+    expect(adapter.requests.map(request => request.model)).toEqual(['first', 'second'])
+    for (const request of adapter.requests) {
+      expect(request.messages.filter(m => m.role === 'user' && m.source?.kind === 'user')).toHaveLength(1)
+    }
+    await ctx.fiber.dispose()
+  })
+
   it('does not offer middleware failures to request recovery', async () => {
     const adapter = new MockAdapter([textResponse('unused')])
     const ctx = await harness(adapter)

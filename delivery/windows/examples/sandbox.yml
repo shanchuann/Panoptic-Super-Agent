@@ -1,0 +1,15 @@
+# For a new isolated profile only. Host enforcement is checked at execution.
+# 仅供新建的隔离配置使用。仍需在执行时检查完整隔离。
+- id: sandbox-policy
+  config:
+    mode: read-only
+- id: approval
+  config:
+    policy: ask
+- id: permission
+  config:
+    defaultPreset: read-only
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask

@@ -1,0 +1,30 @@
+# Example only. The reserved address is not a provider. Never give it a credential.
+# 以下为示例。占位地址不可用于真实请求，不要为其添加凭据。
+- id: llm-pi-ai
+  config:
+    providers:
+      example-role-route:
+        displayName: Example roles
+        api: openai-completions
+        baseURL: https://provider.invalid/v1
+        timeoutMs: 60000
+        models:
+          - id: example-strong
+            input: [text]
+          - id: example-medium
+            input: [text]
+          - id: example-cheap
+            input: [text]
+        projectModels:
+          strong: example-strong
+          medium: example-medium
+          cheap: example-cheap
+          roles:
+            lead: strong
+            builder: medium
+            researcher: cheap
+            writer: cheap
+            verifier: strong
+          fallback: []
+          tools: true
+          cache: false

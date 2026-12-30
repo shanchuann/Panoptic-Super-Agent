@@ -56,6 +56,16 @@ Examples:
   pcs acp --help                            show the ACP adapter’s flags and help
   pcs web --help                            the web app's own flags and help
   pcs plugin --profile tui add <package>    install a plugin into the tui profile
+  pcs --data inspect                        inventory a stopped PCS home
+  pcs --data check-install                  check a local Windows Web package against its manifest
+  pcs --data example <new-directory>        create a project with two sample CSV tables
+  pcs --data check-example <directory>      reconcile the two sample inputs without running project code
+  pcs --data backup <new-directory>         copy local records without settings or credentials
+  pcs --data verify <snapshot>              check a local backup against its manifest
+  pcs --data preflight <snapshot>           check project records and Session upgrades for default Web storage
+    [--session-compression none|zstd]       require the encoding selected for the target Web profile
+  pcs --data restore <snapshot> <new-home>  restore to a new directory with the same version
+  pcs --data diagnose <new-file>            write counts and versions without content or paths
 
 ```
 

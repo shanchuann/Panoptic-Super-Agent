@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
+  appTestPluginDependencyErrors,
   bundleManifestPaths,
   bundlePluginDependencyErrors,
   exclusivePlaneRowIds,
@@ -101,6 +102,27 @@ describe('workspace Bundle discovery and product dependency closures', () => {
     ])).toEqual([
       `${file}: @deepseek-ai/dsh-missing-plugin must be declared in ${manifestPath} dependencies or optionalDependencies`,
     ])
+  })
+})
+
+describe('CLI profile test dependencies', () => {
+  it('requires the shared ACP patch and local overlays to resolve from the test app', () => {
+    const shared = 'snapshots/acp/escalation-approved/cordis.yml'
+    const overlay = 'apps/cli/tests/profiles/acp/tests/fixtures/control-surface/cordis.yml'
+    const references = [
+      { file: shared, name: '@deepseek-ai/dsh-acp' },
+      { file: overlay, name: '@deepseek-ai/dsh-sandbox-policy' },
+      { file: 'packages/other/fixture/tests/cordis.yml', name: '@deepseek-ai/dsh-other' },
+    ]
+    const owner = 'apps/cli/package.json dependencies or devDependencies'
+    expect(appTestPluginDependencyErrors({}, references)).toEqual([
+      shared + ': @deepseek-ai/dsh-acp must be declared in ' + owner,
+      overlay + ': @deepseek-ai/dsh-sandbox-policy must be declared in ' + owner,
+    ])
+    expect(appTestPluginDependencyErrors({
+      dependencies: { '@deepseek-ai/dsh-acp': 'workspace:*' },
+      devDependencies: { '@deepseek-ai/dsh-sandbox-policy': 'workspace:*' },
+    }, references)).toEqual([])
   })
 })
 

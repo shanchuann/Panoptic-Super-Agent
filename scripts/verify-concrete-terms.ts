@@ -1,6 +1,7 @@
 /** Reject one ambiguous origin label from maintained tracked files. */
 
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { lstatSync, readFileSync, readlinkSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -9,6 +10,35 @@ import { historicalSchemaRegion } from './historical-schema-region.ts'
 const root = resolve(import.meta.dirname, '..')
 const blockedTerm = 'prove' + 'nance'
 const excludedPrefixes = ['vendor/', '.agents/notes/archived/'] as const
+
+// These four original reports quote the old checker's own diagnostic verbatim.
+const historical = new Map([
+  ['.ome/evidence/C-002c/m3-doc-sync-retry.txt', { line: 174, sha256: '6f271114cd0fab6ba3151616697d7f079111e84d88fd127f5526f1ea52026b44' }],
+  ['.ome/evidence/C-002c/m4-doc-sync-final.txt', { line: 161, sha256: 'd7d930fc68ca1e0672ffe8e9fb60cb55f4d13b47122c42f87c7014acfc28a393' }],
+  ['.ome/evidence/C-002c/m4-doc-sync-retry-2.txt', { line: 143, sha256: '044fe3705961a47327e747d3b352b104457d679fd49db4a9fc93ed3c3dc563c4' }],
+  ['.ome/evidence/U-004/logs/09-doc-sync.txt', { line: 244, sha256: 'ac4d4604cd62b632016b7c3802c44b6a1b03043c8d902e132414605a04e6407a' }],
+])
+const previousWarning = `verify-concrete-terms: ${blockedTerm} is forbidden; name the exact source, field, identity, or evidence:`
+
+function historicalLine(file: string, source: string): number | undefined {
+  const entry = historical.get(file)
+  if (entry && createHash('sha256').update(source).digest('hex') === entry.sha256
+    && source.split('\n')[entry.line - 1] === previousWarning) return entry.line
+  return undefined
+}
+
+/**
+ * Reject missing or edited reports even when the change removed the quoted diagnostic.
+ * @param read - Read a tracked file without following links, or return undefined when absent.
+ */
+export function checkHistoricalTermReports(read: (file: string) => string | undefined): void {
+  for (const file of historical.keys()) {
+    const source = read(file)
+    if (source === undefined || historicalLine(file, source) === undefined) {
+      throw new Error('verify-concrete-terms: historical report missing or changed: ' + file)
+    }
+  }
+}
 
 /** One blocked term occurrence in a tracked path or text line. */
 export interface ConcreteTermViolation {
@@ -34,7 +64,7 @@ function containsBlockedTerm(value: string): boolean {
  * Find the blocked term in one maintained tracked file.
  * @param file - repository-relative tracked path.
  * @param source - text contents or symlink target.
- * @returns violations outside vendored sources, frozen Agent Notes, historical schemas and their checked generated regions.
+ * @returns Violations in maintained text, excluding checked historical schema regions and exact archived checker messages.
  */
 export function findConcreteTermViolations(file: string, source: string): ConcreteTermViolation[] {
   if (isExcluded(file)) return []
@@ -42,7 +72,9 @@ export function findConcreteTermViolations(file: string, source: string): Concre
   if (containsBlockedTerm(file)) violations.push({ file, line: null })
   const lines = source.split(/\r?\n/u)
   const schemaRegion = historicalSchemaRegion(file, source)
+  const captured = historicalLine(file, source)
   for (const [index, line] of lines.entries()) {
+    if (index + 1 === captured) continue
     if (schemaRegion !== undefined && index >= schemaRegion[0] && index < schemaRegion[1]) continue
     if (containsBlockedTerm(line)) violations.push({ file, line: index + 1 })
   }
@@ -79,7 +111,9 @@ export function readTrackedSource(repoRoot: string, file: string): string | unde
 
 function scanRepository(repoRoot: string): ConcreteTermViolation[] {
   const violations: ConcreteTermViolation[] = []
-  for (const file of trackedFiles(repoRoot)) {
+  const files = trackedFiles(repoRoot)
+  checkHistoricalTermReports(file => files.includes(file) ? readTrackedSource(repoRoot, file) : undefined)
+  for (const file of files) {
     const source = readTrackedSource(repoRoot, file)
     if (source === undefined) continue
     violations.push(...findConcreteTermViolations(file, source))
@@ -92,9 +126,9 @@ const isMain = invokedPath !== undefined && import.meta.url === pathToFileURL(re
 if (isMain) {
   const violations = scanRepository(root)
   if (violations.length === 0) {
-    console.log(`verify-concrete-terms: maintained tracked files contain no ${blockedTerm}.`)
+    console.log('verify-concrete-terms: maintained text and historical reports checked.')
   } else {
-    console.error(`verify-concrete-terms: ${blockedTerm} is forbidden; name the exact source, field, identity, or evidence:`)
+    console.error('verify-concrete-terms: replace the ambiguous origin label with the exact source, field, identity or evidence.')
     for (const violation of violations) {
       console.error(violation.line === null
         ? `  ${violation.file} (path)`

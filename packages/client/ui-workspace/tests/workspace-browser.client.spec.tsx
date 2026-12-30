@@ -2405,7 +2405,9 @@ describe('WorkspaceBrowser', () => {
     const dialog = screen.getByRole('dialog', { name: '删除工作区' })
     expect(dialog.textContent).toContain('将把“Alpha”从工作区列表中移除')
     expect(dialog.textContent).toContain('文件夹与会话记录会保留')
-    expect(dialog.textContent).toContain('其会话将显示在“未分组”下')
+    expect(dialog.textContent).toContain('项目主会话及其子会话将隐藏')
+    expect(dialog.textContent).toContain('其他会话将显示在“未分组”下')
+    expect(dialog.textContent).toContain('项目记忆')
 
     const confirm = screen.getByRole<HTMLButtonElement>('button', { name: '删除工作区' })
     fireEvent.click(confirm)
@@ -2429,6 +2431,9 @@ describe('WorkspaceBrowser', () => {
 
   it('keeps the delete dialog open on failure and allows retry or cancellation', async () => {
     const deleteWorkspace = vi.fn()
+      .mockRejectedValueOnce(Object.assign(new Error('Host detail'), {
+        name: 'WorkspaceDeleteError', rpcError: { code: 'workspace/session-active' },
+      }))
       .mockRejectedValueOnce(new Error('storage unavailable'))
       .mockRejectedValueOnce('denied')
     mount({
@@ -2437,6 +2442,9 @@ describe('WorkspaceBrowser', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: '工作区“Alpha”的操作' }))
     fireEvent.click(screen.getByRole('menuitem', { name: '删除工作区' }))
+    fireEvent.click(screen.getByRole('button', { name: '删除工作区' }))
+    await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('项目仍在运行。请先停止活动任务，再删除工作区。') })
+    expect(screen.getByRole('dialog', { name: '删除工作区' })).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '删除工作区' }))
     await waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('storage unavailable') })
     expect(screen.getByRole('dialog', { name: '删除工作区' })).toBeTruthy()

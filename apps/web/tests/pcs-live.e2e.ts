@@ -24,6 +24,88 @@ async function bootLive() {
   return host
 }
 
+it.runIf(live)('records a real project request through the existing Web credential and role tiers', async () => {
+  const before = await stat(store)
+  const host = await launchWebScaffold({ panoptic: true, livePcsGo: 'tiers' })
+  onTestFinished(async () => {
+    await host.close()
+    expect((await stat(store)).mtimeMs).toBe(before.mtimeMs)
+  })
+  const { ctx, workspaceCwd } = host
+  const { id } = await ctx.workspaceRegistry.create(workspaceCwd)
+  const { sessionId } = await ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const route = ctx.llm.resolve({ provider: selection.provider, role: 'lead', maxSteps: 1, durationMs: 90_000 })
+  expect(route).toMatchObject({ ...selection, tier: 'strong' })
+  ctx.effect(() => ctx.on('tools/pre-execute', async () => ({
+    kind: 'deny', reason: 'No tools are available for this model connection check.',
+  }), { prepend: true }))
+  const done = host.whenTurnSettled(120_000, sessionId)
+  await Promise.all([done, ctx.sessionController.prompt({
+    sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
+    content: [{ type: 'text', text: 'What is the sum of 20 and 22? Reply with only the number. Use no tools.' }],
+  }, AbortSignal.timeout(110_000))])
+  await ctx.agents.get(sessionId)!.whenIdle()
+  using log = await ctx.sessionQuery.observeSession(sessionId, { projectionMode: 'none' })
+  const reply = log.events.findLast(event => event.type === 'assistant/message')
+  expect(log.events.some(event => event.type === 'tool/call')).toBe(false)
+  expect(reply?.data.message.content.some(block => block.type === 'text' && block.text.trim() === '42')).toBe(true)
+  const events = ctx.workspaceRegistry.projects.readProject(id)?.audit.flatMap(row =>
+    row.model?.kind === 'request' ? [row.model] : []) ?? []
+  expect(events).toHaveLength(1)
+  const [event] = events
+  if (!event) throw new Error('The project did not record the request')
+  expect(event).toMatchObject({ ...selection, sessionId, role: 'lead', outcome: 'completed', turn: 1, step: 1, attempt: 1 })
+  expect(event.usage?.outputTokens).toBeGreaterThan(0)
+  expect(event.usage?.inputTokens).toBe(reply?.data.usage?.inputTokens)
+  expect(event.usage?.outputTokens).toBe(reply?.data.usage?.outputTokens)
+  const report = join(await mkdtemp(join(tmpdir(), 'pcs-live-models-')), 'observations.jsonl')
+  const { sessionId: _session, ...metrics } = event
+  await appendFile(report, JSON.stringify({ ...metrics, tier: route?.tier, singleModel: true, tools: 0, answerMatched: true }) + '\n')
+}, 160_000)
+
+it.runIf(live)('switches between two authorized OpenCode Go models and records both requests', async () => {
+  const before = await stat(store)
+  const host = await launchWebScaffold({ panoptic: true, livePcsGo: 'cross' })
+  onTestFinished(async () => {
+    await host.close()
+    expect((await stat(store)).mtimeMs).toBe(before.mtimeMs)
+  })
+  const { ctx, workspaceCwd } = host
+  const { id } = await ctx.workspaceRegistry.create(workspaceCwd)
+  const { sessionId } = await ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  ctx.effect(() => ctx.on('tools/pre-execute', async () => ({
+    kind: 'deny', reason: 'No tools are available for this model switch check.',
+  }), { prepend: true }))
+  const ask = async (prompt: string, answer: string) => {
+    const done = host.whenTurnSettled(120_000, sessionId)
+    await Promise.all([done, ctx.sessionController.prompt({
+      sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
+      content: [{ type: 'text', text: prompt }],
+    }, AbortSignal.timeout(110_000))])
+    await ctx.agents.get(sessionId)!.whenIdle()
+    using log = await ctx.sessionQuery.observeSession(sessionId, { projectionMode: 'none' })
+    const reply = log.events.findLast(event => event.type === 'assistant/message')
+    expect(reply?.data.message.content.some(block => block.type === 'text' && block.text.trim() === answer)).toBe(true)
+  }
+  await ask('What is the sum of 20 and 22? Reply with only the number. Use no tools.', '42')
+  const selected = await ctx.sessionController.selectModel({
+    sessionId, provider: 'opencode-go', model: 'glm-5.3', reasoningEffort: 'high',
+  })
+  expect(selected.selected).toMatchObject({ provider: 'opencode-go', model: 'glm-5.3' })
+  await ask('What is 6 times 7? Reply with only the number. Use no tools.', '42')
+  const events = ctx.workspaceRegistry.projects.readProject(id)?.audit.flatMap(row =>
+    row.model?.kind === 'request' ? [row.model] : []) ?? []
+  expect(events).toHaveLength(2)
+  expect(events.map(event => event.model)).toEqual(['deepseek-v4.1-flash', 'glm-5.3'])
+  expect(events.every(event => event.outcome === 'completed' && (event.usage?.outputTokens ?? 0) > 0)).toBe(true)
+  const report = join(await mkdtemp(join(tmpdir(), 'pcs-live-cross-')), 'observations.jsonl')
+  await appendFile(report, JSON.stringify({
+    provider: 'opencode-go', models: events.map(event => event.model), roles: events.map(event => event.role),
+    elapsedMs: events.map(event => event.elapsedMs), usage: events.map(event => event.usage),
+    outcomes: events.map(event => event.outcome), answerMatched: true, tools: 0,
+  }) + '\n')
+}, 260_000)
+
 it.runIf(live)('saves and recalls one confirmed project memory in separate owner Sessions', async () => {
   const host = await bootLive()
   const { ctx, workspaceCwd } = host

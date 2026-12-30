@@ -2,7 +2,7 @@
 import type { GlobalStandardProps } from '@deepseek-ai/dsh-client-ui-slots'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { allowAllAccess } from '@deepseek-ai/dsh-client-test-runtime'
+import { allowAllAccess, makeTranslate } from '@deepseek-ai/dsh-client-test-runtime'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
 import {
@@ -349,6 +349,34 @@ describe('PlanReviewPanel', () => {
     render(<QuestionComposer matched={carrier} {...kit} />)
 
     expect(screen.getByRole('button', { name: zh['plan.approve'] }).hasAttribute('title')).toBe(false)
+  })
+
+  it('localizes project review metadata without translating the proposal or changing the answer', () => {
+    const id = 'project-plan-42'
+    const detail = '~~~json\n{"goal":"Keep **this** exact text"}\n~~~'
+    const instant = '2026-12-01T08:15:00.000Z'
+    const { carrier, answer } = wait([{
+      ...questions()[0]!, id, detail,
+      intent: { kind: 'plan-review', approve: 'Approve', project: { revision: 3, expiresAt: Date.parse(instant) } },
+    }])
+    const rendered = vi.fn<(key: string, owner: unknown) => void>()
+    const renderSlot: QuestionComposerProps['renderSlot'] = (key, owner) => { rendered(key, owner); return null }
+    const view = render(<QuestionComposer matched={carrier} {...kit} t={makeTranslate(zh)} renderSlot={renderSlot} />)
+    expect(screen.getByRole('heading', { name: '项目计划第 3 版' })).toBeTruthy()
+    expect(screen.getByRole('region', { name: zh['plan.projectQuestion'] })).toBeTruthy()
+    expect(screen.getByText('请在 ' + instant + ' 前审阅任务')).toBeTruthy()
+    expect(rendered.mock.calls.at(-1)).toMatchObject(['conversation.plan-review.actions', {
+      requestKey: carrier.key, review: { id, plan: '# 项目计划第 3 版\n\n请在 ' + instant + ' 前审阅任务\n\n' + detail },
+    }])
+    view.rerender(<QuestionComposer matched={carrier} {...kit} t={makeTranslate(en)} renderSlot={renderSlot} />)
+    expect(screen.getByRole('heading', { name: 'Project plan 3' })).toBeTruthy()
+    expect(rendered.mock.calls.at(-1)).toMatchObject(['conversation.plan-review.actions', {
+      requestKey: carrier.key, review: { id, plan: '# Project plan 3\n\nReview the tasks before ' + instant + '\n\n' + detail },
+    }])
+    expect(carrier.questions[0]?.detail).toBe(detail)
+    expect(answer).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: en['plan.approve'] }))
+    expect(answer).toHaveBeenCalledWith({ answers: [{ id, selected: ['Approve'] }] })
   })
 
   it('sends an explicit project refusal separately from dismissing a review', () => {

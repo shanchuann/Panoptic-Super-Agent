@@ -304,10 +304,6 @@ export function unrelatedRead(): void {
 
     try {
       await mkdir(join(repositoryRoot, exampleRoot, 'tests'), { recursive: true })
-      await writeFile(join(repositoryRoot, exampleRoot, 'tsconfig.json'), JSON.stringify({
-        extends: '../../tsconfig.base.json',
-        include: ['tests/**/*.ts'],
-      }))
       await Promise.all([
         ...testPaths.map(path => writeFile(join(repositoryRoot, path), reads)),
         ...productionPaths.map(path => writeFile(join(repositoryRoot, path), existing)),
@@ -398,25 +394,58 @@ export function unrelatedRead(): void {
     }
   }, 90_000)
 
+  it('preserves a required type directive during staged fixes and still rejects a new deprecated call', async () => {
+    const path = join(repositoryRoot, 'scripts', `staged-typed-probe-${randomUUID()}.ts`)
+    const name = relative(repositoryRoot, path)
+    const source = `/** @deprecated Use the replacement. */
+function obsolete(): void {}
+
+// oxlint-disable-next-line typescript/no-deprecated -- Existing caller.
+obsolete()
+`
+    const args = ['--config', '.oxlintrc.staged.json', '--fix', name]
+    try {
+      await writeFile(path, source)
+      const fixed = runRepositoryOxlint(args)
+      expect(fixed.error).toBeUndefined()
+      expect(fixed.status, normalizedOutput(fixed)).toBe(0)
+      await expect(readFile(path, 'utf8')).resolves.toBe(source)
+      await writeFile(path, source + 'obsolete()\n')
+      const rejected = runRepositoryOxlint(args)
+      expect(rejected.status, normalizedOutput(rejected)).toBe(1)
+      expect(normalizedOutput(rejected)).toContain('typescript(no-deprecated)')
+    } finally {
+      await rm(path, { force: true })
+    }
+  }, 90_000)
+
   it('preserves successful fix output channels', async () => {
     const suffix = randomUUID()
     const path = join(repositoryRoot, 'scripts', `staged-lint-probe-${suffix}.ts`)
 
     try {
-      await writeFile(path, '// oxlint-disable-next-line no-console\nexport const value = 1\n')
-      const result = runRepositoryOxlint([
-        '--config',
-        '.oxlintrc.staged.json',
-        '--format',
-        'unix',
-        '--fix',
-        relative(repositoryRoot, path),
-      ])
-
+      const source = '// oxlint-disable-next-line no-console\nexport const value = 1\n'
+      const args = ['--config', '.oxlintrc.staged.json', '--format', 'unix', relative(repositoryRoot, path)]
+      await writeFile(path, source)
+      const result = runRepositoryOxlint(args)
       expect(result.error).toBeUndefined()
       expect(result.status, normalizedOutput(result)).toBe(0)
       expect(result.stdout).toContain('Unused oxlint-disable directive')
       expect(result.stderr).toBe('')
+
+      // Oxlint reports only unresolved diagnostics with --fix. Compare both channels to the installed CLI.
+      const direct = runOxlint([...args, '--fix'])
+      expect(direct.error).toBeUndefined()
+      expect(direct.status, normalizedOutput(direct)).toBe(0)
+      const fixed = await readFile(path, 'utf8')
+      expect(fixed.trim()).toBe('export const value = 1')
+      await writeFile(path, source)
+      const wrapped = runRepositoryOxlint([...args, '--fix'])
+      expect(wrapped.error).toBeUndefined()
+      expect(wrapped.status, normalizedOutput(wrapped)).toBe(0)
+      expect(wrapped.stdout).toBe(direct.stdout)
+      expect(wrapped.stderr).toBe(direct.stderr)
+      await expect(readFile(path, 'utf8')).resolves.toBe(fixed)
     } finally {
       await rm(path, { force: true })
     }

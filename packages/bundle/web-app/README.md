@@ -35,6 +35,8 @@ Start the GUI, open your browser, and start talking to the agent. The flags fine
 
 PCS routes the [project memory](../../workspace/memory/README.md) domain to `storages/memory.sqlite` under its application home. The database and memory service wait for `webStartup` so help and invalid flags leave the database untouched. The `memory` row enables explicit actions. Automatic injection stays off unless a deployment sets `inject`. Other storage domains keep their existing backend.
 
+`prepareWebStoragePreview` reads only the caller’s verified storage inventory. It checks workspace registration, project references, imported history and memory ownership. Supply each decoded Session once and request final counts after all generations are checked. A stored primary Session must belong to its workspace directory and cannot be a subagent. Missing primary logs with active evidence and mismatched user excerpts block migration.
+
 PCS loads the team bundle and `workbench.patch.yml` for its standard Web profile. Open Workbench from the workspace sidebar or select Auto-route in the main composer’s `@` menu. Set `PCS_COLLABORATION=0` before launch to omit the automatic bundle and patch. Explicitly installed bundles remain under your control.
 
 ### Starting the Web GUI

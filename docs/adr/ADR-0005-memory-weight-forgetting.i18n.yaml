@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for ADR-0005-memory-weight-forgetting.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0005-memory-weight-forgetting.md
+/adr-0005-memory-weights-and-forgetting:
+  en: 6f2b46e12f422668
+  zh: 2d57f9dfbb2eb892
+/adr-0005-memory-weights-and-forgetting/background:
+  en: a99f7652135ff115
+  zh: e60aab3b8369efe8
+/adr-0005-memory-weights-and-forgetting/decisions:
+  en: a69ccdf682630a3a
+  zh: 63bcc2ef60c2f344
+/adr-0005-memory-weights-and-forgetting/decisions/d1-five-levels-and-retrieval-rules:
+  en: a0b1d58a97d9351c
+  zh: 21d10008ef42a916
+/adr-0005-memory-weights-and-forgetting/decisions/d2-tags-determine-policy:
+  en: a4445bd9660224b0
+  zh: bd3aca47a419d4e1
+/adr-0005-memory-weights-and-forgetting/decisions/d3-weight-and-decay:
+  en: 770f0fada3f93eb7
+  zh: baefa036a642cfa6
+/adr-0005-memory-weights-and-forgetting/decisions/d4-conservative-defaults:
+  en: 4f6ba57eeeee5810
+  zh: 6269feb9a331f1db
+/adr-0005-memory-weights-and-forgetting/decisions/d5-three-paths-for-removal-and-privacy:
+  en: 5cb504894ae6a61d
+  zh: eb65a31e0be72be8
+/adr-0005-memory-weights-and-forgetting/decisions/d6-storage-and-injection-points:
+  en: 5a73c88b1a2c1f5d
+  zh: 88e1abd5bba3b278
+/adr-0005-memory-weights-and-forgetting/decisions/d7-shadow-mode-and-calibration:
+  en: 781e5dd91dcbe364
+  zh: 888080326547e61e
+/adr-0005-memory-weights-and-forgetting/alternatives-considered:
+  en: 28d65dd43f46845c
+  zh: 471447a86827efa5
+/adr-0005-memory-weights-and-forgetting/consequences-and-risks:
+  en: 35f524ee8a43fe7f
+  zh: caf269963a26af96
+/adr-0005-memory-weights-and-forgetting/revisit-conditions:
+  en: 01c7e2b3c9cd6f88
+  zh: 49d6b1194c89dd8d

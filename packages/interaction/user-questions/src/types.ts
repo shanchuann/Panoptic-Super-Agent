@@ -32,6 +32,8 @@ export type AskUserQuestionIntent = {
   approve: string
   /** Logged tool invocation whose arguments contain the reviewed plan. */
   callId?: ToolCallId
+  /** Project review heading above the unmodified proposal in detail. The deadline is Unix time in milliseconds. */
+  project?: { revision: number; expiresAt: number }
 } | {
   /** A blocking permission decision with fixed actions and no free-text answer. */
   kind: 'approval'

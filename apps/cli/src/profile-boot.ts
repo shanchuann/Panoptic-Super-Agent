@@ -257,6 +257,8 @@ export interface ResolvedProfileRuntime {
 
 /** Options for {@link runProfile}. */
 export interface RunProfileOptions {
+  /** Standalone PCS home to register while the Host can write local data. */
+  standaloneHome?: string
   /** This run's frozen environment snapshot, provided before any entry mounts. */
   environment: LaunchEnvironmentSnapshot
   /** The profile name to boot. */
@@ -300,6 +302,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
 
   const app: { current?: Context } = {}
   let helpHome: string | undefined
+  let releaseHome: (() => void) | undefined
   // Bounded shutdown can exit before asynchronous disposal reaches the temporary profile.
   const releaseAtExit = (): void => {
     if (helpHome === undefined) return
@@ -321,6 +324,7 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
     for (const release of [() => app.current?.fiber.dispose(), disposeProxy, disposeHelp]) {
       try { await release() } catch (error) { failures.push(error) }
     }
+    if (failures.length === 0) releaseHome?.()
     if (failures.length === 1) throw failures[0]
     if (failures.length > 1) throw new AggregateError(failures, 'pcs: profile cleanup failed')
   })()
@@ -331,6 +335,9 @@ export async function runProfile(options: RunProfileOptions): Promise<{ ctx: Con
       process.once('exit', releaseAtExit)
       const profile = loadProfile(NAME, options.profile, INSTALL_ANCHOR, helpHome)
       resolvedProfile = { profile, installAnchor: INSTALL_ANCHOR }
+    } else if (options.standaloneHome !== undefined) {
+      const { openStandaloneHome } = await import('./local-data.ts')
+      releaseHome = await openStandaloneHome(options.standaloneHome)
     }
     const composed = await composeProfile(
       options.profile, options.patchFiles, options.fromDefaultProfile, resolvedProfile,

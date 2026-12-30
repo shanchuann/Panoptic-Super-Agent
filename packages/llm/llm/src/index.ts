@@ -36,6 +36,8 @@ import type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults } from 
 import { HarnessError, INVALID_CREDENTIAL_CODE } from './error.ts'
 import { normalizeLlmFailure } from './adapter-failure.ts'
 import { normalizeApiKey } from './api-key.ts'
+import { resolveProjectModel } from './gateway.ts'
+import type { ProjectModelPolicy, ProjectModelRequest, ProjectModelSpec } from './gateway.ts'
 import {
   contentHasFile, contentHasImage, fileHandleText, projectFilesToText, projectImagesForTextModel, projectToolUpdates,
 } from './content.ts'
@@ -50,6 +52,7 @@ export * from './content.ts'
 export * from './assistant-stream.ts'
 export * from './message.ts'
 export * from './retry-policy.ts'
+export * from './gateway.ts'
 export { BlockAssembler } from './assembler.ts'
 export { callConfigEquals, isAgentLoopRequest, markAgentLoopRequest } from './call-config.ts'
 export type { ConfigureCall, LlmCallConfig, LlmCallConfigAdapterDefaults, LlmCallControls } from './call-config.ts'
@@ -213,6 +216,15 @@ export abstract class LlmAdapter {
    */
   providerInfo(provider: string): LlmProviderInfo {
     return { id: provider, name: provider }
+  }
+
+  /**
+   * Read the role policy from the same catalog generation as its capabilities.
+   * @param _provider - A route owned by this adapter.
+   * @returns The project's opt-in role policy, or undefined for manual selection.
+   */
+  projectPolicy(_provider: string): ProjectModelPolicy | undefined {
+    return undefined
   }
 
   /**
@@ -648,16 +660,33 @@ export class LlmRuntime extends TypertRemoteService {
     try {
       return await this.discoverModels(settingsNs, request, signal)
     } catch (error: unknown) {
+      const url = request.baseURL === undefined ? undefined : URL.parse(request.baseURL)
+      const unsafeAddress = request.baseURL !== undefined && (!url || url.username || url.password || /[?#\\]/u.test(request.baseURL))
+      const message = error instanceof Error ? error.message : String(error)
+      const key = request.apiKey?.trim()
+      const sensitive = unsafeAddress || (key && (message.includes(key) || request.baseURL?.includes(key)))
       throw new RemoteError(
         'llm/model-discovery-rejected',
-        error instanceof Error ? error.message : String(error),
+        sensitive ? 'Check the model endpoint and credential before retrying discovery.' : message,
         {
           settingsNs,
-          ...request.baseURL === undefined ? {} : { baseURL: request.baseURL },
+          ...request.baseURL === undefined || sensitive ? {} : { baseURL: request.baseURL },
         },
-        { cause: error },
+        sensitive ? {} : { cause: error },
       )
     }
+  }
+
+  /**
+   * Select a model before the project Agent takes its step snapshot.
+   * @param request - Host-assigned role and active project limits.
+   * @returns The role policy for this provider, or undefined to keep manual selection.
+   */
+  resolve(request: ProjectModelRequest): ProjectModelSpec | undefined {
+    const registration = this.adapters.get(request.provider)
+    if (!registration) return
+    const policy = registration.adapter.projectPolicy(request.provider)
+    if (policy) return resolveProjectModel(request, policy, registration.retryPolicy)
   }
 
   /**

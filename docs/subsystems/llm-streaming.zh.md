@@ -307,6 +307,8 @@ interface LlmImageRequestPricing {
 - **每个提供方 HTTP 请求都携带应用归属头。** 适配器发送 `attributionHeaders()`（见下文）作为 `User-Agent` 基线，并通过协议级测试加以证明。
 - **回放状态归适配器所有；其切分是共享词汇。** 成功的 `finish` 可以携带一个 `ReplayEnvelope`：不透明的响应级元数据，加上与发射块序列对齐的可选逐块条目。对齐关系是 harness 的词汇——组装丢弃某个块时，同一位置的条目一并丢弃，因此存储的元数据始终描述存储的内容。循环把裁剪后的数据与组装后的 assistant 消息一起存储。后续请求中，仅当历史提供方与目标提供方当前注册到完全相同的适配器实例时，`LlmRuntime` 才会传递该状态。该适配器负责校验状态并拥有所有跨模型或跨提供方转换；其他适配器只会收到提供方无关的内容以及提供方／模型字段，不会收到私有状态。持久化内容保持权威：读取适配器无法使用的已存状态只会把这一条消息降级为提供方无关转换并带出诊断，而不是让请求失败。
 
+`ProjectModelRequest` 指定提供方、项目角色、步数与时长上限，可选填能力与上下文要求。`ProjectModelSpec` 给出档位、具体模型及提供方、输入能力、超时、重试策略、有序备选模型和强档模型。能力不足时在发出请求前拒绝。选择模型不授予工具权限。
+
 ## `ResolvedRetryPolicy`
 
 重试配置会在路由注册前解析为不可变的可辨识联合。normal mode 携带 `mode: 'normal'`、有限的 `maxRetries`、`retryableCodes`，以及必填的 `initialDelayMs`、`maxDelayMs` 与 `jitterRatio`；always mode 携带 `mode: 'always'` 和相同的必填退避字段，但没有有限上限。省略提供方策略时使用重试五次的 normal 默认值。分层 settings 在切换到 always 模式后可能保留仅属于 normal 的 `maxRetries` 或 `retryableCodes`；解析器会忽略这些未启用字段，并捕获纯 always 策略。`LlmRuntime.providerRetryPolicy(provider)` 返回注册值；调用选定实际提供服务的注册后，`llmRetryPolicyOf(stream)` 返回从中捕获的值，因此之后释放或替换路由都无法改变进行中失败的恢复策略。可选配置输入字段由[生成的配置目录](../config-catalog.zh.md)列出。
@@ -737,6 +739,8 @@ interface LlmModelDiscoveryRequest {
   baseURL?: string
   /** Wire protocol the endpoint speaks, when the draft names one. */
   api?: string
+  /** Require a network response before saving, including for a known catalog provider. */
+  testEndpoint?: boolean
   /** Credential for this interrogation alone; the harness never stores it. */
   apiKey?: string
 }
@@ -874,6 +878,12 @@ declare abstract class LlmAdapter {
    * @returns detached display metadata whose id must equal `provider`.
    */
   providerInfo(provider: string): LlmProviderInfo;
+  /**
+   * Read the role policy from the same catalog generation as its capabilities.
+   * @param _provider - A route owned by this adapter.
+   * @returns The project's opt-in role policy, or undefined for manual selection.
+   */
+  projectPolicy(_provider: string): ProjectModelPolicy | undefined;
   /**
    * Return the provider-owned retry policy captured with this route.
    * @param _provider - a route passed to `registerAdapter()` for this instance.
@@ -1051,6 +1061,13 @@ async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, sig
  * @throws RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.
  */
 @Remote('discoverModels') async remoteDiscoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal, ): Promise<LlmDiscoveredModel[]>
+
+/**
+ * Select a model before the project Agent takes its step snapshot.
+ * @param request - Host-assigned role and active project limits.
+ * @returns The role policy for this provider, or undefined to keep manual selection.
+ */
+resolve(request: ProjectModelRequest): ProjectModelSpec | undefined
 
 /**
  * Resolve the retry policy captured when one provider route was registered.

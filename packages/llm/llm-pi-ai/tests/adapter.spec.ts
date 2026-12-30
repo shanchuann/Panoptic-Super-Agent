@@ -74,6 +74,26 @@ beforeEach(() => {
 })
 
 describe('PiAiAdapter provider routing', () => {
+  it.each(['openai-completions', 'openai-responses', 'anthropic-messages'])(
+    'refuses inference redirects before a second endpoint receives the %s request', async (api) => {
+      const destination = await mockServer([{ status: 401, body: '{}' }])
+      const source = await mockServer([{ status: 307, headers: { location: destination.url + '/redirect' }, body: '{}' }])
+      const ctx = await harness(source.url, { api, models: [{ id: 'm' }] })
+      const result = await assemble(ctx, { model: 'm', messages: [] })
+      expect(source.paths).toHaveLength(1)
+      expect(destination.paths).toEqual([])
+      expect(result.finish.kind).toBe('error')
+    },
+  )
+
+  it('keeps provider authentication errors out of the transcript when they echo the request credential', async () => {
+    const server = await mockServer([{ status: 401, body: JSON.stringify({ error: { message: 'Refused test-key' } }) }])
+    const ctx = await harness(server.url)
+    const result = await assemble(ctx, { model: 'deepseek-flash', messages: [] })
+    expect(result.finish).toMatchObject({ kind: 'error', failure: { code: 'AUTH' } })
+    expect(JSON.stringify(result).includes('test-key')).toBe(false)
+  })
+
   it('resolves a catalog model dynamically and uses a private endpoint', async () => {
     const server = await mockServer([{ events: textEvents }])
     const ctx = await harness(server.url)

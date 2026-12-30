@@ -32,20 +32,22 @@ export const RunningStatus = memo(function RunningStatus({ startTime, paused, t 
   }, [startTime, paused])
   const duration = startTime === undefined ? undefined
     : formatRunDuration(Math.max(1000, now - startTime), t).map(part => part.text).join('')
-  const label = duration === undefined ? t('chat.deepDiving') : t('chat.deepDivingFor', { duration })
+  const activity = t('chat.deepDiving')
+  const label = duration === undefined ? activity : t('chat.deepDivingFor', { duration })
+  const split = activity.lastIndexOf(' ')
   return (
     <div className={css.running} data-chat-running>
-      <span className={a11yCss.visuallyHidden} role="status" aria-live="polite" aria-atomic="true">{t('chat.deepDiving')}</span>
+      <span className={a11yCss.visuallyHidden} role="status" aria-live="polite" aria-atomic="true">{activity}</span>
       <span className={css.runningDivider} aria-hidden="true" />
       {pcs ? (
         <span className={css.runningContent} data-pcs-thinking data-paused={paused || undefined} aria-hidden="true">
           {paused
             ? <span className={css.thinkingStill} />
-            : <BeUiLoader variant="helix" size={18} label={t('chat.deepDiving')} />}
+            : <BeUiLoader variant="helix" size={18} label={activity} />}
           <span className={css.runningText}>
-            {paused ? `${t('chat.pcsActivityPrefix')} ${t('chat.pcsActivityWord')}`
-              : <ChromaticTextReveal prefix={t('chat.pcsActivityPrefix')}
-                words={[t('chat.pcsActivityWord')]} foregroundColor={activityColor} startOnView={false} loop />}
+            {paused ? activity
+              : <ChromaticTextReveal prefix={split < 0 ? '' : activity.slice(0, split)}
+                words={[activity.slice(split + 1)]} foregroundColor={activityColor} startOnView={false} loop />}
             {duration !== undefined && <span className={css.runningDuration}> · {duration}</span>}
           </span>
         </span>

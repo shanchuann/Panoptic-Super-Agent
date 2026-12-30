@@ -1,0 +1,37 @@
+.panel, .entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.entry {
+  padding-block-start: 12px;
+  border-block-start: 1px solid var(--dsw-alias-border-l3);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.actions button {
+  white-space: normal;
+  min-height: 34px;
+  height: auto;
+}
+
+.entry summary { cursor: pointer; }
+.entry blockquote {
+  padding: 10px;
+  white-space: pre-wrap;
+  background: var(--dsw-alias-bg-base);
+  border-radius: var(--dsw-radius-md);
+}
+
+.entry summary:focus-visible, .panel h3:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

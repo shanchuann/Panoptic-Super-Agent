@@ -29,6 +29,10 @@ Load the plugin with the [workspace registry](../workspace/README.md) and [stora
 
 Call `remember` with a project, a summary, a kind and the confirmed source excerpt with its Session identity and sequence. The [Session controller](../../api/session-controller/README.md) binds the excerpt to the current owner message. Use `recall` to search, `get` for a fact by ID and `evidence` with the returned `evidence_id` for the approved excerpt and event handle. Use `pin` to change priority. Use `forget` to remove a fact and `receipts` to inspect removal times.
 
+For a local export, the Host passes the current project and primary Session to `exportFacts`. It returns a copy of every active confirmed fact and its approved excerpt, ordered by ID. The search limit does not apply. During a save, pin change or removal it reports `busy`. Wait for the write to finish and read again. A disabled service, an unavailable owner or a mismatched source stops the export.
+
+The owner can inspect a page of facts and change pinning or forget a fact against the displayed revision. Pausing a project blocks recall, injection, edits and export across restarts. Resuming requires a fresh authorization for model use. A hidden legacy fact can be forgotten. Its text stays out of search results, model context and exports.
+
 -----
 
 <a id="understand-the-implementation"></a>

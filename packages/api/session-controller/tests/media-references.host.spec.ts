@@ -201,8 +201,18 @@ describe('SessionMediaReferences /api/file', () => {
       const path = join(outside, 'image.png')
       await writeFile(path, PNG_BYTES)
       expect(await responseBytes(await route.call(path))).toEqual(PNG_BYTES)
-      const link = join(root, 'linked.png')
-      await symlink(path, link)
+      let link = join(root, 'linked.png')
+      try {
+        await symlink(path, link)
+      } catch (error) {
+        if (process.platform !== 'win32' || !(error instanceof Error) || !('code' in error) || error.code !== 'EPERM') throw error
+        // A directory junction still crosses the cwd boundary without Windows file-symlink privileges.
+        const directory = join(root, 'linked-directory')
+        await symlink(outside, directory, 'junction')
+        link = join(directory, 'image.png')
+        console.info('Windows denied the file symlink. Checking the same external file through a directory junction.')
+      }
+      expect(await realpath(link)).toBe(await realpath(path))
       expect(await responseBytes(await route.call(link))).toEqual(PNG_BYTES)
     } finally {
       await rm(outside, { recursive: true, force: true })

@@ -51,6 +51,7 @@ import type {
   LlmProviderInfo,
   LlmResolvedModelInfo,
   PreparedAdapterCall,
+  ProjectModelPolicy,
   ReasoningEffortId as ReasoningEffortIdType,
   ResolvedRetryPolicy,
   StreamChunk,
@@ -138,6 +139,7 @@ function profileOptions(
     ...profile.transport === undefined ? {} : { transport: profile.transport },
     ...profile.timeoutMs === undefined ? {} : { timeoutMs: profile.timeoutMs },
     ...profile.websocketConnectTimeoutMs === undefined ? {} : { websocketConnectTimeoutMs: profile.websocketConnectTimeoutMs },
+    fetch: (input, init) => globalThis.fetch(input, { ...init, redirect: 'error' }),
     // The agent recovery layer owns visible attempts; one adapter call is one SDK attempt.
     maxRetries: 0,
   }
@@ -288,6 +290,28 @@ export class PiAiAdapter extends LlmAdapter {
     return { id: provider, name: this.current().profiles.get(provider)?.displayName ?? provider }
   }
 
+  override projectPolicy(provider: string): ProjectModelPolicy | undefined {
+    const snapshot = this.current()
+    const profile = this.profileOf(snapshot, provider)
+    const routing = profile.projectModels
+    if (!routing) return
+    const { strong, medium, cheap } = routing
+    return {
+      tiers: { strong, medium, cheap }, roles: { ...routing.roles },
+      fallback: [...routing.fallback ?? []],
+      timeoutMs: profile.timeoutMs && profile.timeoutMs > 0
+        ? Math.min(profile.timeoutMs, profile.streamIdleTimeoutMs) : profile.streamIdleTimeoutMs,
+      capabilities: (id) => {
+        const model = this.modelOf(snapshot, provider, id)
+        return {
+          text: model.input.includes('text'), image: model.input.includes('image'), audio: false,
+          tools: routing.tools ?? true, cache: routing.cache ?? (profile.cacheRetention !== undefined && profile.cacheRetention !== 'none'),
+          contextWindow: model.contextWindow,
+        }
+      },
+    }
+  }
+
   override providerRetryPolicy(provider: string): ResolvedRetryPolicy | undefined {
     return this.current().profiles.get(provider)?.retryPolicy
   }
@@ -432,7 +456,16 @@ export class PiAiAdapter extends LlmAdapter {
             exhausted = true
             return
           }
-          yield result.value
+          const chunk = result.value
+          if (apiKey && chunk.type === 'finish' && (chunk.reason.kind === 'error' || chunk.reason.kind === 'aborted')
+            && chunk.reason.failure.message.includes(apiKey)) {
+            const { failure } = chunk.reason
+            yield { type: 'finish', reason: { kind: chunk.reason.kind, failure: {
+              ...failure, message: failure.message.replaceAll(apiKey, '[redacted]'),
+            } } }
+          } else {
+            yield chunk
+          }
         }
       } finally {
         if (!exhausted) {

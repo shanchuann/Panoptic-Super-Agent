@@ -105,14 +105,16 @@ export class WorkspaceController extends TypertRemoteService {
   @Remote('projectGraph')
   projectGraph(workspaceId: WorkspaceId, signal: AbortSignal): WorkspaceProjectGraph {
     signal.throwIfAborted()
-    const principal = principalOf(this.ctx.invocation)
-    if ((principal !== undefined && principal.kind !== 'owner') || this.ctx.workspaceRegistry.get(workspaceId) === undefined) {
+    if (principalOf(this.ctx.invocation) !== undefined || this.ctx.workspaceRegistry.get(workspaceId) === undefined) {
       throw new RemoteError('workspace/not-found', 'Project workspace is unavailable', { workspaceId })
     }
     const projects = this.ctx.workspaceRegistry.projects
     const { plan, decisions } = projects.context(workspaceId)
     const state = projects.readProject(workspaceId)
     const recovery = projects.recoverySummary(workspaceId)
+    const transfer = projects.pendingHistory(workspaceId)
+    const reports = projects.reportReviews(workspaceId)
+    const declined = state && projects.planBlock(workspaceId, state.sessionId) === 'plan-review.declined'
     const tasks = state?.tasks ?? []
     const reviews = state?.reviews.toReversed().map(review => ({
       id: review.id, taskId: review.taskId, round: review.round, reviewLevel: review.reviewLevel,
@@ -162,9 +164,11 @@ export class WorkspaceController extends TypertRemoteService {
     return {
       ...(plan === undefined ? standaloneGoal === undefined ? {} : { goal: standaloneGoal }
         : { revision: plan.revision, goal: plan.goal, sourceSeq: plan.fromSeq }),
+      ...(declined ? { planDeclined: true } : {}),
+      ...(transfer && { historyReview: { action: transfer.action, at: transfer.at } }),
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
-      ...(state && principal === undefined && this.ctx.get('projectTeamIdentity')
+      ...(state && this.ctx.get('projectTeamIdentity')
         ? { room: projects.roomView(workspaceId) } : {}),
       ...(state === undefined || tasks.length === 0 ? {} : {
         runs: state.runs.filter(run => !run.review).map(({
@@ -177,7 +181,7 @@ export class WorkspaceController extends TypertRemoteService {
         })),
         artifacts: state.artifacts.map(({ id, runId, path, version, sha256, bytes, status }) => {
           const taskId = tasksByRun.get(runId)
-          return { id, runId, path, version, sha256, status, ...(bytes === undefined ? {} : { bytes }),
+          return { id, runId, path, version, sha256, status, ...reports.get(id), ...(bytes === undefined ? {} : { bytes }),
             ...(taskId === undefined ? {} : { taskId }) }
         }),
         reviews: reviews ?? [],

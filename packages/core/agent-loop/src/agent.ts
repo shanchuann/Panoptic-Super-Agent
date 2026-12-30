@@ -555,8 +555,11 @@ export class ReactLoopAgent implements Agent {
             () => Promise.resolve<RequestErrorAction>(undefined),
           )
           signal.throwIfAborted()
-          if (action?.kind !== 'retry') {
-            throw new LlmError(finish.failure.message, finish.failure.code, finish.failure)
+          if (action === undefined) throw new LlmError(finish.failure.message, finish.failure.code, finish.failure)
+          if (action.kind === 'reselect') {
+            // The failed attempt already admitted its input. Rebuild tools and the prompt on the next step.
+            this.model.select(action.selection)
+            return null
           }
           continue
         }

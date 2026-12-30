@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v0.2.1-rc.3/project-removal/guide.md
+/:
+  en: 4586d2521afeb168
+  zh: f0c8d756ba5f3a63
+/keep-a-restorable-copy-before-removing-a-project:
+  en: bb4a0c678a388756
+  zh: 13e055f4a019b706
+/keep-a-restorable-copy-before-removing-a-project/change:
+  en: 17892a4f4fa9117b
+  zh: 921253e697e437c2
+/keep-a-restorable-copy-before-removing-a-project/migration:
+  en: f1e53877a2f78d7b
+  zh: 5a61e3299a7e9b23

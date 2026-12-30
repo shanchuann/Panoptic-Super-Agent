@@ -70,6 +70,10 @@ The existing semantic `DraftSnapshot` retains quote text and clipboard-coordinat
 <a id="shell-and-standard-props"></a>
 ## Shell and standard props
 
+The project canvas hides the mounted composer during a pending or failed graph read. The same draft becomes editable when the project is readable again. The Host checks access on each request.
+
+The project composer fits its upper corner to the resize grip. The grip remains visible on keyboard focus even without pointer hover.
+
 In PCS, composer takeover controls receive pointer input above the project canvas.
 
 The project canvas passes `embeddedTranscript` to the conversation view rendered inside it.

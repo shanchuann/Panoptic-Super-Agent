@@ -681,6 +681,67 @@ describe('Session history raw journal', () => {
       .toMatchObject({ meta: { nested: { count: 2 }, paths: ['a.ts', 'b.ts'] } })
   })
 
+  it('defers reading a resumed seed until demand and delivers its missing suffix before fresh events', async () => {
+    const { ctx } = await harness()
+    const prior = await harness()
+    const saved = prior.ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const initial = appendUserText(saved, 'first')
+    const cut = await prior.ctx.sessionQuery.observeSession(saved.id)
+    const observed = vi.spyOn(ctx.sessionQuery, 'observeSession').mockResolvedValueOnce(cut)
+    const history = new SessionHistoryController(ctx, (observation) => { observation[Symbol.dispose]() })
+    const abort = new AbortController()
+    const stream = await openFollow(history, saved.id, abort.signal)
+    const iterator = stream[Symbol.asyncIterator]()
+    const next = appendUserText(saved, 'stored after the opening cut')
+    const read = vi.spyOn(Object.getPrototypeOf(saved) as Session, 'snapshotEvents')
+    try {
+      const resumed = ctx.sessions.create(saved.id, { meta: { cwd: '/workspace' }, seed: [initial, next] })
+      expect(read).not.toHaveBeenCalled()
+      read.mockRestore()
+      expect(observed).toHaveBeenCalledTimes(1)
+      const fresh = appendUserText(resumed, 'new')
+      for (const [seq, type] of [[1, 'user/message'], [2, 'session/end-seed'], [fresh.seq, 'user/message']] as const) {
+        await expect(iterator.next()).resolves.toMatchObject({ value: { type: 'event', event: { seq, type } } })
+      }
+      expect(observed).toHaveBeenCalledTimes(2)
+    } finally {
+      read.mockRestore()
+      observed.mockRestore()
+      await disposeFollow(ctx, iterator, abort)
+      await prior.ctx.fiber.dispose()
+    }
+  })
+
+  it.each(['abort', 'truncated'] as const)('does not emit a partial resumed prefix on %s', async (fault) => {
+    const { ctx } = await harness()
+    const prior = await harness()
+    const saved = prior.ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })
+    const initial = appendUserText(saved, 'first')
+    const cut = await prior.ctx.sessionQuery.observeSession(saved.id)
+    const observed = vi.spyOn(ctx.sessionQuery, 'observeSession').mockResolvedValueOnce(cut)
+    const history = new SessionHistoryController(ctx, (observation) => { observation[Symbol.dispose]() })
+    const abort = new AbortController()
+    const stream = await openFollow(history, saved.id, abort.signal)
+    const iterator = stream[Symbol.asyncIterator]()
+    const next = appendUserText(saved, 'stored after the opening cut')
+    try {
+      ctx.sessions.create(saved.id, { meta: { cwd: '/workspace' }, seed: [initial, next] })
+      const resumed = await prior.ctx.sessionQuery.observeSession(saved.id)
+      const release = vi.spyOn(resumed, Symbol.dispose)
+      observed.mockImplementationOnce(() => {
+        if (fault === 'abort') abort.abort()
+        return Promise.resolve(resumed)
+      })
+      if (fault === 'abort') await expect(iterator.next()).resolves.toMatchObject({ done: true })
+      else await expect(iterator.next()).rejects.toThrow('Incomplete resumed Session history')
+      expect(release).toHaveBeenCalledOnce()
+    } finally {
+      observed.mockRestore()
+      await disposeFollow(ctx, iterator, abort)
+      await prior.ctx.fiber.dispose()
+    }
+  })
+
   it('follows live results without rescanning Session history', async () => {
     const { ctx } = await harness()
     const session = ctx.sessions.create(undefined, { meta: { cwd: '/workspace' } })

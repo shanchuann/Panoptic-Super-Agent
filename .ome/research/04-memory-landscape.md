@@ -375,11 +375,11 @@ relevance = cosine(memory embedding, query embedding)
 - 论文：https://arxiv.org/abs/2507.03724 （2025-07-04）
 - 仓库：https://github.com/MemTensor/MemOS （**12,307 stars**，Apache-2.0，2026-11-04 push）
 
-**① 分层结构**：OS 式三层，**Memory Interface / Memory Operation / Memory Infrastructure**；记忆类型三分，**Plaintext / Activation / Parameter**；基本单元 **MemCube**（内容 + provenance/versioning/permission 等 metadata）。
+**① 分层结构**：OS 式三层，**Memory Interface / Memory Operation / Memory Infrastructure**；记忆类型三分，**Plaintext / Activation / Parameter**；基本单元 **MemCube**（内容 + source records/versioning/permission 等 metadata）。
 **② 写入时机**：MemReader / Memory API / Memory Pipeline 接入；MemScheduler 做类型转换、加载、迁移；生命周期覆盖 **generation 至 activation 至 fusion 至 archiving 至 expiration**。
 **③ 检索打分**：论文讲 **hybrid retrieval + dynamic dispatch + task-aligned memory routing**；没有公开的具体打分公式（至少论文 HTML 未给出数值权重）。
 **④ 遗忘/衰减**：**没有公开的数值衰减公式**；有生命周期状态与 expiration/archiving（"user preference memories can be scoped ... automatically expire or archive after task"）。这是"策略/生命周期"路线，不是"权重曲线"路线。
-**⑤ 标签/分类**：MemCube 的 **descriptive identifiers / governance attributes / behavioral usage indicators**；provenance tagging、versioning、permission。分类粒度比大多数开源方案细。
+**⑤ 标签/分类**：MemCube 的 **descriptive identifiers / governance attributes / behavioral usage indicators**；source tagging、versioning、permission。分类粒度比大多数开源方案细。
 **⑥ 许可/自托管**：Apache-2.0，可自托管。
 **⑦ 证据等级**：论文/仓库 **A**；具体实现细节部分 **D（未公开）**。
 
@@ -390,11 +390,11 @@ relevance = cosine(memory embedding, query embedding)
 - 仓库：https://github.com/topoteretes/cognee （**33,119 stars**，Apache-2.0，2026-11-06 push）
 - 文档：architecture https://docs.cognee.ai/core-concepts/architecture ；remember/forget/recall https://docs.cognee.ai/core-concepts/main-operations/remember
 
-**① 分层结构**：**三存储**，relational（文档/分块/provenance）、vector（语义）、graph（实体/关系）；**session memory**（短期会话缓存）与 **permanent memory**（图记忆）两层。
+**① 分层结构**：**三存储**，relational（文档/分块/来源记录）、vector（语义）、graph（实体/关系）；**session memory**（短期会话缓存）与 **permanent memory**（图记忆）两层。
 **② 写入时机**：`remember()` 触发完整 ingestion（归一化 至 chunk 至 实体/关系抽取 至 embedding 至 建图 至 Improve 增强）；带 `session_id` 时先写 session cache，默认再后台跑 Improve 把会话内容桥接进永久图。
 **③ 检索打分**：**semantic（向量）/ structural（Cypher）/ hybrid（向量+图）**；有 graph completion / rerank，但没有公开的数值权重公式。
 **④ 遗忘/衰减**：**无时间衰减**。`forget()` 是**硬删除**：删 graph/vector/relational 数据，并清掉基于它的 session 缓存；`memory_only=True` 只删图/向量、保留原文以便重新 cognify。
-**⑤ 标签/分类**：**ontology / DataPoint 类型 / dataset / node set / provenance**；支持自定义数据模型与本体（ontology）。
+**⑤ 标签/分类**：**ontology / DataPoint 类型 / dataset / node set / source document**；支持自定义数据模型与本体（ontology）。
 **⑥ 许可/自托管**：Apache-2.0，可自托管，本地小模型可零 API key 跑。
 **⑦ 证据等级**：仓库/文档 **A**。
 
@@ -632,7 +632,7 @@ M_retrieved = { m_i | rank(s_{q,i}) ≤ k }
 | 机制 | 可直接借鉴的出处 | 关键做法 |
 |---|---|---|
 | L0 原始证据只追加、不改写 | 货拉拉 L0（"只存不判，100% 还原现场"）；腾讯 L0 Conversation；Zep episode 子图（non-lossy） | 原始消息/工具结果/文档快照 append-only，带 ID、时间戳、来源、hash |
-| 每层抽象都带 `evidence_refs[]` | 腾讯 `node_id` 下钻；Mem0 Dream 的 pattern memory 链接来源记忆；A-MEM 的 `L_i` links；Cognee provenance；Zep episode至entity 双向索引 | L1/L2/L3 节点必须存来源 ID；检索返回抽象时同时返回可点开的证据引用 |
+| 每层抽象都带 `evidence_refs[]` | 腾讯 `node_id` 下钻；Mem0 Dream 的 pattern memory 链接来源记忆；A-MEM 的 `L_i` links；Cognee 文档来源记录；Zep episode至entity 双向索引 | L1/L2/L3 节点必须存来源 ID；检索返回抽象时同时返回可点开的证据引用 |
 | 模型默认只读高层，按需下钻 | 腾讯"平时靠 Persona 把握偏好，需要考证时再检索 Atom"；Claude just-in-time retrieval；Letta blocks 常驻 + archival 按需 | 注入 prompt 的只有 L2/L3 + top-k L1；L0 只在工具调用/引用展开时读 |
 | 抽象由 LLM 生成、但可白盒修改 | 腾讯高层存 Markdown；Letta MemFS（git-backed）；Claude /memories 文件；Cognee 可读图 | 高层用 Markdown/JSON 落盘，人可直接编辑；变更走版本/审计 |
 | 反思/摘要作为一等记忆 | Generative Agents reflection；MemoryBank 事件摘要；A-MEM evolution | 反思节点也要有 evidence_refs、时间、importance，不能是"无源摘要" |
@@ -644,7 +644,7 @@ M_retrieved = { m_i | rank(s_{q,i}) ≤ k }
 | 标签维度 | 可借鉴出处 | 建议取值（D） | 决定什么 |
 |---|---|---|---|
 | 类型 type | LangMem（semantic/episodic/procedural）；腾讯 L1 四类；Letta block label | fact / preference / constraint / decision / procedure / task_state / reflection | 抽取 prompt、存放层、检索权重、是否进画像 |
-| 来源 source | Mem0 metadata；A-MEM tags；Cognee provenance | user_explicit / user_confirmed / observed / inferred / imported | 可信度初值、是否需要用户确认、能否升级为 pin |
+| 来源 source | Mem0 metadata；A-MEM tags；Cognee 文档来源记录 | user_explicit / user_confirmed / observed / inferred / imported | 可信度初值、是否需要用户确认、能否升级为 pin |
 | 作用域 scope | Mem0 user_id/agent_id/run_id；Zep group_id；Cognee dataset；Letta shared block | user / project / team / global | 隔离、共享、权限、删除影响面 |
 | 敏感度 sensitivity | Claude 路径穿越防护；腾讯权限/备份；GDPR（02 文档） | public / internal / secret | 是否加密、是否可跨项目、是否禁止进 prompt |
 | 状态 status | Mem0 Supersede；Zep 边失效；Mem0 Expiration | active / superseded / expired / deleted(tombstone) | 是否召回、是否保留证据、是否参与审计 |

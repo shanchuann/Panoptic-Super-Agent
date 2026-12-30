@@ -39,6 +39,8 @@ A review without a logged invocation also opens automatically. Its complete text
 
 ### Failures
 
+The sidebar explains why a saved plan could not open. Close it to return to the conversation. Once the connection or access is restored, select **Retry** to read the same plan from its Session. For an invalid address or missing record, check the original conversation. Retrying a read cannot approve a plan or restart work.
+
 Admission failures (`matched: false`, business errors, transport faults) surface as an inline error and the chip stays until the projection confirms the exit.
 
 -----

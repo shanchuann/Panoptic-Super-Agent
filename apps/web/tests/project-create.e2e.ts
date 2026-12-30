@@ -14,6 +14,7 @@ const REPLY = 'This is the first reply in the new project.'
 
 class FirstReplyAdapter extends LlmAdapter {
   readonly requests: GenerateOptions[] = []
+  readonly release = Promise.withResolvers<undefined>()
 
   override async listModels(provider: string) {
     return [{ provider, id: MODEL, name: MODEL }]
@@ -21,6 +22,7 @@ class FirstReplyAdapter extends LlmAdapter {
 
   override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
     this.requests.push(options)
+    await this.release.promise
     yield { type: 'block-start', index: 0, blockType: 'text' }
     yield { type: 'block-end', index: 0, block: { type: 'text', text: REPLY } }
     yield { type: 'finish', reason: { kind: 'stop' } }
@@ -96,14 +98,33 @@ it.each(['shelf', 'sidebar'] as const)('sends the first message from a project c
 
   const settled = scaffold.whenTurnSettled()
   await writeComposerDraft(page, input, PROMPT)
-  await input.press('Enter')
+  const results = panel.locator('[data-graph-results]')
+  try {
+    await input.press('Enter')
+    await results.waitFor()
+    expect(await root.isVisible()).toBe(false)
+  } finally {
+    adapter.release.resolve(undefined)
+  }
   const sessionId = await settled
   const workspace = await scaffold.ctx.workspaceRegistry.resolveByPath(directory)
   expect(workspace).toBeDefined()
   expect(scaffold.ctx.workspaceRegistry.projects.ownerOf(sessionId)).toBe(workspace?.id)
   expect(adapter.requests).toHaveLength(1)
   expect(JSON.stringify(adapter.requests[0]?.messages)).toContain(PROMPT)
-  await root.press('Enter')
+  await results.getByText(REPLY, { exact: true }).waitFor()
+  const evidence = process.env.PCS_REL_EVIDENCE_PATH
+  if (evidence) {
+    await mkdir(evidence, { recursive: true })
+    await page.screenshot({ path: join(evidence, `project-create-${entry}.png`), animations: 'disabled' })
+  }
+  await page.getByRole('button', { name: 'Collapse conversation', exact: true }).press('Enter')
+  await results.waitFor({ state: 'hidden' })
+  await root.waitFor()
+  await expect.poll(() => root.evaluate(node => node === document.activeElement)).toBe(true)
+  await page.keyboard.press('Enter')
   await panel.locator('[data-project-history]').getByText(REPLY, { exact: true }).waitFor()
   expect(navigations).toBe(0)
+  expect(adapter.requests).toHaveLength(1)
+  expect(warnings).toEqual([])
 }, 90_000)

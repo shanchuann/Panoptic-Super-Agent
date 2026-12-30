@@ -34,10 +34,11 @@ import {
 } from '@deepseek-ai/dsh-session-persistence'
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
 import { SessionWriteLease } from './lease.ts'
-import { SESSION_FORMAT_VERSION, SessionId as makeSessionId, SessionLogOffset } from '@deepseek-ai/dsh-session'
+import { SESSION_FORMAT_VERSION, SessionLogOffset } from '@deepseek-ai/dsh-session'
 import type { SessionEvent, SessionId, SessionHeader, SessionLogOffset as SessionLogOffsetType } from '@deepseek-ai/dsh-session'
 import {
-  assertNoRetiredHeaderFields, encodeSegment, eventLines, generationLogFilename, generationLogPath, logPath, logSuffix,
+  assertNoRetiredHeaderFields, assertZstdHeaderFrame, currentHeader, encodeSegment, eventLines, generationLogFilename,
+  generationLogPath, logPath, logSuffix,
   parseGenerationLogFilename, projectDir, scanLog, sessionDir, SessionLogScanner, toHeaderLine,
   type JsonlCompression,
 } from './format.ts'
@@ -57,6 +58,7 @@ import {
   type PreparedJsonlMigration,
 } from './generation.ts'
 
+export { previewSessionUpgrade } from './preview.ts'
 export type { JsonlCompression } from './format.ts'
 
 /**
@@ -73,13 +75,6 @@ const DEFAULT_COMPRESSION: JsonlCompression = 'zstd'
  * remains an indivisible synchronous decode.
  */
 const ZSTD_DECODE_YIELD_INTERVAL_MS = 500
-
-/** Assert that the independently decodable first frame contains only the header record. */
-function assertZstdHeaderFrame(plaintext: Buffer): void {
-  if (plaintext.length === 0 || plaintext.indexOf(0x0A) !== plaintext.length - 1) {
-    throw new Error('corrupt Zstandard session log: first frame is not exactly one header line')
-  }
-}
 
 /** Loader schema for the JSONL artifact's physical encoding. */
 export const JsonlCompressionSchema: z<JsonlCompression> = z.union([
@@ -724,7 +719,7 @@ class JsonlSessionPersistence extends SessionPersistence {
     } catch (error: unknown) {
       throw this.generationFailure(id, selected, error)
     }
-    const meta = this.currentHeader(prepared.artifact.header)
+    const meta = currentHeader(prepared.artifact.header)
     assertStoredId(id, meta)
     const events = prepared.artifact.events as SessionEvent[]
     validateStoredEvents(meta, events, { kind: 'jsonl', path: selected.sourcePath })
@@ -1214,7 +1209,7 @@ class JsonlSessionPersistence extends SessionPersistence {
       )
     }
     if (result.status === 'malformed') return undefined
-    const header = this.currentHeader(result.header)
+    const header = currentHeader(result.header)
     await this.assertStoredIdentity(
       selected.sourcePath,
       selected.sourceVersion,
@@ -1225,37 +1220,6 @@ class JsonlSessionPersistence extends SessionPersistence {
     return {
       header,
       formatStatus: result.status,
-    }
-  }
-
-  /** Convert format-catalog string identities to current branded Session metadata. */
-  private currentHeader(header: {
-    readonly version: number
-    readonly id: string
-    readonly createdAt: number
-    readonly cwd?: string
-    readonly parentSession?: string
-    readonly isSeeded: boolean
-    readonly origin?: 'subagent'
-    readonly delegationDepth: number
-    readonly agentPreset?: string
-  }): SessionHeader {
-    /* v8 ignore next 3 -- readable catalog results are restored to its configured current version. */
-    if (header.version !== SESSION_FORMAT_VERSION) {
-      throw new Error(`format catalog returned non-current logical header v${header.version}`)
-    }
-    return {
-      version: SESSION_FORMAT_VERSION,
-      id: makeSessionId(header.id),
-      createdAt: header.createdAt,
-      ...(header.cwd === undefined ? {} : { cwd: header.cwd }),
-      ...(header.parentSession === undefined
-        ? {}
-        : { parentSession: makeSessionId(header.parentSession) }),
-      isSeeded: header.isSeeded,
-      ...(header.origin === undefined ? {} : { origin: header.origin }),
-      delegationDepth: header.delegationDepth,
-      ...(header.agentPreset === undefined ? {} : { agentPreset: header.agentPreset }),
     }
   }
 
@@ -1641,7 +1605,7 @@ class JsonlSessionPersistence extends SessionPersistence {
     return this.assertStoredIdentity(
       selected.sourcePath,
       selected.sourceVersion,
-      this.currentHeader(result.header),
+      currentHeader(result.header),
       expectedId,
       signal,
     )

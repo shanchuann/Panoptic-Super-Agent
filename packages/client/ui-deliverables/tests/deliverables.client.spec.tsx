@@ -613,6 +613,20 @@ describe('ChangedFiles card', () => {
     expect(view.container.querySelector('[data-changed-files]')).toBeNull()
   })
 
+  it('treats the absence of an optional summary as missing without reading a body', async () => {
+    const summaries = new ChangesSummaryStore()
+    const response = new Response(null, { status: 204 })
+    const decode = vi.spyOn(response, 'json')
+    const fetchMock = vi.fn().mockResolvedValue(response)
+    vi.stubGlobal('fetch', fetchMock)
+    const child = SessionId('child-session')
+    await summaries.load(child, 17)
+    expect(fetchMock.mock.calls[0]?.[0]).toBe('api/changes.summary?optional=1&sessionId=child-session&seq=17')
+    expect(decode).not.toHaveBeenCalled()
+    expect(summaries.state.getSnapshot()[changesSummaryUrl(child, 17)]).toBe('missing')
+    await summaries.dispose()
+  })
+
   it('reads the announced summary once and renders nothing while it loads, when it is gone, or when it lists no file', async () => {
     const summaries = new ChangesSummaryStore()
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
@@ -921,7 +935,7 @@ describe('plugin registration', () => {
     expect(face.hooks.presentedHost.getSnapshot()).toMatchObject({ name: 'desktop' })
     fetcher.mockResolvedValueOnce(Response.json({ turn: 1, files: [], total: 0, added: 0, deleted: 0 }))
     await face.loadChangesSummary(SessionId('child-session'), 5)
-    expect(face.hooks.changesSummary.getSnapshot()['api/changes.summary?sessionId=child-session&seq=5']).toEqual({ turn: 1, files: [], total: 0, added: 0, deleted: 0 })
+    expect(face.hooks.changesSummary.getSnapshot()['api/changes.summary?optional=1&sessionId=child-session&seq=5']).toEqual({ turn: 1, files: [], total: 0, added: 0, deleted: 0 })
     ctx.emit('connection/reset')
     expect(face.hooks.presentedHost.getSnapshot()).toBeNull()
     // The replaced connection may reach a Host that no longer serves the summaries read so far.
@@ -936,7 +950,7 @@ describe('plugin registration', () => {
     const tabFace = tabEntry!.inject!(SessionId('child-session') as never) as unknown as ReviewInjected
     fetcher.mockResolvedValueOnce(Response.json({ turn: 3, files: [], total: 0, added: 0, deleted: 0 }))
     await tabFace.loadChangesSummary(SessionId('child-session'), 6)
-    expect(tabFace.hooks.changesSummary.getSnapshot()['api/changes.summary?sessionId=child-session&seq=6']).toEqual({ turn: 3, files: [], total: 0, added: 0, deleted: 0 })
+    expect(tabFace.hooks.changesSummary.getSnapshot()['api/changes.summary?optional=1&sessionId=child-session&seq=6']).toEqual({ turn: 3, files: [], total: 0, added: 0, deleted: 0 })
     fetcher.mockResolvedValueOnce(Response.json({ kind: 'binary', path: 'src/a.ts', display: 'src/a.ts' }))
     await face.loadChangesDiff(SessionId('child-session'), 5, 1)
     expect(face.hooks.changesDiff).toBe(tabFace.hooks.changesDiff)

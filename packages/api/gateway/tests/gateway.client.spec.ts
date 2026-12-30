@@ -1,5 +1,5 @@
 import { queryObjects } from 'node:v8'
-import { RemoteError, typertOwnedValue } from '@deepseek-ai/dsh-typert-protocol'
+import { RemoteError, remoteEventIdOf, typertOwnedValue } from '@deepseek-ai/dsh-typert-protocol'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
 import { describe, expect, expectTypeOf, it, vi } from 'vitest'
@@ -1797,6 +1797,11 @@ describe('Client Typert API', () => {
       expect(this).toBe(target)
       expect(request.agent).toBe(target)
       expect(request.signal).toBeInstanceOf(AbortSignal)
+      const delivery = Symbol.for('dsh.typert.remote-event-id')
+      expect(remoteEventIdOf(request)).toBe('event-1')
+      expect(remoteEventIdOf({ ...request, eventId: 'event-1' })).toBeUndefined()
+      expect(Object.getOwnPropertyDescriptor(request, delivery)).toMatchObject({ enumerable: false, writable: false })
+      expect(Reflect.ownKeys({ ...request })).not.toContain(delivery)
       seen.push('root')
       return next()
     })

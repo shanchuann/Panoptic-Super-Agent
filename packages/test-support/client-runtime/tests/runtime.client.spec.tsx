@@ -559,6 +559,22 @@ describe('workspaces', () => {
     expect(view.container.textContent).toContain('ws:pending')
     await runtime.dispose()
   })
+  it('records explicit list retries and forwards the optional test hook', async () => {
+    const runtime = await SlotTestRuntime.create()
+    try {
+      runtime.workspaces.retryList()
+      const retry = vi.fn()
+      runtime.workspaces.stub('retryList', retry)
+      runtime.workspaces.retryList()
+      expect(retry).toHaveBeenCalledOnce()
+      expect(runtime.workspaces.calls).toEqual([
+        { method: 'retryList', args: [] },
+        { method: 'retryList', args: [] },
+      ])
+    } finally {
+      await runtime.dispose()
+    }
+  })
   it('skips default initialization without a fixture and forwards the caller lifetime', async () => {
     const runtime = await SlotTestRuntime.create()
     try {

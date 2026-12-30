@@ -501,8 +501,15 @@
 :global([data-pcs-frame]):not(:has([data-project-node-view])) :global([data-pcs-session-header]) :is(.titleCluster, .headerUtilities) {
   display: none;
 }
-:global([data-pcs-session-header]) :is(.headerUtilities, .headerCorner) button:not(:hover, :focus-visible, [aria-expanded='true']) {
-  background: transparent;
+@media (hover: hover) {
+  :global([data-pcs-session-header]) :is(.headerUtilities, .headerCorner) button:not(:hover, :focus-visible, [aria-expanded='true']) {
+    background: transparent;
+  }
+}
+@media (hover: none) {
+  :global([data-pcs-session-header]) :is(.headerUtilities, .headerCorner) button:not(:focus-visible, [aria-expanded='true']) {
+    background: transparent;
+  }
 }
 @container (max-width: 440px) {
   :global([data-pcs-session-header]) .titleCluster { display: none; }
@@ -694,6 +701,7 @@
 }
 
 .projectCanvas:has([data-project-overview]) ~ .composerSeat { display: none; }
+.projectCanvas:has([data-project-read-blocked]) ~ .composerSeat { visibility: hidden; }
 .projectCanvas :global([data-project-workbench] [data-project-history]) {
   mask-image: linear-gradient(transparent, black 16px, black calc(100% - 22px), transparent);
   padding-block: 16px 22px;

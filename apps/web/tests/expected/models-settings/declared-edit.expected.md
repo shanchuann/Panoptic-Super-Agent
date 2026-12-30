@@ -24,8 +24,8 @@
         - /placeholder: 输入 API 密钥
       - text: API 地址
       - textbox "API 地址":
-        - /placeholder: https://gateway.acme.example/v1
-        - text: https://gateway.acme.example/v1
+        - /placeholder: <listing-server>/acme/v1
+        - text: <listing-server>/acme/v1
       - group:
         - text: 自定义设置 显示名称
         - textbox "显示名称":
@@ -95,6 +95,8 @@
             - button "删除档位 high"
             - button "添加档位"
           - button "添加模型"
+        - text: 按项目角色选择模型
+        - switch "按项目角色选择模型"
       - button "取消"
       - button "保存"
   - button "添加模型提供商"

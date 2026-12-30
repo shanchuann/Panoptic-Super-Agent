@@ -202,9 +202,22 @@ export const roomAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('reply-message'), seq: timestamp, text, excerpt: text, mention: roomName.optional() }),
   z.object({ kind: z.literal('mention'), member: roomName, text }),
 ])
+/** Transport results recorded by the Host without prompt text, headers or exception messages. */
+export const projectModelEvent = z.object({
+  sessionId, provider: text, model: text, role: z.enum(['lead', 'verifier', 'reviewer', 'builder', 'worker', 'researcher', 'writer']),
+  turn: timestamp, step: timestamp, attempt: z.int().positive(),
+}).and(z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('request'), elapsedMs: timestamp,
+    outcome: z.enum(['completed', 'truncated', 'failed', 'cancelled', 'refused']),
+    usage: z.object({ inputTokens: timestamp, outputTokens: timestamp,
+      cacheReadTokens: timestamp.optional(), cacheWriteTokens: timestamp.optional() }).optional(),
+  }),
+  z.object({ kind: z.literal('fallback'), nextModel: text, cause: z.enum(['timeout', 'rate-limit', 'transient', 'escalation']) }),
+]))
 /** Validates metadata retained for a project command. */
 export const auditEntry = command.extend({
-  action: text, target: text, at: timestamp, room: roomAction.optional(),
+  action: text, target: text, at: timestamp, room: roomAction.optional(), model: projectModelEvent.optional(),
   from: text.optional(), to: text.optional(), reason: text.optional(),
 })
 /** Reads original and extended v1 project records. */

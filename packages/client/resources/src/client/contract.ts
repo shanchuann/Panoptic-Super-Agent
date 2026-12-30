@@ -112,4 +112,10 @@ export interface Resources {
    * @returns the observable state; `getSnapshot` reads without holding the resource.
    */
   source(address: string): ObservableSnapshot<ResourceSnapshot<unknown>>
+  /**
+   * Retry a failed first read while this address is still held. A second request
+   * during loading, or one for a resource with a value, leaves the stream intact.
+   * @param address - Exact resource address whose initial read failed.
+   */
+  retryRead(address: string): void
 }

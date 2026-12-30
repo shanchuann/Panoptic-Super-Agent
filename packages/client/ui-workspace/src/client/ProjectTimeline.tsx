@@ -1,5 +1,5 @@
 /** Project timeline navigation and recorded milestones. */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
@@ -44,7 +44,8 @@ export interface ProjectMilestone {
 /** @param props - selected project, recorded milestones, return action and locale.
  * @returns the project's beUI timeline and a link to the selected conversation record.
  */
-export function ProjectTimeline({ project, milestones, onBack, backLabel, t }: {
+export function ProjectTimeline({ project, milestones, onBack, backLabel, feedback, t }: {
+  feedback?: ReactNode
   project: WorkspaceView
   milestones: readonly ProjectMilestone[]
   onBack: () => void
@@ -73,6 +74,7 @@ export function ProjectTimeline({ project, milestones, onBack, backLabel, t }: {
         <h1 className={toolbar.title}>{t('timeline')}</h1>
         <span className={toolbar.context}>{project.title}</span>
       </>} trailing={<span className={css.position}>{events.findIndex(item => item.id === current.id) + 1} / {events.length}</span>} />
+      {feedback}
       <div className={css.content}>
         <BeUiTimeline events={events} value={selected} onValueChange={setSelected}
           className={css.stage ?? ''} labels={{ label: t('timelineTrack'), hint: t('timelineHint') }}

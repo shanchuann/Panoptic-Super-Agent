@@ -16,6 +16,7 @@ import { SessionPersistenceRevision } from '@deepseek-ai/dsh-session-persistence
 import type { SessionPersistenceSnapshot } from '@deepseek-ai/dsh-session-persistence'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import WorkspaceRegistry, {
+  artifactSources,
   WorkspaceId,
   type workspaceDomainState,
   WorkspaceMoveInvalidError,
@@ -524,6 +525,30 @@ describe('project tasks and runs', () => {
     await expect(projects.startRun(id, task.id, { executor: child.sessionId }, child)).rejects.toMatchObject({ reason: 'task-not-ready' })
   })
 
+  it('binds each scoped Worker refusal to its recorded call and keeps the tool input out of the audit', async () => {
+    const { projects, workspace: { id }, primary } = await open('worker-denial')
+    const host = { ...command, actor: 'host', sessionId: primary }
+    const task = (await projects.routeRequest(id, host, { title: 'Review', kind: 'worker', reason: 'Reviewer',
+      detail: { kind: 'worker', reason: 'Reviewer', checks: [], elapsedMs: 0, options: [],
+        worker: { role: 'reviewer', tools: [], writeScope: [], approval: 'no-effects', context: [] } } }))!
+    const source = { sessionId: SessionId('reviewer'), seq: 17, turn: 1, step: 1 }
+    const run = await projects.startRun(id, task.id, { executor: source.sessionId }, { ...host, sessionId: source.sessionId })
+    const record = () => projects.recordWorkerDenial(id, run.id, source, 'private-fixture')
+    await expect(projects.recordWorkerDenial(id, run.id, { ...source, sessionId: primary }, 'write')).rejects
+      .toMatchObject({ reason: 'invalid-reference' })
+    await Promise.all([record(), record()])
+    const refusals = () => projects.readProject(id)!.audit.filter(entry => entry.action === 'authority.denied')
+    expect(refusals()).toMatchObject([{
+      commandId: 'reviewer:17', actor: 'host', sessionId: source.sessionId, step: 1, turn: 1,
+      target: 'other-tool', correlationId: run.id, reason: 'worker-scope-denied',
+    }])
+    expect(JSON.stringify(projects.readProject(id)!.audit)).not.toContain('private-fixture')
+    await projects.stopWorker(id, run.id, { ...host, sessionId: source.sessionId })
+    await expect(projects.recordWorkerDenial(id, run.id, { ...source, seq: 18 }, 'write')).rejects
+      .toMatchObject({ reason: 'invalid-reference' })
+    expect(refusals()).toHaveLength(1)
+  })
+
   it('binds the Worker receipt to the child and stops at the project limit with a checkpoint', async () => {
     const { projects, workspace: { id }, primary } = await open('handoff')
     const host = { ...command, actor: 'host', sessionId: primary }
@@ -891,6 +916,24 @@ describe('project tasks and runs', () => {
     })
   })
 
+  it('persists a deadline reached during a model request without admitting another step', async () => {
+    let now = 1000
+    const storage = await open('in-flight-limit', { config: { maxRunDurationMs: 500 }, now: () => now })
+    const { workspace: { id }, projects, primary } = storage
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const position = { sessionId: primary, turn: 3, step: 1 }
+    await projects.startRun(id, task.id, { executor: primary }, { ...command, ...position })
+    const admission = { ...position, step: 2 }
+    expect(await projects.guardRun(id, admission, 'step')).toBe(false)
+    now += 500
+    expect(await projects.guardRun(id, admission, 'model')).toBe(true)
+    await projects.finishTurn(id, { ...command, ...position }, 'project-limit')
+    expect(projects.readProject(id)?.runs[0]).toMatchObject({
+      status: 'limit_stopped', reason: 'duration-limit', startedAt: 1000, endedAt: 1500, steps: 1,
+    })
+  })
+
   it('continues the saved step count when a paused Run resumes after reopening storage', async () => {
     const config = { maxStepsPerRun: 2, maxRetriesPerTask: 1 }
     const first = await open('step-limit-reopen', { config })
@@ -1201,6 +1244,24 @@ describe('project tasks and runs', () => {
     expect(projects.readProject(id)?.operations.at(-1)).toMatchObject({ state: 'failed', reason: 'not-dispatched' })
   })
 
+  it.each(['failed', 'unknown'] as const)('distinguishes returned file failures from an uncertain result (%s)', async (outcome) => {
+    const { projects, workspace, primary } = await open('disk-' + outcome)
+    const id = workspace.id
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const source = { ...command, sessionId: primary, turn: 3, step: 1 }
+    const run = await projects.startRun(id, task.id, { executor: primary }, source)
+    await projects.begin(id, { id: 'saving', tool: 'write', argsHash: 'args', callId: 'save', runId: run.id, turn: 3, step: 1 })
+    await projects.dispatchOperation(id, 'saving')
+    await projects.recordToolResult(id, source, { callId: 'save', seq: 19 }, outcome)
+    await projects.finishTurn(id, source, 'completed')
+    expect(projects.readProject(id)?.runs).toMatchObject([
+      { status: 'failed', reason: outcome === 'failed' ? 'file-write-failed' : 'tool-error' },
+    ])
+    expect(projects.pending(id)).toHaveLength(outcome === 'unknown' ? 1 : 0)
+    expect(projects.listTasks(id)[0]?.status).toBe('failed')
+  })
+
   it('fails an unfinished run when its last effect reports an error', async () => {
     const { projects, workspace, primary } = await open('effect-error-settlement')
     const id = workspace.id
@@ -1298,7 +1359,7 @@ describe('project tasks and runs', () => {
   })
 
   it('registers a file version only from an active current run and reuses unchanged bytes', async () => {
-    const { projects, workspace, primary } = await open('versioned-file')
+    const { registry, projects, workspace, primary } = await open('versioned-file')
     const id = workspace.id
     await projects.plan(id, draft, 10, command)
     const task = projects.listTasks(id)[0]
@@ -1323,6 +1384,13 @@ describe('project tasks and runs', () => {
       id: newRun.id, artifactIds: [second.id], checkpoint: { artifacts: [second.id] },
     })
     expect(projects.exportProject(id)?.artifacts).toEqual([first, second])
+    const archive = projects.exportProject(id)!
+    const copy = await registry.create(await makeDir('versioned-file-copy'))
+    const invalid = archive.runs.map(row => row.id === newRun.id
+      ? { ...row, checkpoint: { ...row.checkpoint, artifacts: [first.id] } } : row)
+    await expect(projects.importProject(copy.id, { ...archive, runs: invalid })).rejects.toMatchObject({ reason: 'invalid-reference' })
+    expect(projects.readProject(copy.id)).toBeUndefined()
+    await expect(projects.importProject(copy.id, archive)).resolves.toMatchObject({ runs: archive.runs })
   })
 
 
@@ -1336,8 +1404,63 @@ describe('project tasks and runs', () => {
     expect(pool.media.get('project')?.tables.get('projects')?.get(workspace.id)).toBeUndefined()
     const recreated = await registry.create(workspace.path)
     expect(recreated.id).not.toBe(workspace.id)
-    expect(await projects.reserve(recreated.id)).not.toBe(primary)
+    expect(await projects.reserve(recreated.id, () => Promise.resolve(primary))).not.toBe(primary)
     expect(projects.context(recreated.id).plan).toBeUndefined()
+  })
+
+  it('keeps independent forks visible and hides only the removed primary and its subagent family after reload', async () => {
+    const { ctx, workspace, registry, projects, primary, setSessions, fiber, pool } = await open('removed-family')
+    const child = { ...header('owned', workspace.path), origin: 'subagent', parentSession: primary } as const
+    const grandchild = { ...header('nested', workspace.path), origin: 'subagent', parentSession: child.id } as const
+    const fork = { ...header('manual', workspace.path), parentSession: primary }
+    const separate = { ...header('independent', workspace.path), origin: 'subagent', parentSession: fork.id } as const
+    setSessions([grandchild, fork, separate, child, header(primary, workspace.path)])
+    await registry.pinSession(primary)
+    await registry.archiveSession(child.id)
+    const hidden: SessionId[] = []
+    ctx.on('session/hidden', (id) => { hidden.push(id) })
+    const visible = (id: SessionId) => ctx.bail('session/is-hidden', id) !== true
+    await registry.delete(workspace.id)
+    expect(hidden).toEqual([primary, child.id, grandchild.id])
+    expect(projects.deletionAudit(workspace.id)).not.toHaveProperty('hiddenSessionIds')
+    expect(registry.pinnedSessionIds).toEqual([])
+    expect(registry.archivedSessionIds).toEqual([])
+    const family = [primary, child.id, grandchild.id, fork.id, separate.id]
+    expect(family.filter(visible)).toEqual([fork.id, separate.id])
+    await fiber.dispose()
+    expect(family.filter(visible)).toEqual(family)
+    const replacement = await ctx.plugin(WorkspaceRegistry)
+    expect(family.filter(visible)).toEqual([fork.id, separate.id])
+    expect(ctx.workspaceRegistry.pinnedSessionIds).toEqual([])
+    expect(ctx.workspaceRegistry.archivedSessionIds).toEqual([])
+    const receipt = ctx.workspaceRegistry.projects.deletionAudit(workspace.id)
+    await replacement.dispose()
+    const deletions = pool.media.get('project')?.tables.get('deletions')
+    if (deletions === undefined || receipt === undefined) throw new Error('missing removal receipt')
+    deletions.set(workspace.id, receipt)
+    await ctx.plugin(WorkspaceRegistry)
+    expect(family.filter(visible)).toEqual(family)
+    expect(ctx.workspaceRegistry.projects.deletionAudit(workspace.id)).toEqual(receipt)
+  })
+
+  it('refuses removal before changing state when a subagent still has work', async () => {
+    const { ctx, workspace, registry, projects, primary, setSessions, pool } = await open('busy-family')
+    const child = { ...header('running', workspace.path), origin: 'subagent', parentSession: primary } as const
+    setSessions([header(primary, workspace.path), child])
+    const before = storedState(pool)
+    const stop = ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
+      const rest = await next()
+      return sessionId === child.id ? [{ kind: 'probe' }, ...rest] : rest
+    })
+    await expect(registry.delete(workspace.id)).rejects.toMatchObject({
+      name: 'WorkspaceActiveSessionError', sessionId: child.id, activity: [{ kind: 'probe' }],
+    })
+    expect(storedState(pool)).toEqual(before)
+    expect(registry.get(workspace.id)).toBe(workspace)
+    expect(projects.ownerOf(primary)).toBe(workspace.id)
+    expect(projects.deletionAudit(workspace.id)).toBeUndefined()
+    stop()
+    await expect(registry.delete(workspace.id)).resolves.toBe(true)
   })
 
   it('finishes a marked workspace deletion after the project table write fails', async () => {
@@ -1357,6 +1480,8 @@ describe('project tasks and runs', () => {
     onTestFinished(() => second.ctx.fiber.dispose())
     expect(second.registry.projects.readProject(workspace.id)).toBeUndefined()
     expect(second.registry.projects.deletionAudit(workspace.id)).toMatchObject({ target: workspace.id })
+    const replacement = await second.registry.create(workspace.path)
+    expect(await second.registry.projects.reserve(replacement.id, () => Promise.resolve(id))).not.toBe(id)
     expect(pool.media.get('project')?.tables.get('projects')?.get(workspace.id)).toBeUndefined()
     expect(storedState(pool).pendingMutation).toBeUndefined()
   })
@@ -1508,8 +1633,9 @@ describe('project tasks and runs', () => {
     await expect(restored.transitionRun(id, run.id, 'running', command)).resolves.toMatchObject({ status: 'running' })
     await expect(restored.endRun(id, run.id, 'succeeded', command)).rejects.toMatchObject({ reason: 'verification-required' })
     expect(restored.readProject(id)?.runs[0]?.status).toBe('running')
-    await expect(restored.endRun(id, run.id, 'succeeded', command, { ...receipt, sessionId: first.primary }))
-      .resolves.toMatchObject({ status: 'succeeded', endedAt: expect.any(Number) })
+    const verified = await restored.endRun(id, run.id, 'succeeded', command, { ...receipt, sessionId: first.primary })
+    expect(verified.status).toBe('succeeded')
+    expect(verified.endedAt).toEqual(expect.any(Number))
     expect(restored.listTasks(id)[0]?.status).toBe('verifying')
     await expect(restored.endRun(id, run.id, 'cancelled', command))
       .rejects.toMatchObject({ from: 'succeeded', to: 'cancelled', reason: 'invalid-transition' })
@@ -1607,6 +1733,171 @@ describe('project tasks and runs', () => {
     expect(projects.hasGrantedTeamFullAccess(id, created)).toBe(true)
   })
 
+  it('consumes each one-shot approval at one durable operation, including after restart', async () => {
+    const first = await open('one-shot-reopen')
+    const { workspace: { id }, projects } = first
+    const intent = { id: 'write-once', tool: 'write', argsHash: 'body', callId: 'first', authorization: 'decision-one' }
+    await projects.begin(id, intent)
+    await projects.dispatchOperation(id, intent.id)
+    await projects.reconcileOperation(id, intent.id, 'committed', 'saved-result')
+    const reopened = await harness({ pool: first.pool })
+    onTestFinished(() => reopened.ctx.fiber.dispose())
+    const restored = reopened.registry.projects
+    await expect(restored.begin(id, { ...intent, id: 'different', callId: 'second', argsHash: 'changed' }))
+      .rejects.toMatchObject({ reason: 'approval-already-used' })
+    expect(restored.readProject(id)?.operations).toMatchObject([{ id: intent.id, state: 'committed' }])
+    expect(restored.pending(id)).toEqual([])
+  })
+
+  it('does not apply a spent execution decision to a review or a review decision to a write', async () => {
+    const { workspace: { id }, projects, primary } = await open('one-shot-review')
+    const source = { ...command, sessionId: primary, turn: 1, step: 3 }
+    await projects.begin(id, { id: 'existing', tool: 'write', argsHash: 'body', callId: 'first', authorization: 'once' })
+    await projects.dispatchOperation(id, 'existing')
+    await projects.reconcileOperation(id, 'existing', 'unknown', 'missing-receipt')
+    await expect(projects.reviewOperation(id, 'existing', 'Checked the result.', 'once', source))
+      .rejects.toMatchObject({ reason: 'approval-already-used' })
+    expect(projects.pending(id)).toMatchObject([{ id: 'existing', state: 'unknown' }])
+    await projects.reviewOperation(id, 'existing', 'Checked the result.', 'review', source)
+    await expect(projects.begin(id, { id: 'changed', tool: 'edit', argsHash: 'other', callId: 'next', authorization: 'review' }))
+      .rejects.toMatchObject({ reason: 'approval-already-used' })
+    expect(projects.pending(id)).toEqual([])
+  })
+
+  async function memberGrant(name: string, now: () => number) {
+    const config = { maxRunDurationMs: 500 }
+    const first = await open(name, { config, now })
+    const { workspace: { id }, projects, primary } = first
+    await projects.plan(id, draft, 10, command)
+    const parent = projects.listTasks(id)[0]!
+    const child = await projects.bindTeamTask(id, { teamTaskId: 'review', parentTaskId: parent.id, title: 'Review' }, command)
+    const member = SessionId('member')
+    const actor = { sessionId: member, teamId: primary, role: 'member' as const }
+    const source = { ...command, actor: member, teamActor: actor, sessionId: member, turn: 1, step: 1 }
+    const run = await projects.startRun(id, child.id, { executor: member }, source)
+    const file = 'notes/review.md'
+    await projects.grantTeamWrite(id, run.id, file)
+    expect(projects.teamWriteRun(id, member, file)).toBe(run.id)
+    expect(projects.teamWriteRun(id, member, file)).toBe(run.id)
+    expect(projects.teamWriteRun(id, primary, file)).toBeUndefined()
+    expect(projects.teamWriteRun(id, member, 'other/review.md')).toBeUndefined()
+    return { ...first, config, file, run, id, actor, member }
+  }
+
+  it('retains the grant audit without reviving a file permission when reopening the Host', async () => {
+    const now = () => 1000
+    const { pool, id, member, run, config, file } = await memberGrant('member-restart', now)
+    const restored = await harness({ pool, config, now })
+    onTestFinished(() => restored.ctx.fiber.dispose())
+    const { projects } = restored.registry
+    expect(projects.readProject(id)?.audit).toContainEqual(expect.objectContaining({
+      action: 'team-write.granted', target: run.id, to: file,
+    }))
+    expect(projects.teamWriteRun(id, member, file)).toBeUndefined()
+    await projects.grantTeamWrite(id, run.id, file)
+    expect(projects.teamWriteRun(id, member, file)).toBe(run.id)
+    expect(projects.readProject(id)?.audit.filter(row => row.action === 'team-write.granted')).toHaveLength(2)
+  })
+
+  it('ends the file permission at the original member deadline even while the Run still says running', async () => {
+    let now = 1000
+    const { id, projects, member, run, file } = await memberGrant('member-expiry', () => now)
+    now = 1499
+    expect(projects.teamWriteRun(id, member, file)).toBe(run.id)
+    now = 1500
+    expect(projects.teamWriteRun(id, member, file)).toBeUndefined()
+    await expect(projects.grantTeamWrite(id, run.id, file)).rejects.toMatchObject({ reason: 'grant-expired' })
+  })
+
+  it('requires a new file grant after a member permission change even if the preset returns to its old value', async () => {
+    const { id, projects, primary, member, file } = await memberGrant('member-preset', () => 1000)
+    await projects.setTeamPermission(id, primary, member, 'danger-full-access', true)
+    await projects.setTeamPermission(id, primary, member, 'workspace-write', false)
+    expect(projects.teamWriteRun(id, member, file)).toBeUndefined()
+  })
+
+  it('rejects a second intent with the same ledger identity even when the caller supplies a different key', async () => {
+    const { projects, workspace: { id } } = await open('operation-identity')
+    const intent = { id: 'one', tool: 'write', argsHash: 'first', callId: 'a', idempotencyKey: 'first' }
+    await projects.begin(id, intent)
+    await projects.dispatchOperation(id, intent.id)
+    await projects.reconcileOperation(id, intent.id, 'committed', 'saved-result')
+    await expect(projects.begin(id, { ...intent, argsHash: 'second', callId: 'b', idempotencyKey: 'second' }))
+      .rejects.toMatchObject({ reason: 'operation-already-recorded' })
+    expect(projects.pending(id)).toEqual([])
+    expect(projects.readProject(id)?.operations).toMatchObject([{ ...intent, state: 'committed' }])
+  })
+
+  it('will not dispatch after the primary Run expires while an intent is saving', async () => {
+    let now = 1000
+    const { projects, workspace: { id }, primary } = await open('primary-late', { now: () => now, config: { maxRunDurationMs: 500 } })
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const run = await projects.startRun(id, task.id, { executor: primary }, { ...command, sessionId: primary, turn: 1, step: 1 })
+    await projects.begin(id, { id: 'held', tool: 'write', callId: 'write', argsHash: 'content', runId: run.id }, primary)
+    now = 1501
+    await expect(projects.dispatchOperation(id, 'held')).rejects.toMatchObject({ reason: 'duration-limit' })
+    expect(projects.pending(id)).toMatchObject([{ id: 'held', state: 'pending' }])
+    expect(await projects.guardRun(id, { sessionId: primary, turn: 1, step: 1 }, 'tool')).toBe(true)
+    await expect(projects.dispatchOperation(id, 'held')).rejects.toMatchObject({ reason: 'run-not-executing' })
+  })
+
+  it('keeps ownership of a single approval when two intents arrive together', async () => {
+    const { projects, workspace: { id } } = await open('one-shot-race')
+    const intent = { tool: 'write', argsHash: 'hash', authorization: 'single-choice' }
+    const completed = await Promise.allSettled(['a', 'b'].map(callId => projects.begin(id, { ...intent, id: callId, callId })))
+    expect(completed.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+    const [recorded] = projects.pending(id)
+    expect(projects.pending(id)).toHaveLength(1)
+    await projects.reconcileOperation(id, recorded!.id, 'failed', 'interrupted-before-dispatch')
+    await expect(projects.begin(id, { ...intent, id: 'after-failure', callId: 'retry' }))
+      .rejects.toMatchObject({ reason: 'approval-already-used' })
+    expect(projects.pending(id)).toEqual([])
+  })
+
+  it('checks the member task and deadline again at dispatch', async () => {
+    let now = 1000
+    const { id, projects, run, actor, member } = await memberGrant('member-dispatch', () => now)
+    const intent = { id: 'dispatch', tool: 'write', argsHash: 'body', callId: 'request', authorization: 'decision', runId: run.id }
+    await expect(projects.begin(id, { ...intent, teamActor: { ...actor, teamId: SessionId('different') } }, member))
+      .rejects.toMatchObject({ reason: 'active-team-run-required' })
+    await projects.begin(id, { ...intent, teamActor: actor }, member)
+    now = 1500
+    await expect(projects.dispatchOperation(id, intent.id)).rejects.toMatchObject({ reason: 'grant-expired' })
+    expect(projects.pending(id)).toMatchObject([{ id: 'dispatch', state: 'pending' }])
+  })
+
+  it('cannot dispatch an intent prepared in a previous Host even with a saved approval', async () => {
+    const first = await open('one-shot-host')
+    const { workspace: { id }, projects } = first
+    await projects.begin(id, { id: 'pending', tool: 'write', argsHash: 'body', callId: 'write', authorization: 'choice' })
+    const restored = await harness({ pool: first.pool })
+    onTestFinished(() => restored.ctx.fiber.dispose())
+    const reopened = restored.registry.projects
+    await expect(reopened.dispatchOperation(id, 'pending')).rejects.toMatchObject({ reason: 'live-intent-required' })
+    expect(reopened.pending(id)).toMatchObject([{ id: 'pending', state: 'pending' }])
+    await reopened.reconcileOperation(id, 'pending', 'failed', 'interrupted-before-dispatch')
+    await expect(reopened.begin(id, { id: 'retry', tool: 'write', argsHash: 'body', callId: 'second', authorization: 'choice' }))
+      .rejects.toMatchObject({ reason: 'approval-already-used' })
+  })
+
+  it('rechecks member authorization after the intent is stored and before dispatch', async () => {
+    const { id, projects, member, actor, run, primary } = await memberGrant('member-dispatch-revoked', () => 1000)
+    await projects.begin(id, { id: 'dispatch', tool: 'write', argsHash: 'body', callId: 'call', runId: run.id, teamActor: actor }, member)
+    await projects.setTeamPermission(id, primary, member, 'danger-full-access', true)
+    await projects.setTeamPermission(id, primary, member, 'workspace-write', false)
+    await expect(projects.dispatchOperation(id, 'dispatch')).rejects.toMatchObject({ reason: 'permission-changed' })
+    expect(projects.pending(id)).toMatchObject([{ id: 'dispatch', state: 'pending' }])
+  })
+
+  it('refuses dispatch when the project disappears after saving the intent', async () => {
+    const { projects, workspace: { id } } = await open('deleted-before-effect')
+    await projects.begin(id, { id: 'pending', tool: 'write', argsHash: 'body', callId: 'write', authorization: 'choice' })
+    await projects.deleteProject(id)
+    await expect(projects.dispatchOperation(id, 'pending')).rejects.toMatchObject({ reason: 'project-unavailable' })
+    expect(projects.readProject(id)).toBeUndefined()
+  })
+
   it('reserves file grants for active member Runs', async () => {
     const { projects, workspace, primary } = await open('member-write-grants')
     const id = workspace.id
@@ -1617,6 +1908,293 @@ describe('project tasks and runs', () => {
     const run = await projects.startRun(id, child.id, { executor: primary }, { ...command, sessionId: primary })
     await expect(projects.grantTeamWrite(id, run.id, '.gitignore'))
       .rejects.toMatchObject({ reason: 'active-team-run-required' })
+  })
+
+  const historyLimits = { maxBytes: 256 * 1024, maxTextBytes: 4096 }
+  const historyDigest = (text: string) => createHash('sha256').update(text).digest('hex')
+
+  async function historyFixture(name: string) {
+    const host = await open(name)
+    const { projects, workspace: { id }, primary } = host
+    const at = { ...command, actor: primary, sessionId: primary, turn: 1, step: 2 }
+    const texts = ['Draft α\n', '修订后的正文\n']
+    await projects.remember(id, { key: 'scope', value: 'Only compare totals' }, 2)
+    await projects.reviewPlan(id, draft, 10, at, 0, new AbortController().signal, async () => 'approved')
+    await projects.startRun(id, projects.listTasks(id)[0]!.id, { executor: primary }, at)
+    for (const [index, text] of texts.entries()) {
+      const seq = 13 + index
+      await projects.registerFileArtifact(id, {
+        path: 'reports/notes.md', sha256: historyDigest(text), bytes: Buffer.byteLength(text), seq,
+      }, { ...at, commandId: primary + ':' + String(seq) })
+    }
+    await projects.verify(id, 1, 0, { ...receipt, seq: 20, callSeq: 19 }, at)
+    const archive = projects.exportProject(id)!
+    const memories = [{
+      id: 'bc80a737-04ed-4195-87f1-9168a6dffb19', project: id, at: 1, state: 'active', kind: 'preference',
+      summary: 'Confirm totals', pinned: true, source: 'user_explicit',
+      evidence: { evidence_id: 'cc58a841-cfc7-4095-92d2-240b7f1e023d', seq: 1, session: primary, quote: 'Please confirm totals' },
+    }] as const
+    const source = {
+      ...historyLimits,
+      facts: () => memories,
+      readVersion: async (key: string) => texts[archive.artifacts.findIndex(item => item.id === key)],
+    }
+    const copy = await host.registry.create(await makeDir(name + '-copy'))
+    return { ...host, archive, id, copy, source, texts, memories }
+  }
+
+  it('binds report review to the current read, owner and unchanged project, even for concurrent clicks', async () => {
+    const { projects, id, primary, archive } = await historyFixture('report-owner')
+    const draft = archive.artifacts.at(-1)!
+    const request = { artifactId: draft.id, sha256: draft.sha256, to: 'candidate' as const }
+    const inspect = vi.fn(async () => 'ready' as const)
+    const source = { authorize: () => true, inspect }
+    await expect(projects.reviewArtifact(id, request, source)).rejects.toMatchObject({ reason: 'history-busy' })
+    expect(inspect).not.toHaveBeenCalled()
+    const at = { ...command, actor: primary, sessionId: primary, turn: 2, step: 3 }
+    await projects.startRun(id, projects.listTasks(id)[1]!.id, { executor: primary }, at)
+    await projects.verify(id, 1, 1, { ...receipt, seq: 30, callSeq: 29 }, at)
+    let allowed = true
+    await expect(projects.reviewArtifact(id, request, {
+      authorize: () => allowed, inspect: async () => { allowed = false; return 'ready' },
+    })).rejects.toMatchObject({ reason: 'history-unavailable' })
+    await expect(projects.reviewArtifact(id, request, {
+      ...source, inspect: async () => {
+        await projects.remember(id, { key: 'owner', value: 'Double check' }, 31)
+        return 'ready'
+      },
+    })).rejects.toMatchObject({ reason: 'history-changed' })
+    expect(projects.readProject(id)!.artifacts).toEqual(archive.artifacts)
+    const results = await Promise.allSettled([projects.reviewArtifact(id, request, source), projects.reviewArtifact(id, request, source)])
+    expect(results.filter(row => row.status === 'fulfilled')).toHaveLength(1)
+    expect(inspect).toHaveBeenCalledWith(draft, { ...receipt, seq: 20, sessionId: primary })
+    const candidate = projects.readProject(id)!.artifacts.at(-1)!
+    expect(candidate).toMatchObject({ version: 3, status: 'candidate', actor: 'local-owner', correlationId: draft.id })
+    const reject = { ...request, artifactId: candidate.id, to: 'rejected' as const }
+    await expect(projects.reviewArtifact(id, reject, source)).resolves.toMatchObject({ kind: 'recorded', status: 'rejected' })
+    const status = projects.readProject(id)!
+    const rejected = status.artifacts.at(-1)!
+    await expect(projects.reviewArtifact(id, { ...request, artifactId: rejected.id }, source)).rejects.toMatchObject({ reason: 'invalid-transition' })
+    expect(status.artifacts).toHaveLength(4)
+    const sources = artifactSources(status)
+    expect(sources.get(rejected.id)).toEqual(draft)
+    for (const change of [
+      { correlationId: archive.artifacts[0]!.id }, { actor: primary }, { bytes: draft.bytes! + 1 },
+      { turn: 81 }, { step: 91 }, { commandId: draft.commandId }, { evidence: archive.artifacts[0]!.evidence },
+    ]) {
+      const artifacts = status.artifacts.map(entry => entry.id === candidate.id ? { ...entry, ...change } : entry)
+      expect(artifactSources({ ...status, artifacts }).has(rejected.id)).toBe(false)
+    }
+    const audit = status.audit.filter(entry => entry.target !== candidate.id)
+    expect(artifactSources({ ...status, audit }).has(rejected.id)).toBe(false)
+  })
+
+  it('imports a complete history once without placing previous decisions or evidence in live state', async () => {
+    const { projects, id, primary, pool, ctx, copy, archive, source, texts, memories } = await historyFixture('history-roundtrip')
+    const before = projects.readProject(id)
+    const metadata = JSON.stringify(archive)
+    expect(metadata).not.toContain(memories[0].evidence.quote)
+    expect(metadata).not.toContain(texts[1]!.trim())
+    const file = await projects.exportHistory(id, source)
+    expect(projects.readProject(id)).toEqual(before)
+    const pair = await Promise.allSettled([
+      projects.importHistory(copy.id, file, historyLimits),
+      projects.importHistory(copy.id, file, historyLimits),
+    ])
+    expect(pair.map(p => p.status)).toEqual(['fulfilled', 'rejected'])
+    const stored = projects.readHistory(copy.id, historyLimits)!
+    expect(stored.sha256).toBe(historyDigest(JSON.stringify(stored.payload)))
+    expect(stored.payload.project).toEqual(archive)
+    expect(stored.payload.memories).toEqual(memories)
+    expect(stored.payload.versions).toEqual(archive.artifacts.map((item, i) => ({ artifactId: item.id, text: texts[i] })))
+    expect(JSON.stringify(stored)).toBe(file)
+    const live = projects.readProject(copy.id)!
+    expect(live.sessionId).not.toBe(primary)
+    expect(live).toMatchObject({
+      plans: [], decisions: [], tasks: [], runs: [], operations: [], artifacts: [], audit: [{ action: 'history.imported', target: stored.sha256 }],
+    })
+    expect(JSON.stringify(live)).not.toContain('Confirm totals')
+    expect(projects.context(copy.id)).toMatchObject({ plan: undefined, pendingOperations: [], recentOperations: [] })
+    expect(JSON.stringify(projects.exportProject(copy.id))).not.toContain(archive.projectId)
+    await projects.remember(copy.id, { key: 'new', value: 'new project only' }, 4)
+    await projects.deleteProject(id)
+    await ctx.fiber.dispose()
+    const reopened = await harness({ pool })
+    onTestFinished(() => reopened.ctx.fiber.dispose())
+    const registry = reopened.registry.projects
+    expect(await registry.reserve(copy.id)).toBe(live.sessionId)
+    expect(registry.readHistory(copy.id, historyLimits)).toEqual(stored)
+    await expect(registry.importHistory(copy.id, file, historyLimits)).rejects.toMatchObject({ reason: 'destination-has-project' })
+    await expect(registry.forgetHistory(copy.id, 'a'.repeat(64))).rejects.toMatchObject({ reason: 'history-changed' })
+    expect(registry.readHistory(copy.id, historyLimits)).toEqual(stored)
+    await registry.forgetHistory(copy.id, stored.sha256)
+    expect(registry.readHistory(copy.id, historyLimits)).toBeUndefined()
+    expect(registry.readProject(copy.id)?.decisions).toMatchObject([{ key: 'new' }])
+    expect(registry.readProject(copy.id)?.audit.at(-1)).toMatchObject({ action: 'history.removed', target: stored.sha256 })
+  })
+
+  it('keeps an imported receipt independent of paused memory and binds dismissal to the saved result', async () => {
+    const { projects, id, copy, source } = await historyFixture('history-receipts')
+    const file = await projects.exportHistory(id, source)
+    expect(projects.historyDestination(copy.id)).toBe('unclaimed')
+    const importing = projects.importHistory(copy.id, file, historyLimits)
+    expect(() => projects.historyDestination(copy.id)).toThrow()
+    const digest = await importing
+    expect(projects.historyDestination(copy.id)).toBe('present')
+    const receipt = projects.pendingHistory(copy.id)!
+    expect(receipt).toMatchObject({ action: 'import' })
+    const owner = projects.readProject(copy.id)!.sessionId
+    await projects.setMemoryPaused(copy.id, owner, projects.memoryMode(copy.id)!.revision, true)
+    await expect(projects.confirmHistory(copy.id, 'another-receipt')).rejects.toMatchObject({ reason: 'history-changed' })
+    expect(projects.pendingHistory(copy.id)).toEqual(receipt)
+    await projects.confirmHistory(copy.id, receipt.id)
+    expect(projects.pendingHistory(copy.id)).toBeUndefined()
+    await expect(projects.confirmHistory(copy.id, receipt.id)).rejects.toMatchObject({ reason: 'history-changed' })
+    expect(projects.readHistory(copy.id, historyLimits)?.sha256).toBe(digest)
+    await projects.forgetHistory(copy.id, digest)
+    const removed = projects.pendingHistory(copy.id)!
+    expect(removed).toMatchObject({ action: 'remove' })
+    await expect(projects.confirmHistory(copy.id, receipt.id)).rejects.toMatchObject({ reason: 'history-changed' })
+    await projects.setMemoryPaused(copy.id, owner, projects.memoryMode(copy.id)!.revision, false)
+    expect(projects.readHistory(copy.id, historyLimits)).toBeUndefined()
+    expect(projects.pendingHistory(copy.id)).toEqual(removed)
+    await projects.confirmHistory(copy.id, removed.id)
+    expect(projects.pendingHistory(copy.id)).toBeUndefined()
+    expect(projects.memoryMode(copy.id)?.paused).toBe(false)
+    expect(projects.readProject(copy.id)?.audit.map(row => row.action)).toEqual([
+      'history.imported', 'memory.paused', 'history.checked', 'history.removed', 'memory.resumed', 'history.checked',
+    ])
+  })
+
+  it('reconciles owner refusals once and ignores decisions before the project existed', async () => {
+    const { projects, id, copy, primary } = await historyFixture('project-denial-audit')
+    const at = projects.readProject(id)!.createdAt
+    const audit = projects.readProject(id)!.audit.length
+    const rows = [
+      { seq: 18, at: at - 1, name: 'web_fetch', outcome: 'rejected' },
+      { seq: 23, at, name: 'external-tool', outcome: 'cancelled' },
+      { seq: 24, at, name: 'web_search', outcome: 'unavailable' },
+      { seq: 25, at, name: 'write', outcome: 'rejected' },
+    ] as const
+    const different = await projects.reserve(copy.id)
+    await expect(projects.recordApprovalDenials(id, different, different, rows)).rejects.toMatchObject({ reason: 'owner-changed' })
+    await Promise.all([projects.recordApprovalDenials(id, primary, primary, rows),
+      projects.recordApprovalDenials(id, primary, primary, [...rows, ...rows])])
+    await projects.recordApprovalDenials(id, primary, primary, rows)
+    expect(projects.readProject(id)!.audit.slice(audit)).toEqual(rows.slice(1).map(row => ({
+      action: 'authority.denied', actor: 'host', commandId: primary + ':' + String(row.seq), correlationId: primary,
+      sessionId: primary, at, target: row.name, reason: 'approval-' + row.outcome,
+    })))
+  })
+
+  it('refuses damaged or mixed history before reserving an empty destination', async () => {
+    const { projects, id, copy, source, archive, memories } = await historyFixture('history-rejected')
+    const file = await projects.exportHistory(id, source)
+    const parsed = JSON.parse(file) as {
+      payload: { project: typeof archive; versions: { artifactId: string; text: string }[]; memories: typeof memories }
+    }
+    const { versions } = parsed.payload
+    const edited = (change: object) => {
+      const payload = { ...parsed.payload, ...change }
+      return JSON.stringify({ ...parsed, payload, sha256: historyDigest(JSON.stringify(payload)) })
+    }
+    const foreign = { ...memories[0].evidence, session: 'foreign' }
+    for (const invalid of [
+      file.slice(0, -1), file.replace('Confirm totals', 'Changed totals'), JSON.stringify(archive),
+      edited({ extra: true }), edited({ project: { ...archive, operations: [] } }),
+      edited({ versions: versions.slice(1) }), edited({ versions: [...versions].reverse() }),
+      edited({ versions: [versions[0], { ...versions[1], text: 'altered' }] }),
+      edited({ memories: [{ ...memories[0], evidence: foreign }] }),
+      edited({ memories: [...memories, ...memories] }), edited({ memories: [{ ...memories[0], state: 'forgotten' }] }),
+      edited({ project: { ...archive, projectId: copy.id } }), edited({ project: { ...archive, runs: [] } }),
+      edited({ project: { ...archive, decisions: [{ ...archive.decisions[0], value: 'password=synthetic-value' }] } }),
+      edited({ project: { ...archive, artifacts: archive.artifacts.map(item => ({ ...item, path: '../moved' })) } }),
+      edited({ project: { ...archive, audit: [{ ...archive.audit[0], actor: 'unbound', sessionId: 'other' }] } }),
+    ]) {
+      await expect(projects.importHistory(copy.id, invalid, historyLimits)).rejects.toMatchObject({ code: 'PROJECT_COMMAND_REJECTED' })
+      expect(projects.readProject(copy.id)).toBeUndefined()
+    }
+    await expect(projects.importHistory(copy.id, file, { ...historyLimits, maxBytes: Buffer.byteLength(file) - 1 }))
+      .rejects.toMatchObject({ reason: 'history-too-large' })
+    await expect(projects.importHistory(copy.id, file, { ...historyLimits, maxTextBytes: 1 }))
+      .rejects.toMatchObject({ reason: 'history-too-large' })
+    expect(projects.readProject(copy.id)).toBeUndefined()
+    await projects.importHistory(copy.id, file, historyLimits)
+    await projects.deleteProject(copy.id)
+    expect(projects.readHistory(copy.id, historyLimits)).toBeUndefined()
+    expect(projects.readProject(id)).toBeDefined()
+  })
+
+  it('stops history export on a missing version, an active Run, a changed fact or a changed project', async () => {
+    const { projects, id, source, primary } = await historyFixture('history-stops')
+    await expect(projects.exportHistory(id, { ...source, readVersion: async () => undefined }))
+      .rejects.toMatchObject({ reason: 'history-unavailable' })
+    await expect(projects.exportHistory(id, { ...source, maxBytes: 10 })).rejects.toMatchObject({ reason: 'history-too-large' })
+    await expect(projects.exportHistory(id, { ...source, maxTextBytes: 1 })).rejects.toMatchObject({ reason: 'history-too-large' })
+    const facts = vi.fn<() => ReadonlyArray<ReturnType<typeof source.facts>[number]>>(source.facts).mockReturnValueOnce([])
+    await expect(projects.exportHistory(id, { ...source, facts }))
+      .rejects.toMatchObject({ reason: 'history-changed' })
+    const change = vi.fn(source.readVersion).mockImplementationOnce(async (key) => {
+      await projects.remember(id, { key: 'audience', value: 'internal' }, 29)
+      return source.readVersion(key)
+    })
+    await expect(projects.exportHistory(id, { ...source, readVersion: change })).rejects.toMatchObject({ reason: 'history-changed' })
+    await projects.startRun(id, projects.listTasks(id)[1]!.id, { executor: primary }, {
+      ...command, actor: primary, sessionId: primary, turn: 2, step: 1,
+    })
+    await expect(projects.exportHistory(id, source)).rejects.toMatchObject({ reason: 'history-busy' })
+  })
+
+  it('keeps checkpoint approval identities local when exporting and accepting an older metadata copy', async () => {
+    const { registry, projects, workspace: { id }, primary } = await open('checkpoint-copy')
+    const position = { ...command, sessionId: primary, turn: 3, step: 1 }
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const run = await projects.startRun(id, task.id, { executor: primary }, position)
+    const authorization = 'fixture-confirmed-approval'
+    await projects.begin(id, { id: 'write-1', tool: 'write', target: 'notes.md', argsHash: 'args', callId: 'c-1', runId: run.id, authorization })
+    await projects.dispatchOperation(id, 'write-1')
+    await projects.recordToolResult(id, position, { callId: 'c-1', seq: 19 }, 'committed')
+    await projects.verify(id, 1, 0, { ...receipt, seq: 21, callSeq: 20 }, position)
+    const original = projects.readProject(id)!
+    const saved = original.runs[0]?.checkpoint
+    expect(saved?.approvals).toEqual([{ id: authorization, outcome: 'allowed' }])
+    const archive = projects.exportProject(id)!
+    const expected = { ...saved, approvals: [] }
+    expect(archive.runs[0]?.checkpoint).toEqual(expected)
+    expect(JSON.stringify(archive)).not.toContain(authorization)
+    expect(archive).not.toHaveProperty('operations')
+    const copy = await registry.create(await makeDir('checkpoint-destination'))
+    const restored = await projects.importProject(copy.id, { ...archive, runs: original.runs })
+    expect(restored.runs[0]?.checkpoint).toEqual(expected)
+    expect(restored.operations).toEqual([])
+    expect(restored.sessionId).not.toEqual(primary)
+    expect(projects.context(copy.id)).toMatchObject({ plan: undefined, pendingOperations: [], recentOperations: [] })
+    expect(JSON.stringify(projects.exportProject(copy.id))).not.toContain(authorization)
+    expect(projects.readProject(id)).toEqual(original)
+  })
+
+  it('leaves the destination empty if a checkpoint names another task, Run or artifact', async () => {
+    const { registry, projects, workspace: { id }, primary } = await open('checkpoint-identities')
+    const position = { ...command, sessionId: primary, turn: 3, step: 1 }
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    await projects.startRun(id, task.id, { executor: primary }, position)
+    await projects.checkpoint(id, position)
+    await projects.verify(id, 1, 0, { ...receipt, callSeq: 14 }, position)
+    const archive = projects.exportProject(id)!
+    const run = archive.runs[0]!
+    const checkpoint = run.checkpoint!
+    expect(checkpoint.runId).toBe(run.id)
+    const copy = await registry.create(await makeDir('checkpoint-identities-copy'))
+    for (const patch of [
+      { taskId: archive.tasks[1]!.id }, { runId: 'missing' }, { artifacts: ['absent'] }, { planRevision: 9 },
+    ]) {
+      const invalid = { ...archive, runs: [{ ...run, checkpoint: { ...checkpoint, ...patch } }] }
+      await expect(projects.importProject(copy.id, invalid)).rejects.toMatchObject({ reason: 'invalid-reference' })
+      expect(projects.readProject(copy.id)).toBeUndefined()
+    }
+    await expect(projects.importProject(copy.id, archive)).resolves.toMatchObject({ operations: [], runs: archive.runs })
   })
 
   it('deduplicates plan commands and exports project evidence with immutable artifact versions', async () => {
@@ -1667,6 +2245,31 @@ describe('project tasks and runs', () => {
 
 
 describe('WorkspaceRegistry create and lookup', () => {
+  it('persists bounded model usage and fallback reasons only for the current project owner', async () => {
+    const first = await harness()
+    const one = await first.registry.create(await makeDir('model-audit'))
+    const projects = first.registry.projects
+    const owner = await projects.reserve(one.id)
+    const scope = { sessionId: SessionId('worker'), provider: 'local', model: 'mid', role: 'builder' as const,
+      turn: 2, step: 3, attempt: 1 }
+    const request = { ...scope, kind: 'request' as const, elapsedMs: 84, outcome: 'failed' as const,
+      usage: { inputTokens: 12, outputTokens: 1, cacheReadTokens: 7, cacheWriteTokens: 0 } }
+    const fallback = { ...scope, kind: 'fallback' as const, cause: 'timeout' as const, nextModel: 'strong' }
+    const extra = { ...request, prompt: 'private', apiKey: 'private' }
+    await projects.recordModelEvent(one.id, owner, extra)
+    await projects.recordModelEvent(one.id, owner, fallback)
+    await expect(projects.recordModelEvent(one.id, SessionId('other'), request)).rejects.toMatchObject({ reason: 'owner-changed' })
+    await expect(projects.recordModelEvent(one.id, owner, { ...request, elapsedMs: -1 })).rejects.toThrow()
+    await first.ctx.fiber.dispose()
+    const reopened = await harness({ pool: first.pool })
+    onTestFinished(() => reopened.ctx.fiber.dispose())
+    const record = reopened.registry.projects.readProject(one.id)
+    expect(record?.audit.filter(row => row.model).map(row => row.model)).toEqual([request, fallback])
+    expect(JSON.stringify(record)).not.toContain('private')
+    expect(record?.runs).toEqual([])
+    expect(record?.tasks).toEqual([])
+  })
+
   it('reopens one primary conversation per project with its own plan, decisions and unsettled work', async () => {
     const firstDir = await makeDir('project-main-one')
     const secondDir = await makeDir('project-main-two')

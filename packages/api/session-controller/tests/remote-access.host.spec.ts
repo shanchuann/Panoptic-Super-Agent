@@ -18,8 +18,9 @@ import { remoteMethods, type PeerId, type PeerScope, type Principal, type Remote
 import TypertRegistry from '@deepseek-ai/dsh-typert-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type SessionController from '../src/index.ts'
+import { SessionHistoryController } from '../src/history.ts'
 import { ApiSessionList } from '../src/list.ts'
-import type { SessionControlFrame, SessionRequestId, SessionSearchValue } from '../src/types.ts'
+import type { ProjectArtifactRequest, SessionControlFrame, SessionRequestId, SessionSearchValue } from '../src/types.ts'
 import { createSessionTestController } from './test-remote.ts'
 
 declare module '@deepseek-ai/dsh-typert-protocol' {
@@ -73,7 +74,7 @@ function guestCall(ctx: Context, method: string, args: Readonly<Record<string, u
   return ctx.typertGateway.invoke({ peer, namespace: 'session', method, args })
 }
 
-async function harness(): Promise<{
+async function harness(prepare?: (ctx: Context) => void): Promise<{
   readonly ctx: Context
   readonly controller: SessionController
   readonly shared: Agent
@@ -88,6 +89,7 @@ async function harness(): Promise<{
   const loop = await mountAgentLoopTestHarness(ctx)
   const shared = await loop.create(SHARED, {}, { cwd: '/tmp' })
   const hidden = await loop.create(PRIVATE, {}, { cwd: '/tmp' })
+  prepare?.(ctx)
   const controller = await createSessionTestController(ctx, { defaultModelSelection: () => ({ provider: 'p', model: 'm' }), cwd: '/tmp' })
   const as = (principal: Principal, method: string): Context => {
     const invocation: RemoteInvocation = {
@@ -179,6 +181,46 @@ describe('Session Controller access', () => {
     } finally {
       abort.abort()
     }
+  })
+
+  it('keeps transfer previews, receipts and mutations unavailable to guests', async () => {
+    const readProject = vi.fn(() => { throw new Error('guest must not read a project') })
+    const { ctx, as } = await harness((scope) => {
+      scope.provide('workspaceRegistry', { projects: { readProject } } as never)
+    })
+    const query = vi.spyOn(ctx.sessionQuery, 'observeSession')
+    const signal = new AbortController().signal
+    const request = { workspaceId: 'synthetic-project' as ProjectArtifactRequest['workspaceId'], sha256: 'a'.repeat(64), text: '{}' }
+    const guest = as(GUEST, 'download').projectTransfer
+    expect(guest.maxFileBytes()).toBe(0)
+    for (const result of [
+      await guest.download(request, signal), await guest.read(request, signal), await guest.inspect(request, signal),
+      await guest.reviewArtifact({ ...request, artifactId: 'version' as ProjectArtifactRequest['artifactId'], to: 'candidate' }, signal),
+      await guest.restore(request, signal), await guest.forget(request, signal),
+      await guest.confirm({ ...request, receipt: 'unavailable' }, signal),
+      guest.memory({ ...request, start: 0 }, signal),
+      await guest.changeMemory({ ...request, start: 0, revision: 'none', action: 'pause' }, signal),
+      guest.usage({ ...request, limit: 1 }, signal),
+    ]) expect(result).toEqual({ kind: 'denied' })
+    expect(readProject).not.toHaveBeenCalled()
+    expect(query).not.toHaveBeenCalled()
+    query.mockRestore()
+  })
+
+  it('declines guest delivery reads before accessing any project or Session log', async () => {
+    const { ctx, as } = await harness()
+    const lookup = vi.spyOn(SessionHistoryController.prototype, 'projectArtifact')
+    const observe = vi.spyOn(ctx.sessionQuery, 'observeSession')
+    const request: ProjectArtifactRequest = {
+      workspaceId: 'project' as ProjectArtifactRequest['workspaceId'],
+      artifactId: 'version' as ProjectArtifactRequest['artifactId'],
+    }
+    const guest = as(GUEST, 'projectArtifact').sessionController
+    await expect(guest.projectArtifact(request, new AbortController().signal)).resolves.toEqual({ kind: 'unavailable' })
+    expect(lookup).not.toHaveBeenCalled()
+    expect(observe).not.toHaveBeenCalled()
+    lookup.mockRestore()
+    observe.mockRestore()
   })
 
   it('lets a global role call session/list and lists only the Sessions a Session role admits', async () => {

@@ -3,10 +3,10 @@ import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import { Button, Input, IconQueueOutlineRegular, Tooltip, relativeTime } from '@deepseek-ai/dsh-client-ui-primitives'
-import { ProjectTaskDetails } from './ProjectTaskDetails.tsx'
+import { ProjectTaskDetails, type ReadArtifact, type ReviewArtifact } from './ProjectTaskDetails.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import type { BoardCard, buildProjectBoard } from './project-board.ts'
-import { formatRunReason } from './project-graph-locales.ts'
+import { formatRunReason, formatTaskBlocker } from './project-graph-locales.ts'
 import { inboxCategories, type InboxItem, type buildProjectInbox } from './project-inbox.ts'
 import type { ProjectView } from './stores.ts'
 import css from './ProjectInbox.module.css'
@@ -55,18 +55,19 @@ export function ProjectInboxLauncher({ wide, className, useWorkspaces, usePanelI
 
 function reasonLabel(reason: InboxItem['reason'], t: Translate): string {
   switch (reason.key) {
-    case 'inboxReason.note': return t(reason.key, reason.params)
+    case 'inboxReason.delivery': return t(reason.key, { status: t(`artifactStatus.${reason.status}`), version: reason.version })
+    case 'inboxReason.note': return t(reason.key, { note: formatTaskBlocker(reason.params.note, t) })
     case 'inboxReason.run': return t(reason.key, { status: t(`runStatus.${reason.status}`) })
     default: return t(reason.key)
   }
 }
 
-function InboxRow({ item, asOf, onOpen, t }: { item: InboxItem; asOf: number; onOpen: () => void; t: Translate }) {
+function InboxRow({ item, asOf, onOpen, t }: { item: InboxItem; asOf: number; onOpen: (() => void) | undefined; t: Translate }) {
   const at = item.updatedAt === undefined ? undefined : new Date(item.updatedAt)
   const relative = item.updatedAt === undefined ? undefined : relativeTime(item.updatedAt, asOf)
-  return <button type="button" className={css.row} onClick={onOpen} data-inbox-category={item.category}>
+  return <button type="button" className={css.row} disabled={onOpen === undefined} onClick={onOpen} data-inbox-category={item.category}>
     <span className={css.category}>{t(`inboxCategory.${item.category}`)}</span>
-    <strong className={css.itemTitle}>{item.title}</strong>
+    <strong className={css.itemTitle}>{typeof item.title === 'string' ? item.title : t(item.title.key)}</strong>
     <span className={css.reason}>{reasonLabel(item.reason, t)}
       {item.reasonDetail === undefined ? '' : ` · ${formatRunReason(item.reasonDetail, t)}`}
     </span>
@@ -184,10 +185,14 @@ function Mention({ item, resolve, t }: {
  * @returns The inbox and its shared task dialog.
  */
 export function ProjectInbox({
-  routerAction, resolveMention, project, model, board, loading, feedback, onBack, openConversation, openRecord, t,
+  routerAction, resolveMention, project, model, board, loading, feedback, onBack, openConversation, openRecord, openData, t,
+  readArtifact, reviewArtifact,
 }: {
   routerAction?: Act
   resolveMention?: ResolveMention
+  readArtifact?: ReadArtifact | undefined
+  reviewArtifact?: ReviewArtifact | undefined
+  openData?: () => void
   project: WorkspaceView
   model: ReturnType<typeof buildProjectInbox>
   board: ReturnType<typeof buildProjectBoard>
@@ -231,10 +236,9 @@ export function ProjectInbox({
           {model.items.filter(item => item.category === category).map((item) => {
             const target = item.taskId && board.byTask.get(item.taskId)
             return <div key={item.id}>
-              <InboxRow item={item} asOf={model.updatedAt} t={t} onOpen={() => {
-                if (item.taskId === undefined) openConversation()
-                else setSelected(item.taskId)
-              }} />
+              <InboxRow item={item} asOf={model.updatedAt} t={t} onOpen={item.action === 'dataTitle'
+                ? feedback ? undefined : openData
+                : item.taskId === undefined ? feedback ? undefined : openConversation : () => { setSelected(item.taskId) }} />
               {routerAction && category === 'judgment' && target && <RoutingActions
                 card={target} workspaceId={project.workspaceId} act={routerAction} t={t} />}
             </div>
@@ -249,7 +253,8 @@ export function ProjectInbox({
         </div>)}
       </section>}
     </div>
-    <ProjectTaskDetails card={card} byTask={board.byTask} t={t} recordLabel={t('inboxViewRecord')}
-      openRecord={openRecord} onClose={() => { setSelected(undefined) }} />
+    <ProjectTaskDetails card={card} byTask={board.byTask} readArtifact={readArtifact} reviewArtifact={reviewArtifact}
+      feedback={feedback} t={t} recordLabel={t('inboxViewRecord')}
+      openRecord={openRecord} openConversation={openConversation} onClose={() => { setSelected(undefined) }} />
   </main>
 }

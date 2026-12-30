@@ -30,7 +30,8 @@ import type { ReactNode } from 'react'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import { apiKeyFailure } from './apiKey.ts'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
-import { isHttpUrl } from './base-url.ts'
+import { isHttpUrl, testModelEndpoint } from './base-url.ts'
+import { availableProjectModels, modelIds, ProjectModelFields, type ProjectModelsDraft } from './ProjectModelFields.tsx'
 import { EditorFooter } from './EditorFooter.tsx'
 import { validateDeepSeekModels } from './DeepSeekModelsEditor.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
@@ -99,6 +100,9 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const [protocol, setProtocol] = useState(protocols[0] ?? '')
   const [keyDraft, setKeyDraft] = useState('')
   const [models, setModels] = useState<readonly ModelDraft[]>([])
+  const [projectModels, setProjectModels] = useState<ProjectModelsDraft>()
+  const ids = modelIds(models)
+  const [testing, setTesting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [listBusy, setListBusy] = useState(false)
   useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
@@ -129,7 +133,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const keyValue = keyDraft.trim()
   const ready = route.length > 0 && !routeInvalid && !routeTaken
     && normalizedBaseURL.length > 0 && !baseUrlInvalid && models.length > 0 && modelFailure === undefined
-    && keyFailure === undefined
+    && keyFailure === undefined && protocol.length > 0
   // The one blocked gate worth a line under the form. A satisfied card says
   // nothing at all rather than printing an empty paragraph.
   const hint = failure !== undefined || ready
@@ -152,8 +156,16 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const createOnce = async (): Promise<string | undefined> => {
     const keyRef = deriveKeyRef(route)
     const storesKey = keyValue.length > 0
+    if (committed && !storesKey) return t('keyRequired')
+    setTesting(true)
+    const connection = await testModelEndpoint(operations, {
+      settingsNs: NS, baseURL: normalizedBaseURL, api: protocol, ...storesKey ? { apiKey: keyValue } : {},
+    }, ids)
+    setTesting(false)
+    if (connection) return t(connection)
     if (!committed) {
       const profile = {
+        ...projectModels ? { projectModels } : {},
         ...displayName.length === 0 ? {} : { displayName },
         // The profile names the conventional reference only when this card is
         // about to store a key, matching the editor: a route declared with the
@@ -299,16 +311,17 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         disabled={profileDisabled}
         onBusyChange={setListBusy}
       />
-      {failure !== undefined ? <p className={styles['error']}>{failure}</p> : null}
+      <ProjectModelFields t={t} ids={ids} value={projectModels} onChange={setProjectModels} disabled={profileDisabled} />
+      {failure !== undefined ? <p className={styles['error']} role="alert">{failure}</p> : null}
       {/* Only the gates with something to say render; the route-id gate has its
           own field-level hint, so its blocked state would print an empty line. */}
       {hint === undefined ? null : <p className={styles['advancedHint']}>{hint}</p>}
       <EditorFooter
         t={t}
         busy={busy}
-        submitDisabled={disabled || !ready}
+        submitDisabled={disabled || listBusy || !ready || !availableProjectModels(projectModels, ids) || (committed && !keyValue)}
         submitLabelKey="create"
-        submitBusyLabelKey="creating"
+        submitBusyLabelKey={testing ? 'projectTesting' : 'creating'}
         onCancel={() => { props.onClose(committed) }}
         onSubmit={() => { void create() }}
       />

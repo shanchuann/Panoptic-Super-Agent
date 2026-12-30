@@ -10,9 +10,13 @@ Desktop analytics follows the [product collection policy](../../client/product-a
 
 Before `project_verify` can complete a code-writing task, the Router freezes the scoped patch and dispatches tool-free reviewers. Independent verifiers check each candidate. Confirmed major defects and blockers introduced by this change go back to the author. An unresolved recheck pauses the task for an inbox decision. Owner replies preserve the original permissions and require a fresh inspection. Read-only work and disabled reviews make no review requests. A shell operation without file receipts or a patch matching a credential pattern withholds the entire diff. The owner must inspect the scope before making a decision.
 
+When a fixed Worker test cannot start under full read-only isolation, the Router retains the sandbox rejection code in the audit and blocks the task. It omits backend diagnostics and never retries with different permissions.
+
 ## Summary
 
 `@deepseek-ai/dsh-api-session-controller` owns the Host `ctx.sessionController` service and the generated Client `session`, `skills`, and `fileReferences` Remote namespaces. It serves Session lifecycle and history, the Host-generation model catalog, human background-job kill, workspace-path opening, user-invocable skill discovery, and Agent-scoped file references. Use it through API Gateway when a Client needs operations addressed by a Session.
+
+The Host withdraws removed project Sessions from history, active subscriptions, search, projections and activation. A live follower reads an unseen restored prefix on demand and delivers it before later events. A missing range ends the stream with an error.
 
 ## Table of Contents
 
@@ -28,6 +32,8 @@ Before `project_verify` can complete a code-writing task, the Router freezes the
 
 <a id="use-this-package"></a>
 ## Use this package
+
+Project requests use the current provider and its optional role mapping. Transient failures can change models within the same provider while the Run has time and steps left. Missing capabilities stop the request before dispatch. Authentication failures, cancellation, a changed selection and missing operation receipts stop recovery. Unloading cancels project requests and waits for the audit write. Check the project audit and reconcile outstanding operations before resuming.
 
 Owner text in a primary workspace conversation uses the PCS Router. A single specialist works in a fresh Session. A source path in backticks permits one read of that exact verified file. Without a path the Worker receives only text unless the owner explicitly requests the fixed project test. Unclear authorization, competing recipients and conditional writes wait for an owner judgment. Attempts to bypass approval or confinement are refused. A bare request such as “Help with the report” can use one tool-free model step to suggest how to clarify the request. Only the owner can call `session/routerAction`. Neither advice nor an answer grants permission. Queued plans require review when the Agent accepts their current text for a step.
 
@@ -110,7 +116,16 @@ A successful `selectModel` response acknowledges the recorded Session selection 
 | Field | Default | Meaning |
 |---|---:|---|
 | `nativeOpen` | platform-detected | Whether Session workspace paths can be handed to a native desktop opener |
-| `listWorkSliceMs` | `16` | Positive integral list-work time slice in milliseconds; checks occur between complete rows |
+| `listWorkSliceMs` | `16` | Positive integral list-work time slice in milliseconds. Checks occur between complete rows. |
+| `artifactTextMaxBytes` | `1048576` | Positive UTF-8 byte limit for one local project text response |
+
+Only the local owner can request `session/projectArtifact`. The Host checks project and primary Session ownership, Run, registration, successful write receipt, byte length and SHA-256 against the recorded call. Private paths, detected secrets, missing evidence and unsupported versions return unavailable. No file is opened or operation repeated.
+
+`projectTransfer/reviewArtifact` accepts a local owner decision for one report ID and digest. It compares the registered write with the complete later `read` in the same Session and checks the current file under the original workspace root. A missing, partial or inconsistent read stops the decision. After a lost reply, inspect the board and inbox before acting again.
+
+A local edit also requires the saved before and after values. Its replay value must fit the existing 64 KiB receipt limit. Input and artifact hashes must match including line endings. Verification accepts file inspections from this Session after its latest committed write in the Run.
+
+`projectTransfer` limits project files, memory controls and usage pages to the local owner. Export rechecks the original write receipts and confirmed excerpts. Preview checks the file format, references, size and content digest. Import requires an unused registered workspace. After a lost reply, read the destination and acknowledge the saved receipt before making another change.
 
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-api-session-controller) is the exhaustive source for accepted fields and their JSDoc.
 
@@ -120,7 +135,7 @@ Blockquotes travel as ordinary prompt text without quote metadata. Local submiss
 
 A PCS primary conversation offers `project_plan`, `project_task`, and `project_verify`. Substantial work records an ordered plan, starts a ready task, and verifies it against an inspection that began after its Run started. Once missing inputs are supplied, use `project_task retry` to return a blocked task to ready. Tool results record accepted transitions and structured refusals in the existing Session log. Standalone questions and local edits do not create tasks. The side-effect ledger ties its key to the logged tool call and associates the operation with the executor’s sole running task when available.
 
-The primary conversation captures the current revision before a model step. If another plan wins the race, `project_plan` returns `review-against-current-plan`. The owner reviews the ordered task list and checks in the existing question panel. Both explicit planning and automatic proposals use one decision on the ordered draft. Approval leaves plan mode. When a conversation becomes primary or reopens, the Host flushes its latest mode selection before reconciling the project, even without an active Run. Requesting changes ends the turn so the owner can reply. A nested request to close child tasks needs its own approval for the current call. A prose-only exit cannot authorize execution. The Host checks plan state before tool approval and again at dispatch, including nested calls.
+The primary conversation captures the current revision before a model step. If another plan wins the race, `project_plan` returns `review-against-current-plan`. The owner reviews the ordered task list and checks in the existing question panel. Each proposal carries its revision and deadline for display. The Host still checks the original answer and the expiry of that exact draft. Both explicit planning and automatic proposals use one decision on the ordered draft. Approval leaves plan mode. When a conversation becomes primary or reopens, the Host flushes its latest mode selection before reconciling the project, even without an active Run. Requesting changes ends the turn so the owner can reply. A nested request to close child tasks needs its own approval for the current call. A prose-only exit cannot authorize execution. The Host checks plan state before tool approval and again at dispatch, including nested calls.
 
 In the primary conversation, answering a clarification or reviewing a plan uses the composer directly. These interactions remain in the Session log and do not create project operation entries. Subsequent actions still require their usual permissions.
 
@@ -129,6 +144,12 @@ The controller settles the active Run from the primary conversation’s saved tu
 The first model request after reopening includes the latest recovery references and required next action when available. `project_review_operation` saves findings after the review receives explicit approval. `project_artifact` records the relative path, SHA-256, byte count, and source call of a file inside the workspace for the current Run. The same path and content reuse the current version.
 
 When the project workbench is enabled, the controller installs project guards for verified Team members. In-workspace member operations subject to approval request a one-shot project owner decision, including when the session has the default delegation pin. The project audit attributes approval, rejection, and timeout to the member session, Team, Run, and project owner. An approved operation proceeds only while its original member Run remains active. The authenticated owner may grant a current Run repeated writes to one workspace-relative file, change the default preset for new members, or switch an idle member. The Full access preset requires explicit acknowledgement. Operations under either authorization still enter the member Run ledger and follow project recovery rules. Grant paths resolve to a file within the workspace. Resuming a member that received project Full access requires the active workbench guard.
+
+The owner card identifies a one-time action and shows a short, verified project-relative file name when it can be displayed safely. The summary omits file contents, command arguments and absolute paths. Reject the request if you cannot identify the target. The Host pairs a decision with its live execution and rechecks the tool, input, resolved file, plan revision, member and Run before dispatch. A nested PTC call needs its own matching decision when it requires approval. A previous Host’s decision, an outer program’s approval or an earlier permission preset cannot authorize a new call. After an interruption, inspect the original operation and its receipt in the project inbox.
+
+Search, Web fetch and unrecognized external tools require a separate approval even for a member with full project access. A changed registration invalidates admission. Project audit records the refusal category without copying arguments. Reopening the primary Session reconciles saved decisions once.
+
+For a Worker call outside its assignment, the Host flushes the original tool event before recording the refusal. If it cannot confirm the event or save the audit entry, it stops the Worker and blocks the task for review.
 
 The controller checks the project’s removal record before resuming a former member, even if its Session retains a permission preset. Previous turns remain available as history.
 

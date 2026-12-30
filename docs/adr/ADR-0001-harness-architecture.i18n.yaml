@@ -1,0 +1,25 @@
+# Bilingual-pair consistency record for ADR-0001-harness-architecture.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0001-harness-architecture.md
+/adr-0001-six-architecture-decisions-for-the-v0-1-super-agent:
+  en: 098c90ded22380ca
+  zh: 734b22b897ad5ba1
+/adr-0001-six-architecture-decisions-for-the-v0-1-super-agent/d1-a-single-agent-loop-with-controlled-subagents:
+  en: a635b4b5121eb2ad
+  zh: 467b852eacfd0723
+/adr-0001-six-architecture-decisions-for-the-v0-1-super-agent/d2-append-only-events-and-separate-views:
+  en: a2f2a85c731b2b95
+  zh: f1aa784b9649bc48
+/adr-0001-six-architecture-decisions-for-the-v0-1-super-agent/d3-mcp-2026-07-28-externally-and-execute-adapters-internally:
+  en: 432110a0b4aeede0
+  zh: 914fb8fad397c7ae
+/adr-0001-six-architecture-decisions-for-the-v0-1-super-agent/d4-sandboxed-execution-with-filesystem-and-network-isolation:
+  en: 0b30cba9b25f3fe3
+  zh: 1aeec64b5bb50ccc
+/adr-0001-six-architecture-decisions-for-the-v0-1-super-agent/d5-a-file-workspace-artifacts-and-trace-replay:
+  en: 8c7ec82389653780
+  zh: c881886027c19d86
+/adr-0001-six-architecture-decisions-for-the-v0-1-super-agent/d6-five-metrics-20-30-reference-tasks-and-pass-3:
+  en: 173d4f1c8c4fc5e9
+  zh: 1f24741df3c09b06

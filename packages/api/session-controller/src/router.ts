@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import { z } from 'zod'
-import { createUserMessage } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, HarnessError } from '@deepseek-ai/dsh-llm'
 import type { SessionEvent, SessionId, UserMessage } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-shell'
@@ -44,6 +44,7 @@ export function controlledTestRequested(text: string): boolean {
   return direct ? TEST_SUBJECT.test(prompt.slice(direct[0].length)) : DIRECT_TEST_ZH.test(prompt)
 }
 
+const unavailableSandbox = z.object({ code: z.enum(['SANDBOX_UNAVAILABLE', 'SANDBOX_UNSUPPORTED_POLICY']) })
 const controlledTestReceipt = z.strictObject({
   command: z.literal(CONTROLLED_TEST), exitCode: z.number().int().optional(),
   stdout: z.string(), stderr: z.string(), timedOut: z.boolean(), aborted: z.boolean(), durationMs: z.number().int(),
@@ -83,6 +84,11 @@ function controlledTestVerdict(events: readonly SessionEvent[]): ControlledTestV
     && event.data.message.toolCallId === call.data.callId && event.seq > call.seq)
   if (result?.type !== 'tool/result') return { ok: false, reason: 'The fixed project test has no saved result.', summary: JSON.stringify({ status: 'unknown' }) }
   if (result.data.message.isError === true || result.data.error !== undefined) {
+    const unavailable = unavailableSandbox.safeParse(result.data.error)
+    if (unavailable.success) {
+      const { code } = unavailable.data
+      return { ok: false, reason: code, summary: JSON.stringify({ status: 'rejected', code }) }
+    }
     return { ok: false, reason: 'The fixed project test was rejected or did not start.', summary: JSON.stringify({ status: 'rejected' }) }
   }
   const text = result.data.message.content.map(block => block.type === 'text' ? block.text : '').join('')
@@ -394,6 +400,7 @@ type Live = {
   child: SessionId
   controller: AbortController
   gate?: ReturnType<typeof Promise.withResolvers<void>> | undefined
+  auditUnavailable?: true
   done: Promise<void>
 }
 
@@ -481,8 +488,24 @@ export class ProjectRouter {
         && projects.readProject(id)?.runs.some(item => item.id === run.id && item.status === 'running')
       const denial = 'Only the named, verified project source is available.'
       tools.guard(exec => permitted(exec) || testPermitted(exec) ? undefined : denial)
-      scope.on('tools/pre-execute', async (exec, next) => exec.agent === agent && !permitted(exec) && !testPermitted(exec)
-        ? { kind: 'deny', reason: denial } : next())
+      scope.on('tools/pre-execute', async (exec, next) => {
+        if (exec.agent !== agent || permitted(exec) || testPermitted(exec)) return next()
+        try {
+          using view = await this.ctx.sessionQuery.observeSession(agent.id, { projectionMode: 'none' })
+          const call = view.events.findLast(event => event.type === 'tool/call' && event.data.callId === exec.rootCallId)
+          if (call?.type !== 'tool/call' || !agent.session.isOwnSeq(call.seq) || !await this.ctx.sessions.flush(agent.session)) {
+            throw new HarnessError('The Worker request has no saved tool call.', 'PROJECT_SOURCE_UNAVAILABLE')
+          }
+          await projects.recordWorkerDenial(id, run.id, {
+            sessionId: agent.id, seq: call.seq, turn: call.data.turn, step: call.data.step,
+          }, exec.name)
+        } catch (_error) {
+          // An unrecorded refusal cannot be followed by a successful Worker handoff.
+          job.auditUnavailable = true
+          job.controller.abort()
+        }
+        return { kind: 'deny', reason: denial }
+      })
       if (file) {
         let used = false
         scope.effect(() => tools.register(defineTool({
@@ -524,7 +547,7 @@ export class ProjectRouter {
             if (used || !testPermitted(exec)) invalid('Only one fixed project test is available.')
             used = true
             const shell = this.ctx.get('shell')
-            if (!shell?.runReadOnly) invalid('The project test requires a fully enforced read-only sandbox.')
+            if (!shell?.runReadOnly) throw new HarnessError('This host cannot isolate the project test.', 'SANDBOX_UNAVAILABLE')
             const started = Date.now()
             if (!workspace) invalid('Project workspace is unavailable.')
             const current = projects.readProject(id)?.runs.find(item => item.id === run.id)
@@ -534,7 +557,12 @@ export class ProjectRouter {
             const spec = shell.resolve({ command: CONTROLLED_TEST, workdir: workspace.path, onExpiry: 'kill',
               timeoutMs: Math.min(projects.routingLimits.maxRunDurationMs, 30_000), stdoutMaxBytes: 8_000,
               signal: exec.signal, sandboxPolicy: { mode: 'read-only', workspaceRoot: workspace.path, sessionId: agent.session.id } })
-            const result = await shell.runReadOnly(spec)
+            const result = await shell.runReadOnly(spec).catch((error: unknown) => {
+              exec.signal.throwIfAborted()
+              const unavailable = unavailableSandbox.safeParse(error)
+              if (!unavailable.success) throw error
+              throw new HarnessError('The project test requires full read-only isolation. Stop and inform the owner.', unavailable.data.code)
+            })
             exec.signal.throwIfAborted()
             if (result.sandbox?.mode !== 'read-only' || result.sandbox.enforcement !== 'full'
               || result.sandbox.denied || result.sandbox.runnerFailed === true) {
@@ -599,7 +627,7 @@ export class ProjectRouter {
           + 'Choose the order and confidence (0 to 1) from the request. Keep reason under 240 characters. Request: ' + JSON.stringify(title) }] },
       })
       const stop = () => {
-        void activation.dispose().catch((error: unknown) => { this.ctx.logger.warn('Advice teardown:', error) })
+        void activation.dispose().catch(() => { this.ctx.logger.warn('Could not confirm that the routing consultation stopped.') })
       }
       signal.addEventListener('abort', stop, { once: true })
       try {
@@ -895,7 +923,9 @@ export class ProjectRouter {
       }
       const current = projects.readProject(id)?.runs.find(item => item.id === run.id)
       if (current && current.endedAt === undefined) {
-        if (timeout.aborted) await projects.stopWorker(id, run.id, command)
+        if (job.auditUnavailable) {
+          await projects.endRunBlocked(id, run.id, command, 'WORKER_AUDIT_UNAVAILABLE')
+        } else if (timeout.aborted) await projects.stopWorker(id, run.id, command)
         else await projects.endRun(id, run.id, controller.signal.aborted ? 'cancelled' : 'failed', command)
       }
       if (!signal.aborted && current?.status !== 'limit_stopped') throw error

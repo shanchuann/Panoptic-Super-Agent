@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for ADR-0006-collaboration-model.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0006-collaboration-model.md
+/adr-0006-collaboration-model-and-coordination-policy-revised:
+  en: 1cfc5e52989e446f
+  zh: cd7faa28f77544e3
+/adr-0006-collaboration-model-and-coordination-policy-revised/background:
+  en: 0a92a6033503f81f
+  zh: a2e9f4327b4422f2
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions:
+  en: a69ccdf682630a3a
+  zh: 63bcc2ef60c2f344
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d1-separate-three-contexts:
+  en: 0b2916d7476be179
+  zh: c80bcad8cfc70bf4
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d2-a-shared-blackboard-with-lead-arbitration:
+  en: 8d62056738161293
+  zh: f370294869c06a74
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d3-limit-the-coordination-policy-s-decision-scope:
+  en: 0f618d4d7197f02b
+  zh: 6c428ec6bfa37761
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d4-escalate-the-simplest-sufficient-approach-only-with-evidence:
+  en: 98e58c9815ece9b3
+  zh: 2a00b7922d9550af
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d5-modes:
+  en: f0ebdfeed6dfb706
+  zh: c426e22d29ec14e2
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d6-context-packages-and-the-context-broker:
+  en: c3c3ab872245a268
+  zh: 14d314c745a35b18
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d7-explanations-and-audit-links:
+  en: 06062aaca8cf2f8b
+  zh: 09ab5d866e401b5e
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d8-read-only-blackboard-projections:
+  en: 1b4deef625aaff32
+  zh: 3253e2822873fb28
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d9-evidence-for-topology-changes:
+  en: 84c5f9dfcb09e57e
+  zh: 6a3df8cc26cf4529
+/adr-0006-collaboration-model-and-coordination-policy-revised/decisions/d10-run-identity-and-capabilities:
+  en: 4cd0cf471df2df69
+  zh: f720f9989d4fb836
+/adr-0006-collaboration-model-and-coordination-policy-revised/alternatives-considered:
+  en: eb5ed0128b02da4d
+  zh: 2caad3d95f1b23e3
+/adr-0006-collaboration-model-and-coordination-policy-revised/consequences-and-risks:
+  en: d76023e5e924638e
+  zh: c2802ff7f2cf8da6
+/adr-0006-collaboration-model-and-coordination-policy-revised/revisit-conditions:
+  en: 5b59c1a7251ff98b
+  zh: cb22c969a22f1bf9

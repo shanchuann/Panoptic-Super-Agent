@@ -305,6 +305,8 @@ Every adapter MUST obey these, and every consumer may rely on them:
 - **Every provider HTTP request carries the app-attribution header.** Adapters send `attributionHeaders()` (below) - the `User-Agent` baseline - and prove it with a wire-level test.
 - **Replay state is adapter-owned; its split is shared.** A successful `finish` may carry a `ReplayEnvelope`: opaque response-level metadata plus optional per-block entries aligned with the emitted block sequence. The alignment is the harness's vocabulary — when assembly drops a block it drops the entry at the same position, so stored metadata always describes stored content. The loop stores the pruned envelope with the assembled assistant message. On a later request, `LlmRuntime` passes the state only when the historical provider and target provider are currently registered to the exact same adapter instance. That adapter validates the state and owns any cross-model or cross-provider conversion; other adapters receive the provider-neutral content plus provider/model fields without the private state. Durable content stays authoritative: a stored state the reading adapter cannot use degrades that one message to provider-neutral conversion with a diagnostic instead of failing the request.
 
+`ProjectModelRequest` identifies the provider, project role, step and time limits, and optional capability and context requirements. `ProjectModelSpec` identifies the selected tier and exact route, supported inputs, timeout, retry policy, ordered alternatives and strong model. A missing capability rejects the request before dispatch. Model selection never authorizes a tool.
+
 ## `ResolvedRetryPolicy`
 
 Retry configuration resolves before route registration into an immutable discriminated union. Normal mode carries `mode: 'normal'`, finite `maxRetries`, `retryableCodes`, and required `initialDelayMs`, `maxDelayMs`, and `jitterRatio`; always mode carries `mode: 'always'` and the same required backoff fields without a finite maximum. Omitting a provider policy uses the normal default of five retries. Layered settings may retain normal-only `maxRetries` or `retryableCodes` after switching to always mode; the resolver ignores those inactive fields and captures the pure always policy. `LlmRuntime.providerRetryPolicy(provider)` returns the registered value, and `llmRetryPolicyOf(stream)` returns the value captured from the serving registration after the call selects it, so later route disposal or replacement cannot change an in-flight failure's recovery policy. The [generated config catalog](../config-catalog.md) lists the optional input fields.
@@ -731,6 +733,8 @@ interface LlmModelDiscoveryRequest {
   baseURL?: string
   /** Wire protocol the endpoint speaks, when the draft names one. */
   api?: string
+  /** Require a network response before saving, including for a known catalog provider. */
+  testEndpoint?: boolean
   /** Credential for this interrogation alone; the harness never stores it. */
   apiKey?: string
 }
@@ -868,6 +872,12 @@ declare abstract class LlmAdapter {
    * @returns detached display metadata whose id must equal `provider`.
    */
   providerInfo(provider: string): LlmProviderInfo;
+  /**
+   * Read the role policy from the same catalog generation as its capabilities.
+   * @param _provider - A route owned by this adapter.
+   * @returns The project's opt-in role policy, or undefined for manual selection.
+   */
+  projectPolicy(_provider: string): ProjectModelPolicy | undefined;
   /**
    * Return the provider-owned retry policy captured with this route.
    * @param _provider - a route passed to `registerAdapter()` for this instance.
@@ -1045,6 +1055,13 @@ async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, sig
  * @throws RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.
  */
 @Remote('discoverModels') async remoteDiscoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal, ): Promise<LlmDiscoveredModel[]>
+
+/**
+ * Select a model before the project Agent takes its step snapshot.
+ * @param request - Host-assigned role and active project limits.
+ * @returns The role policy for this provider, or undefined to keep manual selection.
+ */
+resolve(request: ProjectModelRequest): ProjectModelSpec | undefined
 
 /**
  * Resolve the retry policy captured when one provider route was registered.

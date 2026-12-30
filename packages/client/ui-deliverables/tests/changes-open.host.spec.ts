@@ -76,9 +76,23 @@ async function fixture() {
 }
 
 describe('change summary route', () => {
+  it('reports an expired optional summary as absent without exposing another Session or accepting invalid coordinates', async () => {
+    const { read, data } = await fixture()
+    const present = await read('?optional=1&sessionId=owner&seq=9')
+    expect(await present.json()).toEqual({ turn: 1, total: 3, added: 3, deleted: 0, files: data.files })
+    for (const query of ['?optional=1&sessionId=owner&seq=8', '?optional=1&sessionId=other&seq=9']) {
+      const response = await read(query)
+      expect(response.status).toBe(204)
+      expect(response.headers.get('cache-control')).toBe('no-store')
+      expect(await response.text()).toBe('')
+    }
+    expect((await read('?optional=1&sessionId=owner&seq=x')).status).toBe(400)
+    expect((await read('?optional=0&sessionId=owner&seq=8')).status).toBe(404)
+  })
+
   it('serves the Host-held summary without its working directory, and 404 once it is gone', async () => {
     const { read, data, summary } = await fixture()
-    expect(changesSummaryUrl(SessionId('owner'), 9)).toBe('api/changes.summary?sessionId=owner&seq=9')
+    expect(changesSummaryUrl(SessionId('owner'), 9)).toBe('api/changes.summary?optional=1&sessionId=owner&seq=9')
     const response = await read()
     expect(response.status).toBe(200)
     expect(response.headers.get('cache-control')).toBe('no-store')

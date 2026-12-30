@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for ADR-0003-session-project-state.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0003-session-project-state.md
+/adr-0003-session-and-project-state:
+  en: 299d9dfb198322bb
+  zh: 7b61ca4112ef90d9
+/adr-0003-session-and-project-state/background:
+  en: 51ca5f2923a411d3
+  zh: 6f35ab069540809f
+/adr-0003-session-and-project-state/decisions:
+  en: a69ccdf682630a3a
+  zh: 63bcc2ef60c2f344
+/adr-0003-session-and-project-state/decisions/d1-append-only-sessions-and-a-separate-project-domain:
+  en: b717a0f2e1cf9bcf
+  zh: de3d4d892931d82f
+/adr-0003-session-and-project-state/decisions/d2-states-and-transition-guards:
+  en: 340884535b93d1d6
+  zh: afca7c1bb26b67d8
+/adr-0003-session-and-project-state/decisions/d3-continuous-goal-driven-work:
+  en: a94fef6fe9c3ffe1
+  zh: 2b1b7105cb691aed
+/adr-0003-session-and-project-state/decisions/d4-archiving-and-consistency:
+  en: 2610466b2ab2f744
+  zh: f017a4779baeaea0
+/adr-0003-session-and-project-state/alternatives-considered:
+  en: ebcc89191921e450
+  zh: 27ff5bdd7905e36f
+/adr-0003-session-and-project-state/consequences-and-risks:
+  en: 0f7bd28bd5bd9e7f
+  zh: b84217354a0362b2
+/adr-0003-session-and-project-state/revisit-conditions:
+  en: d031ec87dc78c0af
+  zh: c2f485ffb9fb6b57

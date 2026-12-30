@@ -306,6 +306,8 @@ export interface LlmModelDiscoveryRequest {
   baseURL?: string
   /** Wire protocol the endpoint speaks, when the draft names one. */
   api?: string
+  /** Require a network response before saving, including for a known catalog provider. */
+  testEndpoint?: boolean
   /** Credential for this interrogation alone; the harness never stores it. */
   apiKey?: string
 }

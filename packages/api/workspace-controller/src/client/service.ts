@@ -31,6 +31,16 @@ export class WorkspaceArchiveError extends Error {
   }
 }
 
+/** Workspace removal refusal, including the activity that must stop before retry. */
+export class WorkspaceDeleteError extends Error {
+  override readonly name = 'WorkspaceDeleteError'
+
+  /** @param rpcError - Host refusal or transport failure. */
+  constructor(readonly rpcError: RemoteFailure) {
+    super(`workspace delete failed: ${rpcError.code}: ${rpcError.message}`)
+  }
+}
+
 /** Bare observable source for the Workspace Controller snapshot. */
 export interface WorkspaceSource {
   /** Read the identity-stable current snapshot. */
@@ -47,6 +57,8 @@ export interface WorkspaceSource {
 export interface IWorkspaces {
   /** Host-authoritative Workspace rows, order, archive set, and follow lifecycle. */
   readonly list: WorkspaceSource
+  /** Reopen a terminal list failure once. Active, recovering and disposed lists ignore this request. */
+  retryList(): void
   /**
    * Register an existing path as a Workspace.
    * @param input - Host create payload.
@@ -67,8 +79,9 @@ export interface IWorkspaces {
    */
   rename(workspaceId: WorkspaceId, title: string): Promise<WorkspaceView>
   /**
-   * Delete a Workspace registration without deleting Sessions or files.
+   * Remove a Workspace and hide its project history while retaining files and logs.
    * @param workspaceId - target Workspace.
+   * @throws {WorkspaceDeleteError} when the project is active or removal cannot complete.
    */
   delete(workspaceId: WorkspaceId): Promise<void>
   /**
@@ -121,8 +134,9 @@ export class WorkspaceController extends Service implements IWorkspaces {
   /**
    * @param ctx - Client root Context.
    * @param model - Remote-backed Workspace state model.
+   * @param retryList - request a fresh list after a terminal failure.
    */
-  constructor(ctx: Context, private readonly model: ClientWorkspaceModel) {
+  constructor(ctx: Context, private readonly model: ClientWorkspaceModel, readonly retryList: () => void) {
     super(ctx, 'workspaces')
     this.list = model
   }
@@ -147,7 +161,7 @@ export class WorkspaceController extends Service implements IWorkspaces {
 
   async delete(workspaceId: WorkspaceId): Promise<void> {
     const result = await this.model.delete(workspaceId)
-    if (!result.ok) throw commandError('delete', result.error)
+    if (!result.ok) throw new WorkspaceDeleteError(result.error)
   }
 
   async insertBefore(workspaceId: WorkspaceId, beforeWorkspaceId?: WorkspaceId): Promise<void> {

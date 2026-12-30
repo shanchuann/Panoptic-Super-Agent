@@ -101,6 +101,59 @@ describe('Workspace Controller Client apply', () => {
     })
   })
 
+  pluginTest('retries a terminal follow once and retires the replacement with its owner', async ({ mock, start }) => {
+    const client = await pluginClient(mock, start, followGenerations([
+      (_args, stream) => {
+        stream.push(baseline('old'))
+        stream.fail(new RemoteError('gateway/internal', 'Snapshot interrupted', {}))
+      },
+      openStream([baseline('fresh')]),
+    ]))
+    const service = client.ctx.workspaces
+    await vi.waitFor(() => {
+      expect(service.list.getSnapshot()).toMatchObject({
+        state: 'error', phase: 'ready', items: [{ workspaceId: 'old' }],
+      })
+    })
+    service.retryList()
+    service.retryList()
+    expect(service.list.getSnapshot()).toMatchObject({ state: 'loading', error: null })
+    await vi.waitFor(() => {
+      expect(service.list.getSnapshot()).toMatchObject({
+        state: 'idle', phase: 'ready', items: [{ workspaceId: 'fresh' }],
+      })
+    })
+    service.retryList()
+    expect(streamStates(mock)).toEqual(['failed', 'open'])
+    await client.unload(SELF)
+    service.retryList()
+    expect(streamStates(mock)).toEqual(['failed', 'cancelled'])
+  })
+
+  pluginTest('withholds a refused list until another accepted baseline', async ({ mock, start }) => {
+    const client = await pluginClient(mock, start, followGenerations([
+      (_args, stream) => {
+        stream.push(baseline('withheld'))
+        stream.fail(new RemoteError('remote-access/denied', 'Fixture refusal', {
+          action: 'workspace/follow', reason: 'no-allow',
+        }))
+      },
+      openStream([baseline('withheld')]),
+    ]))
+    const service = client.ctx.workspaces
+    await vi.waitFor(() => {
+      expect(service.list.getSnapshot()).toMatchObject({
+        state: 'error', phase: 'ready', items: [], error: { code: 'remote-access/denied' },
+      })
+    })
+    service.retryList()
+    expect(service.list.getSnapshot().items).toEqual([])
+    await vi.waitFor(() => {
+      expect(service.list.getSnapshot()).toMatchObject({ state: 'idle', items: [{ workspaceId: 'withheld' }] })
+    })
+    expect(streamStates(mock)).toEqual(['failed', 'open'])
+  })
+
   pluginTest('publishes exhausted carrier retries as a gateway/internal error state', async ({ mock, start }) => {
     // Neither generation reaches an accepted baseline, so the retry budget runs
     // out and the escaping carrier failure crosses the stream boundary marked.
@@ -347,7 +400,7 @@ describe('WorkspaceController', () => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
     model.replaceBaseline({ items: [], archivedSessionIds: [], pinnedSessionIds: [] })
-    const controller = new WorkspaceController(client.ctx, model)
+    const controller = new WorkspaceController(client.ctx, model, vi.fn())
     const before = model.getSnapshot()
     mock.remote.workspace.initializeDefault.mockResolvedValueOnce({ ok: true, value: undefined })
     await expect(controller.initializeDefault()).resolves.toBeUndefined()
@@ -358,7 +411,7 @@ describe('WorkspaceController', () => {
     const { remote, client } = await gatewayClient(mock, start)
     const model = new ClientWorkspaceModel(remote.workspace)
     model.replaceBaseline({ items: [workspace('one')], archivedSessionIds: [], pinnedSessionIds: [] })
-    const controller = new WorkspaceController(client.ctx, model)
+    const controller = new WorkspaceController(client.ctx, model, vi.fn())
 
     expect(controller.list).toBe(model)
     expect(client.ctx.workspaces.list).toBe(model)
@@ -389,7 +442,7 @@ describe('WorkspaceController', () => {
 
   it('maps generated business failures to the command facade errors', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
-    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace))
+    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace), vi.fn())
     const missingWorkspace = new RemoteError('workspace/not-found', 'gone', { workspaceId: wid('missing') })
     const missingSession = new RemoteError('session/not-found', 'missing session', { sessionId: sid('session') })
 
@@ -416,6 +469,10 @@ describe('WorkspaceController', () => {
     const active = new RemoteError('workspace/session-active', 'session is active', {
       sessionId: sid('session'), activity: [{ kind: 'probe' }, { kind: 'probe-items', items: [{ id: 'item-1' }] }],
     })
+    mock.remote.workspace.delete.mockResolvedValueOnce(err(active))
+    await expect(controller.delete(wid('one'))).rejects.toMatchObject({
+      name: 'WorkspaceDeleteError', rpcError: { code: 'workspace/session-active' },
+    })
     mock.remote.workspace.archiveSession.mockResolvedValueOnce(err(active))
     await expect(controller.archiveSession(sid('session'))).rejects.toMatchObject({
       name: 'WorkspaceArchiveError',
@@ -439,7 +496,7 @@ describe('WorkspaceController', () => {
 
   it('receives a carrier throw as the client\'s gateway/internal fold, never as a rejection', async ({ mock, start }) => {
     const { remote, client } = await gatewayClient(mock, start)
-    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace))
+    const controller = new WorkspaceController(client.ctx, new ClientWorkspaceModel(remote.workspace), vi.fn())
 
     mock.remote.workspace.create.mockImplementation(() => Promise.reject(new Error('create wire down')))
     const create = controller.create({ path: '/work/created' })

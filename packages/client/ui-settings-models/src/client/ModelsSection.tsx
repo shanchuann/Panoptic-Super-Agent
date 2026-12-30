@@ -199,10 +199,13 @@ function keyConfiguredOf(row: ProviderRow): boolean {
 
 function targetOf(row: ProviderRow): EditorTarget {
   const managedRef = deriveKeyRef(row.entry.provider)
-  const credentialRef = row.apiKeyEnv === managedRef
+  const prefix = deriveKeyRef(row.entry.provider + '-pcs').slice(0, -'API_KEY'.length)
+  const rotated = row.apiKeyEnv?.startsWith(prefix)
+    && /^[0-9A-F]{8}_[0-9A-F]{4}_4[0-9A-F]{3}_[89AB][0-9A-F]{3}_[0-9A-F]{12}_API_KEY$/u.test(row.apiKeyEnv.slice(prefix.length))
+  const credentialRef = (row.apiKeyEnv === managedRef || rotated)
     && row.credential?.configured === true
     && row.credential.writable
-    ? managedRef
+    ? row.apiKeyEnv
     : undefined
   return {
     provider: row.entry.provider,

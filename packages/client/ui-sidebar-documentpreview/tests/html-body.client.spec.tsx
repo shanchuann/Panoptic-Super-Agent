@@ -81,7 +81,7 @@ describe('HtmlBody', () => {
     }
     const resources: Resources = {
       source: address => address === ADDRESS ? root : dependencySource,
-      register: () => () => {}, pin: () => {},
+      register: () => () => {}, pin: () => {}, retryRead: vi.fn(),
     }
     const face = textFace(h.read, h.bytes, resources)(SESSION, h.instance.actions)
     const data = utf8(extension === 'css'

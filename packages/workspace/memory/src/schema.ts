@@ -4,7 +4,7 @@ import { z } from 'zod'
 import { brandString, type Branded } from '@deepseek-ai/dsh-brand'
 import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
+import { displayableArtifact, type WorkspaceId } from '@deepseek-ai/dsh-workspace'
 
 /** Stable L2 identity, scoped by the owning project. */
 export type MemoryId = Branded<'MemoryId'>
@@ -57,6 +57,15 @@ export type MemoryHit = Pick<MemoryFact, 'id' | 'kind' | 'summary' | 'pinned' | 
   handle: Pick<MemoryFact['evidence'], 'session' | 'seq'>
 }
 
+/**
+ * Apply today's disclosure rules without changing the durable decoder for previously valid records.
+ * @param fact - A stored, explicitly confirmed fact.
+ * @returns Whether the fact and its source can be presented together.
+ */
+export function visibleFact(fact: MemoryFact): boolean {
+  return displayableArtifact('memory.txt', fact.summary) && displayableArtifact('memory.txt', fact.evidence.quote)
+}
+
 /** Independent version stamp, outside the Session event vocabulary. */
 export const memoryDomain = defineDomain({
   name: 'memory',
@@ -77,7 +86,7 @@ export function validateRecord(value: MemoryRecord): MemoryRecord {
 /** Failure codes never carry prompts, excerpts or queries. */
 export class MemoryError extends Error {
   /** @param reason - Stable failure used by the Host. */
-  constructor(readonly reason: 'disabled' | 'project-unavailable' | 'invalid-input' | 'missing' | 'invalid-record' | 'closed') {
+  constructor(readonly reason: 'disabled' | 'project-unavailable' | 'invalid-input' | 'missing' | 'invalid-record' | 'busy' | 'closed' | 'sensitive') {
     super('Project memory: ' + reason)
     this.name = 'MemoryError'
   }

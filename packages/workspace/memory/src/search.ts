@@ -3,7 +3,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
-import type { MemoryId, MemoryRecord } from './schema.ts'
+import { visibleFact, type MemoryId, type MemoryRecord } from './schema.ts'
 
 /** Rebuild from the validated facts on the first search after a write. */
 export class MemoryIndex {
@@ -55,7 +55,7 @@ export class MemoryIndex {
       db.exec("CREATE VIRTUAL TABLE facts USING fts5(id UNINDEXED, summary, pinned UNINDEXED, stamp UNINDEXED, tokenize='trigram')")
       const insert = db.prepare('INSERT INTO facts VALUES (?, ?, ?, ?)')
       for (const [id, record] of records) {
-        if (record.state === 'active' && record.project === project) {
+        if (record.state === 'active' && record.project === project && visibleFact(record)) {
           insert.run(id, record.summary.normalize('NFKC').toLowerCase(), Number(record.pinned), record.at)
         }
       }

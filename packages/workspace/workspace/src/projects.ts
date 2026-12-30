@@ -11,7 +11,8 @@ import type { ProjectArtifactId, ProjectGoalId, ProjectReviewId, ProjectRunId, P
 import {
   ARTIFACT_EDGES, RUN_EDGES, STANDARD_REVIEW_LENSES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
   codeReview as codeReviewSchema, codeReviewVerdict, decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation,
-  project, projectArchive, roomAction, routing, run as runSchema, sourceEvidence, task as taskSchema, text,
+  project, projectArchive, projectModelEvent, roomAction, routing, run as runSchema, sessionId as sessionIdSchema,
+  sourceEvidence, task as taskSchema, text,
 } from './project-model.ts'
 import type {
   ProjectArchive, ProjectArtifact, ProjectArtifactInput, ProjectAudit, ProjectCommand,
@@ -21,6 +22,9 @@ import type {
 } from './project-model.ts'
 
 import { roomView } from './project-room.ts'
+import {
+  artifactSources, decodeHistory, encodeHistory, validateArchive, type ProjectHistory, type ProjectHistoryLimits, type ProjectHistorySource,
+} from './project-history.ts'
 
 /** Project tool execution record. A pending operation can have applied an effect. */
 export type ProjectOperation = z.infer<typeof operation>
@@ -31,14 +35,80 @@ export const projectPlanInput = draftPlan
 /** Validates explicit user decisions or revocations entered in a project conversation. */
 export const projectDecisionInput = decision.pick({ key: true, value: true })
 
+const deletionEntry = auditEntry.extend({ hiddenSessionIds: z.array(sessionIdSchema).optional() })
+type DeletionEntry = z.infer<typeof deletionEntry>
+
+// Old v1 readers require top-level sessionId and createdAt. A wrapped record must fail closed there.
+const localProject = z.strictObject({
+  format: z.literal('pcs.project-local'),
+  version: z.literal(1),
+  live: project,
+  importedHistory: z.strictObject({
+    destination: z.string().min(1), owner: sessionIdSchema, sha256: z.string().regex(/^[0-9a-f]{64}$/u), text: z.string().min(1),
+  }).optional(),
+  memoryPaused: z.literal(true).optional(),
+}).refine(row => row.memoryPaused || row.importedHistory !== undefined)
+const storedProject = z.union([
+  localProject,
+  project.extend({ format: z.never().optional(), importedHistory: z.never().optional(), memoryPaused: z.never().optional() }),
+])
+type StoredProject = z.infer<typeof storedProject>
+
+function liveProject(row: StoredProject): ProjectRecord {
+  return 'live' in row ? row.live : row
+}
+
 const domainSpec = defineDomain({
   name: 'project',
   version: 1,
   tables: {
-    projects: domainTable<WorkspaceId, ProjectRecord>(project),
-    deletions: domainTable<WorkspaceId, ProjectAudit>(auditEntry),
+    projects: domainTable<WorkspaceId, StoredProject>(storedProject),
+    deletions: domainTable<WorkspaceId, DeletionEntry>(deletionEntry),
   },
 })
+
+/** Version used by both local project layouts. */
+export const projectUnitVersion = domainSpec.version
+
+type ProjectPreview =
+  | { deleted: true }
+  | { deleted: false; owner: SessionId; paused: boolean; imported: boolean; artifacts: number; audit: number; needsSession: boolean }
+
+/**
+ * Check a closed project row against the current reader without opening a writable registry.
+ * @param id - The workspace key in the storage unit.
+ * @param table - The original record table.
+ * @param value - Decoded storage data.
+ * @param maxBytes - Offline parser ceiling for the document and embedded text.
+ * @returns Owner and inventory counts, or a deletion marker without its original content.
+ */
+export function previewProjectRecord(id: WorkspaceId, table: string, value: unknown, maxBytes: number): ProjectPreview {
+  if (table === 'deletions') {
+    const row = deletionEntry.parse(value)
+    if (row.action !== 'project.deleted' || row.target !== id) throw new ProjectCommandError('project', 'inspect', 'invalid-deletion')
+    return { deleted: true as const }
+  }
+  if (table !== 'projects') throw new ProjectCommandError('project', 'inspect', 'invalid-table')
+  const row = storedProject.parse(value)
+  const { operations, ...current } = liveProject(row)
+  validateArchive({ ...current, projectId: id, version: 1, brief: { name: '', constraints: [] } })
+  const attempts = new Set(current.runs.map(run => run.id))
+  if (!current.sessionId || operations.some(item => item.runId && !attempts.has(item.runId))) {
+    throw new ProjectCommandError('project', 'inspect', 'invalid-reference')
+  }
+  const history = 'live' in row ? row.importedHistory : undefined
+  if (history && (history.destination !== id || history.owner !== current.sessionId
+    || decodeHistory(history.text, { maxBytes, maxTextBytes: maxBytes }).sha256 !== history.sha256)) {
+    throw new ProjectCommandError('project', 'inspect', 'invalid-history')
+  }
+  return {
+    deleted: false as const, owner: current.sessionId, paused: 'live' in row && row.memoryPaused === true,
+    imported: Boolean(history), artifacts: current.artifacts.length, audit: current.audit.length,
+    needsSession: current.plans.some(item => item.sourceSessionId === undefined)
+      || current.decisions.some(item => item.sourceSessionId === undefined)
+      || current.artifacts.some(item => item.sessionId === current.sessionId) || operations.some(item => item.resultRef !== undefined),
+  }
+}
 
 function currentPlanOf(record: ProjectRecord | undefined): ProjectPlan | undefined {
   return record?.plans.findLast(item => item.sourceSessionId === undefined || item.sourceSessionId === record.sessionId)
@@ -114,8 +184,11 @@ interface RunLimits {
 export class ProjectRegistry {
   private readonly reservations = new Map<WorkspaceId, Promise<SessionId>>()
   private readonly deleting = new Map<WorkspaceId, Promise<boolean>>()
-  private records!: KvTable<WorkspaceId, ProjectRecord>
-  private deletions!: KvTable<WorkspaceId, ProjectAudit>
+  private readonly prepared = new Map<WorkspaceId, { operationId: string; permission: string | undefined }>()
+  private readonly liveWriteGrants = new Map<WorkspaceId, Set<ProjectAudit['commandId']>>()
+  private records!: KvTable<WorkspaceId, StoredProject>
+  private deletions!: KvTable<WorkspaceId, DeletionEntry>
+  private readonly hiddenSessions = new Set<SessionId>()
 
   /**
    * @param ctx - Workspace registry context and storage lifecycle owner.
@@ -137,6 +210,61 @@ export class ProjectRegistry {
     await this.change(id, command, 'authority', action, current => [
       appendAudit(current, command, 'authority.denied', action, undefined, undefined, reason), undefined,
     ])
+  }
+
+  /**
+   * Mirror settled refusals without retaining approval identifiers, arguments or free-text explanations.
+   * @param id - Current project.
+   * @param owner - Primary Session at observation time.
+   * @param session - Project conversation whose own decisions were observed.
+   * @param rows - Classified tools and durable event positions. A missing decision grants no authority.
+   */
+  async recordApprovalDenials(id: WorkspaceId, owner: SessionId, session: SessionId, rows: readonly {
+    seq: number
+    at: number
+    name: string
+    outcome: 'rejected' | 'cancelled' | 'unavailable'
+  }[]): Promise<void> {
+    const saved = this.visibleRecord(id)
+    if (!saved || saved.sessionId !== owner) throw new ProjectCommandError('inactive', 'approval', 'owner-changed')
+    const prior = new Set(saved.audit.filter(item => item.action === 'authority.denied').map(item => item.commandId))
+    const missing = rows.filter(row => !prior.has(session + ':' + String(row.seq)))
+    if (!missing.length) return
+    await this.updateLive(id, (current) => {
+      this.assertRegistered(id)
+      if (this.deleting.has(id) || current.sessionId !== owner) throw new ProjectCommandError('inactive', 'approval', 'owner-changed')
+      const seen = new Set(current.audit.filter(item => item.action === 'authority.denied').map(item => item.commandId))
+      const audit = [...current.audit]
+      for (const row of missing) {
+        const commandId = session + ':' + String(row.seq)
+        if (row.at < current.createdAt || seen.has(commandId)) continue
+        seen.add(commandId)
+        audit.push(auditEntry.parse({
+          commandId, correlationId: session, sessionId: session, actor: 'host',
+          action: 'authority.denied', target: row.name, at: row.at, reason: 'approval-' + row.outcome,
+        }))
+      }
+      return { ...current, audit }
+    })
+  }
+
+  /**
+   * Append a Host observation to the owner's audit without giving a child permission to change its Run.
+   * @param id - Owning Workspace.
+   * @param owner - Primary Session at request admission.
+   * @param event - Bounded request counters or the selected recovery route.
+   */
+  async recordModelEvent(id: WorkspaceId, owner: SessionId, event: z.infer<typeof projectModelEvent>): Promise<void> {
+    const model = projectModelEvent.parse(event)
+    const command = { ...localCommand(model.sessionId), actor: 'host', sessionId: owner, turn: model.turn, step: model.step }
+    await this.change(id, command, 'model', model.sessionId, (current) => {
+      if (current.sessionId !== owner) throw new ProjectCommandError('inactive', 'model', 'owner-changed')
+      const run = current.runs.findLast(item => item.sessionId === model.sessionId && isActiveRun(item.status))
+      const row = auditEntry.parse({
+        ...command, model, action: 'model/' + model.kind, target: run?.id ?? model.sessionId, at: this.now(),
+      })
+      return [{ ...current, audit: [...current.audit, row] }, undefined]
+    })
   }
 
   /**
@@ -458,17 +586,35 @@ export class ProjectRegistry {
    */
   async grantTeamWrite(id: WorkspaceId, runId: ProjectRunId, path: string): Promise<void> {
     const command = localCommand(id)
-    await this.change(id, command, 'team-write', runId, (current) => {
+    const granted = await this.change(id, command, 'team-write', runId, (current) => {
       const run = requireRun(current, runId, 'grant-write')
-      if (run.status !== 'running' || run.sessionId === undefined || run.sessionId === current.sessionId
-        || requireTask(current, run.taskId, 'grant-write').teamTask === undefined) {
+      const task = requireTask(current, run.taskId, 'grant-write')
+      if (!activeTeamRun(current, run, task)) {
         throw new ProjectCommandError(run.status, 'grant-write', 'active-team-run-required')
       }
       if (!teamWritePath.safeParse(path).success) throw new ProjectCommandError(run.status, 'grant-write', 'invalid-write-path')
-      if (teamWriteGranted(current, runId, path)) return [current, undefined]
+      const at = this.now()
+      if (this.expired(run, task, at)) throw new ProjectCommandError(run.status, 'grant-write', 'grant-expired')
+      if (this.teamWriteGranted(id, current, run, path)) return [current, false]
       return [appendAudit(current, { ...command, sessionId: current.sessionId },
-        'team-write.granted', runId, undefined, path, undefined, this.now()), undefined]
+        'team-write.granted', runId, undefined, path, undefined, at), true]
     })
+    if (granted) {
+      const live = this.liveWriteGrants.get(id) ?? new Set<string>()
+      live.add(command.commandId)
+      this.liveWriteGrants.set(id, live)
+    }
+  }
+
+  private expired(run: ProjectRun, task: ProjectTask, at: number): boolean {
+    return at - run.startedAt >= (task.limits?.durationMs ?? this.limits.maxRunDurationMs)
+  }
+
+  private teamWriteGranted(id: WorkspaceId, record: ProjectRecord, run: ProjectRun, path: string): boolean {
+    const latest = record.audit.findLast(row => row.actor === 'local-owner' && row.sessionId === record.sessionId
+      && ((row.action === 'team-permission.selected' && row.target === run.sessionId)
+        || (row.action === 'team-write.granted' && row.target === run.id && row.to === path)))
+    return latest?.action === 'team-write.granted' && this.liveWriteGrants.get(id)?.has(latest.commandId) === true
   }
 
   /**
@@ -484,7 +630,10 @@ export class ProjectRegistry {
     const active = record.runs.filter(run => run.status === 'running' && run.sessionId === member)
     if (active.length !== 1) return undefined
     const run = active[0]
-    return run !== undefined && teamWriteGranted(record, run.id, path) ? run.id : undefined
+    if (run === undefined) return undefined
+    const task = record.tasks.find(item => item.id === run.taskId)
+    return task && activeTeamRun(record, run, task) && !this.expired(run, task, this.now())
+      && this.teamWriteGranted(id, record, run, path) ? run.id : undefined
   }
 
   /**
@@ -601,6 +750,14 @@ export class ProjectRegistry {
     this.ctx.effect(() => () => domain.close(), 'project.domainClose')
     this.records = domain.table('projects')
     this.deletions = domain.table('deletions')
+    for (const [id, entry] of this.deletions.entries()) {
+      for (const session of entry.hiddenSessionIds ?? []) this.hiddenSessions.add(session)
+      const pending = this.records.get(id)
+      if (pending !== undefined && entry.hiddenSessionIds === undefined) {
+        await this.commitRemoval(id, liveProject(pending).sessionId, entry)
+      }
+    }
+    this.ctx.on('session/is-hidden', id => this.hiddenSessions.has(id) ? true : undefined, { global: true })
     await this.records.deleteMany([...this.deletions.keys()])
   }
 
@@ -617,7 +774,7 @@ export class ProjectRegistry {
     this.assertRegistered(workspaceId)
     if (this.deleting.has(workspaceId)) throw new ProjectCommandError('present', 'reserve', 'project-deleting')
     const existing = this.records.get(workspaceId)
-    if (existing !== undefined) return existing.sessionId
+    if (existing !== undefined) return liveProject(existing).sessionId
     return this.reserveNew(workspaceId, () => this.persistReservation(workspaceId, selectExisting))
   }
 
@@ -627,7 +784,7 @@ export class ProjectRegistry {
   ): Promise<SessionId> {
     const candidate = await selectExisting?.()
     this.assertRegistered(workspaceId)
-    const id = candidate !== undefined && this.ownerOf(candidate) === undefined
+    const id = candidate !== undefined && !this.hiddenSessions.has(candidate) && this.ownerOf(candidate) === undefined
       ? candidate
       : brandString<SessionId>(`session-${randomUUID()}`)
     await this.records.put(workspaceId, project.parse({ sessionId: id, createdAt: Date.now() }))
@@ -641,7 +798,7 @@ export class ProjectRegistry {
    */
   ownerOf(id: SessionId): WorkspaceId | undefined {
     for (const [workspaceId, record] of this.records.entries()) {
-      if (record.sessionId === id && this.visibleRecord(workspaceId) !== undefined) return workspaceId
+      if (liveProject(record).sessionId === id && this.visibleRecord(workspaceId) !== undefined) return workspaceId
     }
   }
 
@@ -712,14 +869,17 @@ export class ProjectRegistry {
    * @param executor - If supplied, associate an unattributed operation with this executor's sole running attempt.
    */
   async begin(id: WorkspaceId, intent: Omit<ProjectOperation, 'state'>, executor?: string): Promise<void> {
-    await this.records.update(id, (current) => {
+    let permission: string | undefined
+    await this.updateLive(id, (current) => {
       this.assertRegistered(id)
       if (current.operations.some(outstandingOperation)) {
         throw new Error('inspect the unresolved project operation and request human review before writing again')
       }
-      if (intent.idempotencyKey !== undefined && current.operations.some(item => item.idempotencyKey === intent.idempotencyKey)) {
+      if (current.operations.some(item => item.id === intent.id
+        || (intent.idempotencyKey !== undefined && item.idempotencyKey === intent.idempotencyKey))) {
         throw new ProjectCommandError('recorded', 'pending', 'operation-already-recorded')
       }
+      if (intent.authorization !== undefined) requireUnusedApproval(current, intent.authorization)
       if (executor && current.runs.some(run => run.review && run.executor === executor)) {
         throw new ProjectCommandError('review', 'pending', 'read-only-review')
       }
@@ -733,10 +893,12 @@ export class ProjectRegistry {
       }
       if (intent.teamActor?.role === 'member') {
         const run = runId === undefined ? undefined : requireRun(current, runId, 'pending')
-        if (run === undefined || run.sessionId !== intent.teamActor.sessionId
-          || requireTask(current, run.taskId, 'pending').teamTask === undefined) {
+        if (run === undefined || run.sessionId !== intent.teamActor.sessionId || intent.teamActor.teamId !== current.sessionId
+          || (executor !== undefined && executor !== run.executor)) {
           throw new ProjectCommandError('inactive', 'pending', 'active-team-run-required')
         }
+        this.requireMemberRun(current, run, 'pending')
+        permission = teamPermissionEntry(current, intent.teamActor.sessionId)?.commandId
       }
       if (runId !== undefined && requireRun(current, runId, 'pending').status !== 'running') {
         throw new ProjectCommandError('inactive', 'pending', 'run-not-executing')
@@ -748,6 +910,7 @@ export class ProjectRegistry {
       const operation = { ...structuredClone(intent), ...(runId === undefined ? {} : { runId }), state: 'pending' as const }
       return { ...current, operations: [...current.operations, operation] }
     })
+    if (intent.callId !== undefined) this.prepared.set(id, { operationId: intent.id, permission })
   }
 
   /**
@@ -757,7 +920,7 @@ export class ProjectRegistry {
    * @param state - the type of evidence that settled it.
    */
   async settle(id: WorkspaceId, operationId: string, state: 'returned' | 'verified-file' | 'reviewed'): Promise<void> {
-    await this.records.update(id, (current) => {
+    await this.updateLive(id, (current) => {
       this.assertRegistered(id)
       if (!current.operations.some(item => item.id === operationId && item.state === 'pending')) {
         throw new Error('project operation is no longer pending')
@@ -772,14 +935,36 @@ export class ProjectRegistry {
    * @param operationId - Pending operation in that project.
    */
   async dispatchOperation(id: WorkspaceId, operationId: string): Promise<void> {
-    await this.updateExecution(id, (current) => {
+    this.assertRegistered(id)
+    await this.updateLive(id, (current) => {
+      this.assertRegistered(id)
+      if (this.deleting.has(id)) throw new ProjectCommandError('present', 'executing', 'project-deleting')
       const operation = current.operations.find(item => item.id === operationId)
       if (operation?.state !== 'pending' || operation.callId === undefined) {
         throw new ProjectCommandError(operation?.state ?? 'absent', 'executing', 'intent-required')
       }
+      const prepared = this.prepared.get(id)
+      if (prepared?.operationId !== operationId) {
+        throw new ProjectCommandError('pending', 'executing', 'live-intent-required')
+      }
       this.requireReviewedRun(id, current, operation.runId)
-      return replaceOperation(current, { ...operation, state: 'executing', startedAt: Date.now() })
+      const run = operation.runId === undefined ? undefined : requireRun(current, operation.runId, 'executing')
+      const at = this.now()
+      if (run && run.status !== 'running') throw new ProjectCommandError(run.status, 'executing', 'run-not-executing')
+      if (operation.teamActor?.role === 'member') {
+        if (run === undefined || operation.teamActor.sessionId !== run.sessionId || operation.teamActor.teamId !== current.sessionId) {
+          throw new ProjectCommandError('inactive', 'executing', 'active-team-run-required')
+        }
+        this.requireMemberRun(current, run, 'executing')
+        if (prepared.permission !== teamPermissionEntry(current, operation.teamActor.sessionId)?.commandId) {
+          throw new ProjectCommandError('pending', 'executing', 'permission-changed')
+        }
+      } else if (run && this.expired(run, requireTask(current, run.taskId, 'executing'), at)) {
+        throw new ProjectCommandError(run.status, 'executing', 'duration-limit')
+      }
+      return replaceOperation(current, { ...operation, state: 'executing', startedAt: at })
     })
+    if (this.prepared.get(id)?.operationId === operationId) this.prepared.delete(id)
   }
 
   /**
@@ -823,6 +1008,7 @@ export class ProjectRegistry {
       if (!summary || summary.length > 2000 || !approvalId) {
         throw new ProjectCommandError(item.state, 'reviewed', 'findings-and-approval-required')
       }
+      requireUnusedApproval(current, approvalId)
       const next = replaceOperation(current, { ...item, state: 'reviewed',
         review: { ...source, approvalId, findings: summary, at: Date.now() },
       })
@@ -885,6 +1071,34 @@ export class ProjectRegistry {
 
 
   /**
+   * Save a Worker refusal once per durable tool call on its active Run.
+   * @param id - Owning workspace.
+   * @param runId - Worker Run that received the request.
+   * @param source - Position of the original call in the Worker's Session.
+   * @param name - Tool name reduced to a fixed category before storage.
+   */
+  async recordWorkerDenial(id: WorkspaceId, runId: ProjectRunId, source: {
+    sessionId: SessionId
+    seq: number
+    turn: number
+    step: number
+  }, name: string): Promise<void> {
+    const { sessionId, seq, turn, step } = source
+    const commandId = sessionId + ':' + String(seq)
+    const command = { commandId, actor: 'host', sessionId, turn, step, correlationId: runId }
+    const target = ['read', 'write', 'edit', 'project_test'].includes(name) ? name : 'other-tool'
+    await this.change(id, command, 'authority', target, (current) => {
+      const run = requireRun(current, runId, 'authority')
+      const task = requireTask(current, run.taskId, 'authority')
+      if (!task.routing?.worker || task.runId !== runId || run.sessionId !== sessionId || run.status !== 'running') {
+        throw new ProjectCommandError(run.status, 'authority', 'invalid-reference')
+      }
+      if (current.audit.some(row => row.action === 'authority.denied' && row.commandId === commandId)) return [current, undefined]
+      return [appendAudit(current, command, 'authority.denied', target, undefined, undefined, 'worker-scope-denied'), undefined]
+    })
+  }
+
+  /**
    * Save the final tool receipt and advance the active attempts' checkpoints.
    * @param id - Project Workspace identity.
    * @param position - Session, turn and step containing the durable result.
@@ -921,13 +1135,13 @@ export class ProjectRegistry {
   }
 
   /**
-   * Admit a model step or check the duration before a tool, settling breached Runs in one write.
+   * Admit a step or check elapsed time at a model or tool boundary, settling breached Runs in one write.
    * @param id - Project Workspace identity.
    * @param position - Exact Session turn and step requesting admission.
-   * @param boundary - Model steps consume a step. Tool calls only check elapsed time.
+   * @param boundary - Only step admission consumes a step. A model deadline stops the in-flight request at expiry.
    * @returns Whether the current turn must stop.
    */
-  async guardRun(id: WorkspaceId, position: ProjectPosition, boundary: 'step' | 'tool'): Promise<boolean> {
+  async guardRun(id: WorkspaceId, position: ProjectPosition, boundary: 'step' | 'tool' | 'model'): Promise<boolean> {
     const record = this.visibleRecord(id)
     const teamTasks = new Set(record?.tasks.filter(task => task.teamTask !== undefined || task.routing?.worker).map(task => task.id))
     const matches = (run: ProjectRun) => !run.review && run.sessionId === position.sessionId && (run.turn === position.turn
@@ -946,7 +1160,8 @@ export class ProjectRegistry {
       const active = current.runs.filter(run => matches(run) && run.status === 'running')
       const exceeded = active.flatMap((run) => {
         const task = requireTask(current, run.taskId, 'guard')
-        if (at - run.startedAt > (task.limits?.durationMs ?? this.limits.maxRunDurationMs)) {
+        const remaining = (task.limits?.durationMs ?? this.limits.maxRunDurationMs) - (at - run.startedAt)
+        if (remaining < 0 || (boundary === 'model' && remaining === 0)) {
           return [{ run, task, reason: 'duration-limit' }]
         }
         if (boundary === 'step' && newStep(run)
@@ -965,7 +1180,7 @@ export class ProjectRegistry {
         }
         return record
       }
-      if (boundary === 'tool' || active.length === 0) return current
+      if (boundary !== 'step' || active.length === 0) return current
       const runs = current.runs.map(run => matches(run) && run.status === 'running' && newStep(run)
         ? { ...run, turn: position.turn, steps: (run.steps ?? 0) + 1 } : run)
       return runs.some((run, index) => run !== current.runs[index])
@@ -987,7 +1202,7 @@ export class ProjectRegistry {
   private async updateExecution(id: WorkspaceId, transform: (current: ProjectRecord) => ProjectRecord): Promise<void> {
     if (this.visibleRecord(id) === undefined) return
     try {
-      await this.records.update(id, (current) => {
+      await this.updateLive(id, (current) => {
         this.assertRegistered(id)
         const next = transform(current)
         if (next === current) throw noProjectWrite
@@ -1227,6 +1442,10 @@ export class ProjectRegistry {
         if (run?.startSeq !== undefined && (callSeq === undefined || callSeq <= run.startSeq || callSeq >= receipt.seq)) {
           throw new ProjectCommandError(task.status, 'done', 'cite-inspection-after-run-start')
         }
+        if (run && current.operations.some(item => item.runId === run.id && (item.tool === 'write' || item.tool === 'edit')
+          && item.state === 'committed' && item.resultRef && (callSeq ?? -1) <= item.resultRef.seq)) {
+          throw new ProjectCommandError(task.status, 'done', 'inspect-after-latest-write')
+        }
         const scope = this.automaticCodeReview ? reviewWrites(record, task.id) : undefined
         if (scope) {
           const blocked = reviewBlock(id, current, this.now(), task)
@@ -1266,7 +1485,7 @@ export class ProjectRegistry {
    */
   async remember(id: WorkspaceId, entry: z.infer<typeof projectDecisionInput>, sourceSeq: number): Promise<void> {
     const recordedAt = Date.now()
-    await this.records.update(id, (current) => {
+    await this.updateLive(id, (current) => {
       this.assertRegistered(id)
       if (current.decisions.some(item => item.sourceSessionId === undefined && item.key === entry.key
         && item.sourceSeq === sourceSeq)) return current
@@ -1286,7 +1505,8 @@ export class ProjectRegistry {
    */
   readProject(id: WorkspaceId): ProjectRecord | undefined {
     const current = this.visibleRecord(id)
-    return current === undefined ? undefined : structuredClone(current)
+    if (current === undefined) return
+    return structuredClone(current)
   }
 
   /**
@@ -1592,6 +1812,12 @@ export class ProjectRegistry {
     return Math.max(0, limit - used)
   }
 
+  private requireMemberRun(current: ProjectRecord, run: ProjectRun, phase: 'pending' | 'executing'): void {
+    const task = requireTask(current, run.taskId, phase)
+    if (!activeTeamRun(current, run, task)) throw new ProjectCommandError('inactive', phase, 'active-team-run-required')
+    if (this.expired(run, task, this.now())) throw new ProjectCommandError(run.status, phase, 'grant-expired')
+  }
+
   private requireReviewedRun(id: WorkspaceId, current: ProjectRecord, runId?: ProjectRunId): void {
     const run = runId === undefined ? undefined : requireRun(current, runId, 'executing')
     const task = run && requireTask(current, run.taskId, 'executing')
@@ -1651,8 +1877,11 @@ export class ProjectRegistry {
         const task = requireTask(record, run.taskId, reason)
         const lastEffect = record.operations.findLast(item => item.runId === run.id && item.turn === run.turn
           && item.tool !== 'job_list' && item.tool !== 'job_output')
-        const cause = reason === 'completed' && (lastEffect?.state === 'failed' || lastEffect?.state === 'unknown' || lastEffect?.commandFailed === true)
-          ? 'tool-error' : reason
+        const failedWrite = lastEffect?.state === 'failed' && lastEffect.reason !== 'not-dispatched'
+          && (lastEffect.tool === 'write' || lastEffect.tool === 'edit')
+        const cause = reason !== 'completed' ? reason : failedWrite ? 'file-write-failed'
+          : lastEffect?.state === 'failed' || lastEffect?.state === 'unknown' || lastEffect?.commandFailed === true
+            ? 'tool-error' : reason
         const outcome = cause === 'completed' ? 'paused' : cause === 'user' ? 'cancelled' : 'failed'
         const taskStatus = task.routing && cause === 'interrupted' ? 'blocked' : outcome === 'paused' ? 'waiting_input' : outcome
         const source = { ...command, ...(command.step === undefined && run.step !== undefined ? { step: run.step } : {}) }
@@ -1789,26 +2018,70 @@ export class ProjectRegistry {
    */
   recordArtifact(id: WorkspaceId, input: ProjectArtifactInput, command: ProjectCommand): Promise<ProjectArtifact> {
     const artifactId = brandString<ProjectArtifactId>(randomUUID())
-    return this.change(id, command, 'artifact', artifactId, (current) => {
-      if (requireRun(current, input.runId, input.status).review) {
-        throw new ProjectCommandError('review', input.status, 'read-only-review')
-      }
-      const previous = current.artifacts.findLast(item => item.path === input.path)
-      const from = previous?.status ?? 'absent'
-      const newContents = previous?.sha256 !== input.sha256
-      if ((newContents && input.status !== 'draft') || (!newContents && previous !== undefined
-        && !ARTIFACT_EDGES[previous.status].includes(input.status))) {
-        throw new ProjectCommandError(from, input.status, 'invalid-transition')
-      }
-      if (input.evidence.sessionId !== current.sessionId) {
-        throw new ProjectCommandError(from, input.status, 'invalid-reference')
-      }
-      const parsed = artifactSchema.safeParse({
-        ...input, ...command, id: artifactId, projectId: id, version: (previous?.version ?? 0) + 1, createdAt: Date.now(),
+    return this.change(id, command, 'artifact', artifactId, current => appendArtifact(current, id, artifactId, input, command))
+  }
+
+  /**
+   * Show available decisions and outstanding receipts without opening any files.
+   * @param id - Project Workspace identity.
+   * @returns Per-version hints. Only the write command confirms that evidence is still available.
+   */
+  reportReviews(id: WorkspaceId): ReadonlyMap<ProjectArtifactId, ReportHint> {
+    const record = this.visibleRecord(id)
+    const result = new Map<ProjectArtifactId, ReportHint>()
+    if (!record?.artifacts.length) return result
+    for (const [key, { inspection, pending }] of reportState(id, record, this.now())) {
+      result.set(key, {
+        ...(inspection ? { deliveryReadSeq: inspection.seq } : {}),
+        ...(pending ? { deliveryPending: true } : {}),
       })
-      if (!parsed.success) throw new ProjectCommandError(from, input.status, 'invalid-artifact')
-      const item = parsed.data
-      return [appendAudit({ ...current, artifacts: [...current.artifacts, item] }, command, 'artifact.recorded', item.id, from, item.status), item]
+    }
+    return result
+  }
+
+  /**
+   * Apply a local decision to the exact version inspected. Nothing is written to the project directory.
+   * @param id - Owner Workspace identity.
+   * @param request - Selected version, digest and one explicit transition.
+   * @param source - Host ownership check and independent Session and working file inspection.
+   * @returns The appended version or a receipt acknowledgement.
+   */
+  async reviewArtifact(id: WorkspaceId, request: {
+    artifactId: ProjectArtifactId
+    sha256: string
+    to: Exclude<ProjectArtifact['status'], 'draft'> | 'checked'
+  }, source: {
+    authorize: () => boolean
+    inspect: (file: ProjectArtifact, receipt: ProjectEvidence) => Promise<'ready' | 'changed' | 'unavailable'>
+  }): Promise<ReportReceipt> {
+    const { artifactId, sha256, to } = request
+    const before = this.visibleRecord(id)
+    if (!before || !source.authorize()) throw new ProjectCommandError('absent', to, 'history-unavailable')
+    const file = before.artifacts.find(item => item.id === artifactId)
+    if (!file || file.sha256 !== sha256 || file.projectId !== id) throw new ProjectCommandError('stale', to, 'history-changed')
+    const review = reportState(id, before, this.now()).get(artifactId)
+    if (to === 'checked') {
+      if (!review?.pending) throw new ProjectCommandError(file.status, to, 'history-changed')
+    } else {
+      if (before.artifacts.findLast(item => item.path === file.path)?.id !== artifactId) {
+        throw new ProjectCommandError(file.status, to, 'history-changed')
+      }
+      if (!ARTIFACT_EDGES[file.status].includes(to)) throw new ProjectCommandError(file.status, to, 'invalid-transition')
+      if (!review?.inspection) throw new ProjectCommandError(file.status, to, 'history-busy')
+      const inspected = await source.inspect(structuredClone(file), structuredClone(review.inspection))
+      if (inspected !== 'ready') {
+        throw new ProjectCommandError(file.status, to, inspected === 'changed' ? 'history-changed' : 'history-unavailable')
+      }
+    }
+    const command = { ...localCommand(review.origin), sessionId: before.sessionId, turn: file.turn, step: file.step }
+    return this.change<ReportReceipt>(id, command, 'artifact', artifactId, (current) => {
+      if (!source.authorize()) throw new ProjectCommandError(file.status, to, 'history-unavailable')
+      if (this.visibleRecord(id) !== before) throw new ProjectCommandError(file.status, to, 'history-changed')
+      if (to === 'checked') return [appendAudit(current, command, 'artifact.checked', artifactId), { kind: 'checked' }]
+      const { runId, path, bytes, evidence } = file
+      const [record, item] = appendArtifact(current, id, brandString<ProjectArtifactId>(randomUUID()),
+        { runId, path, bytes, sha256, evidence, status: to }, command)
+      return [record, { kind: 'recorded', artifactId: item.id, status: item.status, version: item.version }]
     })
   }
 
@@ -1856,7 +2129,179 @@ export class ProjectRegistry {
 
 
   /**
-   * Export project metadata without copying files, the execution ledger or Session logs.
+   * Gather a complete local copy without reading the current working files or importing earlier history.
+   * @param id - Source Workspace identity.
+   * @param source - Owner-bound facts, version reader and deployment limits.
+   * @returns A compact file if the project and its confirmed facts stayed unchanged.
+   */
+  async exportHistory(id: WorkspaceId, source: ProjectHistorySource): Promise<string> {
+    const current = this.visibleRecord(id)
+    const archive = this.exportProject(id)
+    if (!current || !archive || this.deleting.has(id)) throw new ProjectCommandError('absent', 'history', 'history-unavailable')
+    if (current.operations.some(outstandingOperation) || current.runs.some(item => isActiveRun(item.status))) {
+      throw new ProjectCommandError('project', 'history', 'history-busy')
+    }
+    const memories = source.facts(current.sessionId)
+    const text = await encodeHistory(archive, memories, source)
+    if (this.deleting.has(id) || this.visibleRecord(id) !== current
+      || JSON.stringify(archive) !== JSON.stringify(this.exportProject(id))
+      || JSON.stringify(memories) !== JSON.stringify(source.facts(current.sessionId))) {
+      throw new ProjectCommandError('project', 'history', 'history-changed')
+    }
+    return text
+  }
+
+  /**
+   * Read the local owner's memory choice. Imported decisions never change this project's access.
+   * @param id - Workspace identity.
+   * @returns The current choice and its comparison token while the project is available.
+   */
+  memoryMode(id: WorkspaceId): { paused: boolean; revision: string } | undefined {
+    const row = this.visibleRow(id)
+    if (!row || this.deleting.has(id)) return
+    return memoryModeOf(row, id)
+  }
+
+  /**
+   * Save the pause and its audit entry together, preserving any separate read-only history.
+   * @param id - Workspace identity.
+   * @param owner - Current primary Session.
+   * @param revision - Revision observed by the local owner before changing the choice.
+   * @param paused - Whether to disallow new memory reads and writes.
+   */
+  async setMemoryPaused(id: WorkspaceId, owner: SessionId, revision: string, paused: boolean): Promise<void> {
+    this.assertRegistered(id)
+    await this.records.update(id, (row) => {
+      this.assertRegistered(id)
+      const record = liveProject(row)
+      const mode = memoryModeOf(row, id)
+      if (this.deleting.has(id) || record.sessionId !== owner || mode.revision !== revision || mode.paused === paused) {
+        throw new ProjectCommandError('project', 'memory', 'memory-changed')
+      }
+      const live = appendAudit(record, localCommand(id), paused ? 'memory.paused' : 'memory.resumed', owner)
+      const history = 'live' in row ? row.importedHistory : undefined
+      if (!paused && !history) return live
+      return {
+        format: 'pcs.project-local', version: 1, live,
+        ...(paused ? { memoryPaused: true as const } : {}),
+        ...(history ? { importedHistory: history } : {}),
+      }
+    })
+  }
+
+  /**
+   * Distinguish a registered directory with no project from a reservation whose write has not settled.
+   * @param id - Owner-selected destination.
+   * @returns The current registration state, or a refusal while changing or after deletion.
+   */
+  historyDestination(id: WorkspaceId): 'unclaimed' | 'present' {
+    this.assertRegistered(id)
+    if (this.reservations.has(id) || this.deleting.has(id)) throw new ProjectCommandError('present', 'history', 'history-busy')
+    return this.records.get(id) ? 'present' : 'unclaimed'
+  }
+
+  /**
+   * Return the last local transfer without a matching owner acknowledgement.
+   * @param id - Exact Workspace identity. Imported audit metadata cannot create a local receipt.
+   * @returns A reference for the owner inbox, without exposing the imported content.
+   */
+  pendingHistory(id: WorkspaceId): { id: string; action: 'import' | 'remove'; at: number } | undefined {
+    const record = this.visibleRecord(id)
+    if (!record || this.deleting.has(id)) return
+    const row = latestHistoryChange(record, id)
+    if (!row || row.action === 'history.checked') return
+    return { id: row.commandId, action: row.action === 'history.imported' ? 'import' : 'remove', at: row.at }
+  }
+
+  /**
+   * Close one inbox item after its exact result was displayed and checked by the owner.
+   * @param id - Destination workspace.
+   * @param receipt - The transfer command the owner reviewed.
+   */
+  async confirmHistory(id: WorkspaceId, receipt: string): Promise<void> {
+    this.assertRegistered(id)
+    await this.updateLive(id, (record) => {
+      this.assertRegistered(id)
+      const row = latestHistoryChange(record, id)
+      if (this.deleting.has(id) || !row || row.action === 'history.checked' || row.commandId !== receipt) {
+        throw new ProjectCommandError('project', 'history', 'history-changed')
+      }
+      return appendAudit(record, { ...localCommand(id), sessionId: record.sessionId }, 'history.checked', receipt)
+    })
+  }
+
+  /**
+   * Read the separately held history of this destination only.
+   * @param id - Destination Workspace identity.
+   * @param limits - Current deployment limits for the file and its versions.
+   * @returns Validated history, or undefined after removal.
+   */
+  readHistory(id: WorkspaceId, limits: ProjectHistoryLimits): ProjectHistory | undefined {
+    const record = this.visibleRow(id)
+    if (!record || !('live' in record) || this.deleting.has(id)) return
+    const history = record.importedHistory
+    if (!history) return
+    if (history.destination !== id || history.owner !== record.live.sessionId) {
+      throw new ProjectCommandError('project', 'history', 'invalid-history')
+    }
+    const file = decodeHistory(history.text, limits)
+    if (file.sha256 !== history.sha256) throw new ProjectCommandError('project', 'history', 'invalid-history')
+    return file
+  }
+
+  /**
+   * Reserve a fresh primary and save the historical file with its receipt in one project write.
+   * @param id - Registered destination without a project or active reservation.
+   * @param text - Complete file selected by the owner.
+   * @param limits - Deployment limits for the file and each version.
+   * @param expected - When supplied, require the exact checksum from the owner's preview.
+   * @returns Stored payload checksum. Inspect the destination after a missing reply.
+   */
+  async importHistory(id: WorkspaceId, text: string, limits: ProjectHistoryLimits, expected?: string): Promise<string> {
+    this.requireEmptyDestination(id)
+    const file = decodeHistory(text, limits)
+    if (expected !== undefined && expected !== file.sha256) throw new ProjectCommandError('absent', 'history', 'history-changed')
+    const owner = brandString<SessionId>(`session-${randomUUID()}`)
+    const current = project.parse({ sessionId: owner, createdAt: this.now() })
+    const fresh = appendAudit(current, { ...localCommand(id), sessionId: owner }, 'history.imported', file.sha256)
+    await this.reserveNew(id, async () => {
+      this.assertRegistered(id)
+      await this.records.put(id, {
+        format: 'pcs.project-local', version: 1, live: fresh,
+        importedHistory: { destination: id, owner, sha256: file.sha256, text },
+      })
+      return owner
+    })
+    return file.sha256
+  }
+
+  /**
+   * Remove only the selected history while preserving the new project's work.
+   * @param id - Destination Workspace identity.
+   * @param sha256 - Checksum confirmed by the owner.
+   */
+  async forgetHistory(id: WorkspaceId, sha256: string): Promise<void> {
+    this.assertRegistered(id)
+    if (!this.records.get(id)) throw new ProjectCommandError('absent', 'history', 'history-unavailable')
+    await this.records.update(id, (row) => {
+      this.assertRegistered(id)
+      if (!('live' in row) || this.deleting.has(id) || row.importedHistory?.sha256 !== sha256
+        || row.importedHistory.destination !== id || row.importedHistory.owner !== row.live.sessionId) {
+        throw new ProjectCommandError('project', 'history', 'history-changed')
+      }
+      const live = appendAudit(row.live, { ...localCommand(id), sessionId: row.live.sessionId }, 'history.removed', sha256)
+      return row.memoryPaused ? { format: 'pcs.project-local', version: 1, live, memoryPaused: true } : live
+    })
+  }
+
+  private requireEmptyDestination(id: WorkspaceId): void {
+    if (this.reservations.has(id) || this.visibleRecord(id) !== undefined || this.deletions.get(id) !== undefined) {
+      throw new ProjectCommandError('present', 'import', 'destination-has-project')
+    }
+  }
+
+  /**
+   * Export project metadata without files, operation approvals, the ledger or Session logs.
    * @param id - Workspace identity.
    * @returns JSON data, or undefined for a missing project.
    */
@@ -1867,7 +2312,7 @@ export class ProjectRegistry {
     const { operations: _operations, ...data } = current
     const plan = current.plans.at(-1)
     return {
-      ...data, version: 1, projectId: id,
+      ...data, runs: portableRuns(data.runs), version: 1, projectId: id,
       brief: { name: workspace.title, ...(plan === undefined ? {} : { goal: plan.goal }), constraints: plan?.constraints ?? [] },
     }
   }
@@ -1883,13 +2328,11 @@ export class ProjectRegistry {
     const parsed = projectArchive.safeParse(input)
     if (!parsed.success) throw new ProjectCommandError('absent', 'import', 'invalid-archive')
     const archive = parsed.data
-    if (this.reservations.has(id) || this.visibleRecord(id) !== undefined || this.deletions.get(id) !== undefined) {
-      throw new ProjectCommandError('present', 'import', 'destination-has-project')
-    }
+    this.requireEmptyDestination(id)
     validateArchive(archive)
     const { version: _version, projectId, brief: _brief, ...source } = archive
     const record: ProjectRecord = {
-      ...source, sessionId: brandString<SessionId>(`session-${randomUUID()}`), operations: [],
+      ...source, sessionId: brandString<SessionId>(`session-${randomUUID()}`), operations: [], runs: portableRuns(source.runs),
       plans: source.plans.map(item => ({ ...item, sourceSessionId: item.sourceSessionId ?? source.sessionId })),
       decisions: source.decisions.map(item => ({ ...item, sourceSessionId: item.sourceSessionId ?? source.sessionId })),
       goals: source.goals.map(item => ({ ...item, projectId: id })),
@@ -1927,7 +2370,38 @@ export class ProjectRegistry {
    */
   deletionAudit(id: WorkspaceId): ProjectAudit | undefined {
     const entry = this.deletions.get(id)
-    return entry === undefined ? undefined : { ...entry }
+    if (entry === undefined) return undefined
+    const { hiddenSessionIds: _ids, ...receipt } = entry
+    return structuredClone(receipt)
+  }
+
+  /**
+   * Collect current and stored subagents by parent, excluding independent forks.
+   * @param primary - Project conversation to check before removal.
+   * @returns The primary and its subagent descendants, each exactly once.
+   */
+  async removalSessions(primary: SessionId): Promise<ReadonlySet<SessionId>> {
+    const children = new Map<SessionId, SessionId[]>()
+    const stored = await this.ctx.sessionPersistence.list()
+    const live = this.ctx.get('sessions')?.list() ?? []
+    for (const { header } of [...stored, ...live]) {
+      if (header.origin !== 'subagent' || header.parentSession === undefined) continue
+      const group = children.get(header.parentSession) ?? []
+      group.push(header.id)
+      children.set(header.parentSession, group)
+    }
+    const removed = new Set([primary])
+    for (const parent of removed) {
+      for (const child of children.get(parent) ?? []) removed.add(child)
+    }
+    return removed
+  }
+
+  private async commitRemoval(id: WorkspaceId, primary: SessionId, receipt: ProjectAudit): Promise<void> {
+    const removed = await this.removalSessions(primary)
+    await this.deletions.put(id, { ...receipt, hiddenSessionIds: [...removed] })
+    for (const session of removed) this.hiddenSessions.add(session)
+    for (const session of removed) this.ctx.emit('session/hidden', session)
   }
 
   private async deleteKnown(id: WorkspaceId, command: ProjectCommand): Promise<boolean> {
@@ -1939,15 +2413,30 @@ export class ProjectRegistry {
         if (!(error instanceof ProjectCommandError) || error.reason !== 'project-unavailable') throw error
       }
     }
-    if (this.records.get(id) === undefined) return false
+    const record = this.records.get(id)
+    if (record === undefined) return false
     if (this.deletions.get(id) === undefined) {
-      await this.deletions.put(id, { ...command, action: 'project.deleted', target: id, at: Date.now() })
+      await this.commitRemoval(id, liveProject(record).sessionId, { ...command, action: 'project.deleted', target: id, at: Date.now() })
     }
+    this.liveWriteGrants.delete(id)
+    this.prepared.delete(id)
     await this.ctx.parallel('workspace/project-deleted', id)
     return this.records.delete(id)
   }
 
+  private async updateLive(id: WorkspaceId, change: (current: ProjectRecord) => ProjectRecord): Promise<void> {
+    await this.records.update(id, (row) => {
+      const next = change(liveProject(row))
+      return 'live' in row ? { ...row, live: next } : next
+    })
+  }
+
   private visibleRecord(id: WorkspaceId): ProjectRecord | undefined {
+    const row = this.visibleRow(id)
+    return row === undefined ? undefined : liveProject(row)
+  }
+
+  private visibleRow(id: WorkspaceId): StoredProject | undefined {
     return this.workspace(id) === undefined || this.deletions.get(id) !== undefined ? undefined : this.records.get(id)
   }
 
@@ -2007,7 +2496,7 @@ export class ProjectRegistry {
     this.assertRegistered(id)
     if (this.records.get(id) === undefined) throw new ProjectCommandError('absent', 'write', 'project-unavailable')
     let result: { kind: 'changed'; value: T } | { kind: 'rejected'; error: ProjectCommandError } | undefined
-    await this.records.update(id, (current) => {
+    await this.updateLive(id, (current) => {
       this.assertRegistered(id)
       if (this.deleting.has(id)) throw new ProjectCommandError('present', 'write', 'project-deleting')
       try {
@@ -2027,6 +2516,78 @@ export class ProjectRegistry {
     if (result.kind === 'rejected') throw result.error
     return structuredClone(result.value)
   }
+}
+
+type ReportHint = { deliveryReadSeq?: number; deliveryPending?: true }
+type ReportReceipt = { kind: 'checked' } | {
+  kind: 'recorded'
+  artifactId: ProjectArtifactId
+  version: number
+  status: ProjectArtifact['status']
+}
+type ReportState = {
+  origin: ProjectArtifactId
+  pending?: true
+  inspection?: ProjectEvidence
+}
+
+function reportState(id: WorkspaceId, record: ProjectRecord, now: number): Map<ProjectArtifactId, ReportState> {
+  const status = new Map<ProjectArtifactId, ReportState>()
+  const sources = artifactSources(record)
+  const latest = new Map<string, ProjectArtifact>()
+  const decisions = new Map<string, ProjectArtifact>()
+  for (const item of record.artifacts) {
+    latest.set(item.path, item)
+    if (item.status !== 'draft' && sources.has(item.id)) decisions.set(item.path, item)
+  }
+  const checked = new Set(record.audit.filter(entry => entry.action === 'artifact.checked' && entry.actor === 'local-owner'
+    && entry.sessionId === record.sessionId).map(entry => entry.target))
+  for (const item of decisions.values()) {
+    const origin = sources.get(item.id)
+    if (origin && !checked.has(item.id)) status.set(item.id, { origin: origin.id, pending: true })
+  }
+  const plan = currentPlanOf(record)
+  if (!plan || lastReview(record)?.action !== 'plan-review.approved' || reviewBlock(id, record, now)
+    || record.runs.some(run => isActiveRun(run.status)) || record.operations.some(outstandingOperation)) return status
+  const tasks = record.tasks.filter(task => task.plan?.revision === plan.revision)
+  if (tasks.length !== plan.steps.length || tasks.some(task => task.status !== 'done' || reviewWrites(record, task.id))) return status
+  const runs = new Map(record.runs.map(run => [run.id, run]))
+  for (const item of latest.values()) {
+    const source = sources.get(item.id)
+    const run = runs.get(item.runId)
+    if (!source || item.projectId !== id || !item.bytes || !/\.(?:md|txt|rst)$/iu.test(item.path)
+      || !ARTIFACT_EDGES[item.status].length || run?.status !== 'succeeded' || run.review || run.sessionId !== record.sessionId) continue
+    const task = tasks.find(entry => entry.id === run.taskId && entry.runId === run.id)
+    const result = task?.plan && plan.steps[task.plan.step]?.evidence
+    if (result?.tool !== 'read' || result.seq <= source.evidence.seq) continue
+    const inspection = task?.evidence.find(entry => entry.sessionId === record.sessionId && entry.seq === result.seq
+      && entry.tool === result.tool && entry.sha256 === result.sha256)
+    if (inspection) status.set(item.id, { ...status.get(item.id), origin: source.id, inspection })
+  }
+  return status
+}
+
+function appendArtifact(current: ProjectRecord, id: WorkspaceId, artifactId: ProjectArtifactId,
+  input: ProjectArtifactInput & Pick<ProjectArtifact, 'bytes'>, command: ProjectCommand): [ProjectRecord, ProjectArtifact] {
+  if (requireRun(current, input.runId, input.status).review) {
+    throw new ProjectCommandError('review', input.status, 'read-only-review')
+  }
+  const previous = current.artifacts.findLast(item => item.path === input.path)
+  const from = previous?.status ?? 'absent'
+  const newContents = previous === undefined || previous.sha256 !== input.sha256
+  if (newContents ? input.status !== 'draft' : !ARTIFACT_EDGES[previous.status].includes(input.status)) {
+    throw new ProjectCommandError(from, input.status, 'invalid-transition')
+  }
+  if (input.evidence.sessionId !== current.sessionId) {
+    throw new ProjectCommandError(from, input.status, 'invalid-reference')
+  }
+  const parsed = artifactSchema.safeParse({
+    ...input, ...command, id: artifactId, projectId: id, version: (previous?.version ?? 0) + 1, createdAt: Date.now(),
+  })
+  if (!parsed.success) throw new ProjectCommandError(from, input.status, 'invalid-artifact')
+  const item = parsed.data
+  const record = { ...current, artifacts: [...current.artifacts, item] }
+  return [appendAudit(record, command, 'artifact.recorded', item.id, from, item.status), item]
 }
 
 const teamWritePath = z.string().min(1).max(600).refine(value => !/[\x00-\x1f\\:]/u.test(value)
@@ -2062,18 +2623,40 @@ function reviewWrites(current: ProjectRecord, taskId: ProjectTaskId) {
   return { scopeHash, writes, baseCommit: authors.find(item => item.taskId === taskId)?.reviewBase }
 }
 
-function teamWriteGranted(record: ProjectRecord, run: ProjectRunId, path: string): boolean {
-  return record.audit.some(row => row.action === 'team-write.granted' && row.actor === 'local-owner'
-    && row.sessionId === record.sessionId && row.target === run && row.to === path)
+function activeTeamRun(record: ProjectRecord, run: ProjectRun, task: ProjectTask): boolean {
+  return run.status === 'running' && run.sessionId !== undefined && run.sessionId !== record.sessionId
+    && run.executor === run.sessionId && task.teamTask !== undefined && task.runId === run.id && task.status === 'running'
+}
+
+function requireUnusedApproval(current: ProjectRecord, approvalId: string): void {
+  if (current.operations.some(item => item.authorization === approvalId || item.review?.approvalId === approvalId)) {
+    throw new ProjectCommandError('recorded', 'authorization', 'approval-already-used')
+  }
+}
+
+function teamPermissionEntry(record: ProjectRecord | undefined, member?: SessionId): ProjectAudit | undefined {
+  return record?.audit.findLast(row => row.action === 'team-permission.selected'
+    && row.actor === 'local-owner' && row.sessionId === record.sessionId
+    && row.target === (member ?? record.sessionId))
 }
 
 function teamPermissionOf(record: ProjectRecord | undefined, member?: SessionId): ProjectTeamPermission {
-  const selected = record?.audit.findLast(row => row.action === 'team-permission.selected'
-    && row.actor === 'local-owner' && row.sessionId === record.sessionId
-    && row.target === (member ?? record.sessionId))
+  const selected = teamPermissionEntry(record, member)
   return selected?.to === 'danger-full-access'
     && (selected.reason === 'full-access-acknowledged' || selected.reason === 'inherited-confirmed-team-preset')
     ? 'danger-full-access' : 'workspace-write'
+}
+
+function memoryModeOf(row: StoredProject, id: WorkspaceId) {
+  const live = liveProject(row)
+  const last = live.audit.findLast(entry => entry.actor === 'local-owner' && entry.correlationId === id
+    && entry.target === live.sessionId && (entry.action === 'memory.paused' || entry.action === 'memory.resumed'))
+  return { paused: 'live' in row && row.memoryPaused === true, revision: last?.commandId ?? live.sessionId }
+}
+
+function latestHistoryChange(record: ProjectRecord, id: WorkspaceId) {
+  return record.audit.findLast(row => row.correlationId === id && row.actor === 'local-owner'
+    && row.sessionId === record.sessionId && (row.action === 'history.imported' || row.action === 'history.removed' || row.action === 'history.checked'))
 }
 
 function localCommand(correlationId: string): ProjectCommand {
@@ -2169,88 +2752,14 @@ function moveRun(current: ProjectRecord, run: ProjectRun, to: ProjectRun['status
   return { record: appendAudit(record, command, isActiveRun(to) ? 'run.state_changed' : 'run.ended', run.id, run.status, to, reason, at), run: next }
 }
 
-function validateArchive(archive: ProjectArchive): void {
-  const reject = (reason: string): never => { throw new ProjectCommandError('absent', 'import', reason) }
-  for (const items of [archive.goals, archive.tasks, archive.runs, archive.artifacts, archive.reviews]) {
-    if (new Set(items.map(item => item.id)).size !== items.length) reject('duplicate-identity')
-  }
-  const reason = invalidDependencies(archive.tasks)
-  if (reason !== undefined) reject(reason)
-  const completed = new Set(archive.tasks.filter(item => item.status === 'done').map(item => item.id))
-  const goals = new Set(archive.goals.map(item => item.id))
-  const tasks = new Set(archive.tasks.map(item => item.id))
-  const attempts = new Map(archive.runs.map(item => [item.id, item]))
-  const teamIds = new Set<string>()
-  const tasksById = new Map(archive.tasks.map(item => [item.id, item]))
-  const active = new Set<ProjectTaskId>()
-  if (archive.goals.some(item => item.projectId !== archive.projectId)) reject('invalid-reference')
-  for (const run of archive.runs) {
-    if (!tasks.has(run.taskId)) reject('invalid-reference')
-    if (run.review) {
-      const parent = attempts.get(run.review.parentRunId)
-      if (!parent || parent.review || parent.taskId !== run.taskId || parent.executor === run.executor
-        || (isActiveRun(run.status) && parent.status !== 'running')
-        || isActiveRun(run.status) !== (run.endedAt === undefined)) reject('invalid-review-run')
-      continue
-    }
-    if (isActiveRun(run.status)) {
-      if (run.endedAt !== undefined || active.has(run.taskId)) reject('invalid-run-state')
-      active.add(run.taskId)
-    } else if (run.endedAt === undefined) reject('invalid-run-state')
-  }
-  for (const report of archive.reviews) {
-    const author = report.runId && attempts.get(report.runId)
-    if (report.projectId !== archive.projectId || !tasks.has(report.taskId)
-      || (report.runId && (!author || author.review || author.taskId !== report.taskId))
-      || report.reviewers.some((agent) => {
-        if (!agent.runId) return report.scopeHash !== undefined
-        const child = attempts.get(agent.runId)
-        return !child?.review || child.review.parentRunId !== report.runId || child.review.diffHash !== report.diffHash
-          || child.executor !== agent.id || child.review.role !== agent.role || child.review.lens !== agent.lens
-      })) reject('invalid-reference')
-  }
-  for (const task of archive.tasks) {
-    if (task.routing?.reviewId && !archive.reviews.some(report => report.id === task.routing?.reviewId
-      && report.taskId === task.id && report.runId === task.runId)) reject('invalid-reference')
-    if (task.projectId !== archive.projectId || !goals.has(task.goalId)
-      || (task.runId !== undefined && (attempts.get(task.runId)?.taskId !== task.id || attempts.get(task.runId)?.review))) reject('invalid-reference')
-    const link = task.teamTask
-    if (link !== undefined) {
-      const parent = tasksById.get(link.parentTaskId)
-      if (parent === undefined || parent.teamTask !== undefined || teamIds.has(link.id)) reject('invalid-team-task-mapping')
-      teamIds.add(link.id)
-      if ((link.closeReason === 'completed' && task.status !== 'done')
-        || (link.closeReason !== undefined && link.closeReason !== 'completed' && task.status !== 'cancelled')
-        || (link.closeReason !== undefined && active.has(task.id))) reject('invalid-team-task-state')
-    }
-    const activeRun = task.runId === undefined ? undefined : attempts.get(task.runId)
-    if (active.has(task.id) && (activeRun === undefined || !isActiveRun(activeRun.status))) reject('invalid-run-state')
-    if ((task.status === 'running' || task.status === 'waiting_input') && !active.has(task.id)) reject('invalid-task-state')
-    if ((task.status === 'ready' || task.status === 'assigned' || task.status === 'running')
-      && (task.acceptance.length === 0 || !task.blockedBy.every(id => completed.has(id)))) reject('invalid-task-state')
-    if ((task.status === 'done' || task.status === 'verifying') && task.evidence.length === 0) reject('invalid-task-state')
-    if ((task.status === 'blocked' || task.status === 'waiting_input') && !task.missing?.length) reject('invalid-task-state')
-    const planRef = task.plan
-    if (planRef !== undefined && archive.plans.find(plan => plan.revision === planRef.revision)?.steps[planRef.step] === undefined) {
-      reject('invalid-reference')
-    }
-  }
-  const lastVersions = new Map<string, ProjectArtifact>()
-  const artifactIds = new Set(archive.artifacts.map(item => item.id))
-  if (archive.runs.some(run => run.artifactIds?.some(id => !artifactIds.has(id)))) reject('invalid-reference')
-  for (const artifact of archive.artifacts) {
-    if (artifact.projectId !== archive.projectId || !attempts.has(artifact.runId)) reject('invalid-reference')
-    const last = lastVersions.get(artifact.path)
-    const newContents = last?.sha256 !== artifact.sha256
-    if (artifact.version !== (last?.version ?? 0) + 1
-      || (newContents ? artifact.status !== 'draft' : last === undefined || !ARTIFACT_EDGES[last.status].includes(artifact.status))) {
-      reject('invalid-artifact-history')
-    }
-    lastVersions.set(artifact.path, artifact)
-  }
+// Execution approval references belong to the source ledger, including in older v1 exports.
+function portableRuns(runs: ProjectRun[]): ProjectRun[] {
+  return runs.map(run => run.checkpoint === undefined ? run : {
+    ...run, checkpoint: { ...run.checkpoint, approvals: [] },
+  })
 }
 
-const noProjectWrite = Symbol('project record unchanged')
+const noProjectWrite = new Error('project record unchanged')
 
 function operationSession(current: ProjectRecord, operation: ProjectOperation): SessionId {
   return operation.teamActor?.sessionId ?? current.runs.find(run => run.id === operation.runId)?.sessionId ?? current.sessionId
@@ -2265,7 +2774,6 @@ function replaceOperation(current: ProjectRecord, operation: ProjectOperation): 
 }
 
 function checkpointRuns(current: ProjectRecord, position: ProjectPosition, lastTool?: ProjectToolReference): ProjectRecord {
-  let changed = false
   const runs = current.runs.map((run) => {
     if (run.status !== 'running' || run.sessionId !== position.sessionId || run.turn !== position.turn) return run
     const task = requireTask(current, run.taskId, 'checkpoint')
@@ -2286,8 +2794,7 @@ function checkpointRuns(current: ProjectRecord, position: ProjectPosition, lastT
       const { at: _at, ...refs } = previous
       if (JSON.stringify(refs) === JSON.stringify(checkpoint)) return run
     }
-    changed = true
     return { ...run, step: position.step, checkpoint: { ...checkpoint, at: Date.now() } }
   })
-  return changed ? { ...current, runs } : current
+  return runs.some((run, index) => run !== current.runs[index]) ? { ...current, runs } : current
 }

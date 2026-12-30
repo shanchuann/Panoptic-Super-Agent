@@ -20,6 +20,8 @@ Status: implemented
 
 历史持久化证据保留选定源码树中的标识符。检查排除 `docs/persistence-changes/releases/` 下的发行版 schema JSON 和 `docs/persistence-changes/historical-formats/vN.schema.json`。在 `vN.md` 与 `vN.zh.md` 中，只有一组有效 `persistence-format-schema` 标记内的 schema 内容获得豁免；`verify-persistence-formats` 要求该内容匹配生成的历史 schema。人工说明、当前目录和当前 schema 仍接受检查。重命名已记录的标识符会歪曲历史声明；[持久化历史决策](2026-09-11-persistence-type-history.zh.md)负责这类证据。
 
+C-002c 与 U-004 的四份原始报告引用了旧检查器自身的报错。检查器要求四份文件均受版本控制，按路径核对整份 UTF-8 原文的 SHA-256 和报错所在行。仅在这四份原件中识别指定行的完整报错。其他字节有任何变动也会使原件核对失败。复制到其他路径的报错仍触发违规。新诊断消息不再重复已退役的名称。
+
 本决策针对这一个术语，部分取代了旧决策中不采用固定禁词和标识符重命名的选择。旧决策仍适用于其他抽象语言，也仍负责要求根据每处使用的具体含义选择替代名称。
 
 ## 曾考虑的替代方案

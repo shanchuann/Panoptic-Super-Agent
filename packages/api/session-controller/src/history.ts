@@ -1,6 +1,11 @@
 /** Cold Session history pagination and live-event source. */
 
+import { createHash } from 'node:crypto'
+import { resolve } from 'node:path'
+import { z } from 'zod'
 import type { Context } from '@deepseek-ai/cordis'
+import { artifactSources } from '@deepseek-ai/dsh-workspace'
+import { displayableArtifact } from './project-content.ts'
 import { Deque } from '@deepseek-ai/dsh-deque'
 import type { AssistantStreamFrame } from '@deepseek-ai/dsh-agent'
 import {
@@ -27,6 +32,8 @@ import type {
   SessionFollowFrame,
   SessionHistoryRecord,
   SessionPage,
+  ProjectArtifactRequest,
+  ProjectArtifactValue,
   SessionPageRequest,
   SessionProjectionBaseline,
   SessionProjectionValues,
@@ -34,6 +41,64 @@ import type {
   SessionWireEvent,
 } from './types.ts'
 import { SessionAssistantStreamAccumulator } from './assistant-stream.ts'
+
+function recordedArguments(value: string): unknown {
+  try {
+    return JSON.parse(value)
+  } catch (error) {
+    if (error instanceof SyntaxError) return undefined
+    throw error
+  }
+}
+
+function digest(value: string): string {
+  return createHash('sha256').update(value).digest('hex')
+}
+
+const fullRead = z.object({
+  path: z.string(), offset: z.literal(1), totalLines: z.int().positive(),
+  lines: z.array(z.object({ number: z.int().positive(), text: z.string() })),
+})
+
+function readMatches(events: readonly SessionEvent[], receipt: { seq: number; sha256: string },
+  after: number, directory: string, path: string, text: string): boolean {
+  const result = events[receipt.seq]
+  if (result?.type !== 'tool/result' || result.seq !== receipt.seq || result.data.error !== undefined
+    || result.data.message.isError || digest(JSON.stringify(result.data.message)) !== receipt.sha256) return false
+  const call = events.findLast(event => event.seq < result.seq && event.type === 'tool/call'
+    && event.data.callId === result.data.message.toolCallId)
+  if (call?.type !== 'tool/call' || call.data.name !== 'read' || call.seq <= after
+    || result.data.turn !== call.data.turn || result.data.step !== call.data.step) return false
+  const request = z.object({ file_path: z.string() }).safeParse(recordedArguments(call.data.arguments))
+  const window = fullRead.safeParse(result.data.meta)
+  if (!request.success || resolve(directory, request.data.file_path) !== path || !window.success || window.data.path !== path) return false
+  const lines = text.split('\n')
+  if (lines.at(-1) === '') lines.pop()
+  return window.data.totalLines === lines.length && window.data.lines.length === lines.length
+    && window.data.lines.every((line, index) => line.number === index + 1 && line.text === lines[index]?.replace(/\r$/u, ''))
+}
+
+const editReceipt = z.object({ path: z.string(), before: z.string(), after: z.string() })
+const editRequest = z.object({
+  file_path: z.string(), old_string: z.string().min(1), new_string: z.string(), replace_all: z.boolean().optional(),
+})
+
+function editedVersion(args: unknown, value: unknown, inputHash: string | null | undefined, directory: string, path: string) {
+  const request = editRequest.safeParse(args)
+  const receipt = editReceipt.safeParse(value)
+  if (!request.success || !receipt.success || inputHash === undefined || inputHash === null
+    || receipt.data.path !== path || resolve(directory, request.data.file_path) !== path) return
+  const { before, after } = receipt.data
+  const oldText = request.data.old_string.replaceAll('\r\n', '\n')
+  const newText = request.data.new_string.replaceAll('\r\n', '\n')
+  const parts = before.split(oldText)
+  const count = parts.length - 1
+  if (!count || (!request.data.replace_all && count !== 1)
+    || before.length + count * (newText.length - oldText.length) !== after.length || parts.join(newText) !== after) return
+  // The local edit receipt uses LF. The pre-dispatch byte hash identifies the original on-disk style.
+  if (digest(before) === inputHash) return after
+  if (digest(before.replaceAll('\n', '\r\n')) === inputHash) return after.replaceAll('\n', '\r\n')
+}
 
 const DEFAULT_MAX_MESSAGES = 50
 const MESSAGE_TYPES = new Set(['user/message', 'assistant/message'])
@@ -66,6 +131,87 @@ export class SessionHistoryController {
       for (const close of this.closeFollowers) close()
       this.closeFollowers.clear()
     }, 'session-controller.history')
+  }
+
+  /**
+   * Resolve a version from its committed write or complete edit receipt, without reading the mutable file.
+   * @param request - Exact workspace and stored artifact identity.
+   * @param signal - Caller lifetime.
+   * @param maxBytes - Host limit for one returned text version.
+   * @param inspection - Optional saved read to verify against the entire version.
+   * @returns Plain text only for a complete, local, matching receipt chain.
+   */
+  async projectArtifact(request: ProjectArtifactRequest, signal: AbortSignal, maxBytes: number,
+    inspection?: { seq: number; sha256: string }): Promise<ProjectArtifactValue> {
+    signal.throwIfAborted()
+    const unavailable = { kind: 'unavailable' } as const
+    const { workspaceId, artifactId } = request
+    const { projects } = this.ctx.workspaceRegistry
+    const visible = () => this.ctx.remoteAccess.allows({ kind: 'workspace', id: workspaceId })
+    if (!visible()) return unavailable
+    const workspace = this.ctx.workspaceRegistry.get(workspaceId)
+    const record = projects.readProject(workspaceId)
+    const file = record?.artifacts.find(item => item.id === artifactId)
+    if (!file || !workspace || !record || file.projectId !== workspaceId || file.bytes === undefined || file.bytes > maxBytes
+      || file.evidence.sha256 !== file.sha256 || file.evidence.tool !== 'project_artifact'
+      || file.sessionId !== file.evidence.sessionId || file.sessionId !== record.sessionId) return unavailable
+    const sessionId = file.sessionId
+    const run = record.runs.find(item => item.id === file.runId)
+    if (!run || run.sessionId !== sessionId || !record.tasks.some(task => task.id === run.taskId)
+      || !artifactSources(record).has(file.id)) return unavailable
+    const allowed = () => visible() && projects.ownerOf(sessionId) === workspaceId
+      && this.ctx.workspaceRegistry.get(workspaceId) === workspace
+      && this.ctx.remoteAccess.allows({ kind: 'session', id: sessionId })
+    if (!allowed()) return unavailable
+    const path = resolve(workspace.path, file.path)
+    const write = record.operations.findLast(item => item.state === 'committed' && (item.tool === 'write' || item.tool === 'edit')
+      && item.runId === file.runId && item.target === path && item.resultRef !== undefined && item.resultRef.seq < file.evidence.seq)
+    if (write?.resultRef === undefined || write.callId !== write.resultRef.callId || write.commandFailed) return unavailable
+    if (write.tool === 'write' && (write.expectedFile?.path !== path
+      || write.expectedFile.sha256 !== file.sha256 || write.expectedFile.bytes !== file.bytes)) return unavailable
+    try {
+      using observation = await this.ctx.sessionQuery.observeSession(sessionId, { signal, projectionMode: 'none' })
+      signal.throwIfAborted()
+      if (!allowed() || !projects.readProject(workspaceId)?.artifacts.some(item =>
+        item.id === artifactId && item.sha256 === file.sha256 && item.commandId === file.commandId)) return unavailable
+      const { events } = observation
+      const saved = events[file.evidence.seq]
+      const result = events[write.resultRef.seq]
+      if (saved?.type !== 'tool/call' || saved.data.name !== 'project_artifact'
+        || saved.data.turn !== file.turn || saved.data.step !== file.step
+        || result?.type !== 'tool/result' || result.data.message.toolCallId !== write.callId
+        || result.data.turn !== write.turn || result.data.step !== write.step
+        || result.data.message.isError === true || result.data.error !== undefined) return unavailable
+      const source = z.object({ path: z.string() }).safeParse(recordedArguments(saved.data.arguments))
+      if (!source.success || resolve(workspace.path, source.data.path) !== path) return unavailable
+      const registered = events.find(event => event.seq > saved.seq && event.type === 'tool/result'
+        && event.data.message.toolCallId === saved.data.callId && event.data.turn === file.turn && event.data.step === file.step)
+      if (registered?.type !== 'tool/result' || registered.data.message.isError === true || registered.data.error !== undefined) {
+        return unavailable
+      }
+      const call = events.findLast(event => event.seq < result.seq && event.type === 'tool/call' && event.data.callId === write.callId)
+      if (call?.type !== 'tool/call' || call.data.name !== write.tool
+        || call.data.turn !== write.turn || call.data.step !== write.step) return unavailable
+      const args = recordedArguments(call.data.arguments)
+      if (args === undefined || digest(JSON.stringify(args)) !== write.argsHash
+        || digest(sessionId + ':' + String(call.seq)) !== write.idempotencyKey) return unavailable
+      let text: string | undefined
+      if (write.tool === 'edit') {
+        text = editedVersion(args, write.resultValue, write.inputHash, workspace.path, path)
+      } else {
+        const parsed = z.object({ file_path: z.string(), content: z.string() }).safeParse(args)
+        if (!parsed.success || resolve(workspace.path, parsed.data.file_path) !== path) return unavailable
+        text = parsed.data.content
+      }
+      if (text === undefined || Buffer.byteLength(text) !== file.bytes || digest(text) !== file.sha256
+        || !displayableArtifact(file.path, text)
+        || (inspection && !readMatches(events, inspection, registered.seq, workspace.path, path, text))) return unavailable
+      return { kind: 'ready', text }
+    } catch (error) {
+      signal.throwIfAborted()
+      if (error instanceof SessionQueryError && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') return unavailable
+      throw error
+    }
   }
 
   /**
@@ -123,13 +269,13 @@ export class SessionHistoryController {
     const target = addressId(address)
     const buffered = new Deque<
       | { readonly type: 'event'; readonly event: SessionEvent }
+      | { readonly type: 'created'; readonly end: SessionLogOffsetType }
       | {
         readonly type: 'assistant-stream'
         readonly frame: SessionAssistantStreamFrame
         readonly ordinal: number
       }
     >()
-    let snapshotCursor: SessionSeqCursor | undefined
     let assistantStreamOrdinal = 0
     let wake: (() => void) | undefined
     const notify = (): void => {
@@ -143,6 +289,9 @@ export class SessionHistoryController {
       notify()
     }
     this.closeFollowers.add(close)
+    const disposeHidden = this.ctx.on('session/hidden', (id) => {
+      if (id === target) close()
+    }, { global: true })
     const disposeEvent = this.ctx.on('session/event', (session, event) => {
       if (session.id !== target) return
       buffered.pushBack({ type: 'event', event })
@@ -150,16 +299,9 @@ export class SessionHistoryController {
     }, { global: true })
     const disposeCreated = this.ctx.on('session/created', (session) => {
       if (session.id !== target) return
-      // Constructor seed events have no session/event notification. Normally
-      // only the end-seed suffix is new; if persistence advanced after the
-      // opening observation, replay everything beyond that snapshot cursor.
-      // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
-      const suffix = session.snapshotEvents(snapshotCursor === undefined
-        ? session.firstLiveSeq
-        : SessionLogOffset(snapshotCursor + 1))
-      for (let index = suffix.length - 1; index >= 0; index -= 1) {
-        buffered.pushFront({ type: 'event', event: suffix[index] as SessionEvent })
-      }
+      // Construction does not notify session/event for the restored prefix.
+      // Queue its cut before any subsequent live events and read it only on demand.
+      buffered.pushBack({ type: 'created', end: session.seq })
       notify()
     }, { global: true })
     const disposeAssistantStream = request.assistantStream !== true
@@ -180,7 +322,6 @@ export class SessionHistoryController {
       const events = source.events
       signal.throwIfAborted()
       const cursor = source.cursor
-      snapshotCursor = cursor
       const page = paginate(events, undefined, request.maxMessages ?? DEFAULT_MAX_MESSAGES, cursor, request.turnWindow)
       const assistantStream = request.assistantStream === true
         ? this.assistantStreams.get(target)?.snapshot() ?? { revision: 0 }
@@ -201,6 +342,7 @@ export class SessionHistoryController {
           : projectionBlock(source.projections),
         ...assistantStream === undefined ? {} : { assistantStream },
       }
+      if (follower.closed || signal.aborted) return
       if (address.kind === 'session' && source.source === 'prepared') {
         const promotion = source.retain()
         try {
@@ -211,10 +353,24 @@ export class SessionHistoryController {
         }
       }
       let nextOffset = SessionLogOffset(cursor + 1)
-      while (!follower.closed && !signal.aborted) {
+      const stopped = () => follower.closed || signal.aborted
+      while (!stopped()) {
         const item = buffered.popFront()
         if (item === undefined) {
           await new Promise<void>((resolve) => { wake = resolve })
+          continue
+        }
+        if (item.type === 'created') {
+          if (item.end <= nextOffset) continue
+          using resumed = await this.sourceFor(address, signal, false)
+          if (stopped()) break
+          if (resumed.cursor + 1 < item.end) throw new RemoteError('gateway/internal', 'Incomplete resumed Session history', {})
+          const events = resumed.events
+          for (let offset = item.end - 1; offset >= nextOffset; offset -= 1) {
+            const event = events[offset]
+            if (event?.seq !== offset) throw new RemoteError('gateway/internal', 'Incomplete resumed Session history', {})
+            buffered.pushFront({ type: 'event', event })
+          }
           continue
         }
         if (item.type === 'assistant-stream') {
@@ -234,6 +390,7 @@ export class SessionHistoryController {
     } finally {
       this.closeFollowers.delete(close)
       signal.removeEventListener('abort', onAbort)
+      disposeHidden()
       disposeCreated()
       disposeEvent()
       disposeAssistantStream?.()
@@ -251,7 +408,7 @@ export class SessionHistoryController {
         signal,
         projectionMode: withProjections || address.kind === 'subagent' ? 'all' : 'none',
       })
-      if (observation.header.cwd === undefined) {
+      if (observation.header.cwd === undefined || this.ctx.bail('session/is-hidden', sessionId)) {
         observation[Symbol.dispose]()
         rejectNotFound(address)
       }

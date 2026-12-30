@@ -31,6 +31,8 @@ In browsers below 768px viewport width, the panel fills the viewport and navigat
 <a id="use-this-package"></a>
 ## Use this package
 
+Expanded sections and keyboard focus remain visible on touchscreens. Hover feedback applies only when the primary pointer supports it.
+
 In PCS, hover over Profile at the bottom of the left sidebar to see the saved card. The preview shows the cover directly, and the beUI Tilt Card follows a hovering pointer when motion is enabled. Click to edit the display name, single-line bio, and cover. The current browser saves the card and displays static gradients when WebGL 2 is unavailable.
 
 Users reach the shell through the sidebar's bottom Settings control; feature plugins contribute their pages and onboarding steps through the slot ledgers this shell projects. In both the expanded sidebar and collapsed rail, the control exposes the localized Settings label as its accessible name. A pale-yellow **Disconnected** action indicates browser offline suspension; its permanent retry glyph marks the retry action, which the Chinese outage copy also names (连接异常，刷新重试). Every recovery attempt shows the shared ongoing loader beside **Reconnecting** with one to three dots advancing every 500ms, and an attempt stays visible for at least 800ms so brief retries do not flicker. Selecting either yellow state starts an immediate retry; press feedback stays within the warning palette. Recovery changes the region to pale-green **Connected** for two seconds from the moment the green pill becomes visible. The pill fades in on appearance, fades out over 150ms on removal, and sizes to its current label. Initial startup and uninterrupted healthy operation remain silent. The shell renders the modal panel, the navigation built from `settings.section` entries, and exactly one mounted onboarding step at a time.
@@ -41,7 +43,7 @@ Windows and macOS desktop windows at every width, and wider browser windows, use
 
 When the page reconnects to a Host running another release, a **Service version changed** dialog draws two lines: **Service** from the Host's previous release (gray) to its current release, joined by a thin solid green arrow because the Host already switched, and **Page** from the release this page booted from to the Host's release (gray), joined by an equally thin dashed gray arrow because only a reload completes it. A line shows versions when its two versions differ and commits otherwise. The page applies no plugin update from that release. **Reload to load the new version** loads it; **Not now**, the close control, a mask click, and Escape keep the page at its own release and stop asking about that Host release. When the Host returns to the page's release, the dialog closes and live updates resume.
 
-When the section navigation exceeds the panel's available height, the list scrolls independently of the settings content and keeps the Settings title fixed; in browsers below 768px the strip scrolls along its own axis the same way.
+The navigation landmark contains section selectors. Configuration actions remain beside it and precede the close button. When the section navigation exceeds the panel's available height, the list scrolls independently of the settings content and keeps the Settings title fixed; in browsers below 768px the strip scrolls along its own axis the same way.
 
 In PCS, connection feedback appears at the top center of the window in both sidebar widths.
 

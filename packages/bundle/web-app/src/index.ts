@@ -27,6 +27,8 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@deepseek-ai/dsh-shell-env'
 import { parsePublicUrl } from './public-url.ts'
 
+export { prepareWebStoragePreview } from './local-preview.ts'
+
 /** The Web GUI this process serves, provided by the `web-runtime` row. */
 export interface WebApp {
   /**

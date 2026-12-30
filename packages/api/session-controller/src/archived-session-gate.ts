@@ -45,11 +45,11 @@ export function underArchivedSession(ctx: Context, agent: Agent): boolean {
   let header = agent.session.header
   const visited = new Set<SessionId>()
   while (!visited.has(header.id)) {
-    if (archived.includes(header.id)) return true
+    if (archived.includes(header.id) || ctx.bail('session/is-hidden', header.id)) return true
     visited.add(header.id)
     if (header.origin !== 'subagent' || header.parentSession === undefined) return false
     const parent = ctx.sessions.get(header.parentSession)
-    if (parent === undefined) return archived.includes(header.parentSession)
+    if (parent === undefined) return archived.includes(header.parentSession) || ctx.bail('session/is-hidden', header.parentSession) === true
     header = parent.header
   }
   return false

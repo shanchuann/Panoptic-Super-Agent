@@ -40,6 +40,18 @@
     },
     {
       "path": "../../subprocess/subprocess"
+    },
+    {
+      "path": "../../core/session"
+    },
+    {
+      "path": "../../storage/storage-sqlite"
+    },
+    {
+      "path": "../../workspace/workspace"
+    },
+    {
+      "path": "../../workspace/memory"
     }
   ]
 }

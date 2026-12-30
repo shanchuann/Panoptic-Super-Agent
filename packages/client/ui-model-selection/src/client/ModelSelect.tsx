@@ -71,7 +71,7 @@ function EffortMenu({ top, title, choices, current, disabled, onSelect, onBack }
   const selected = choices.findIndex(choice => choice.effort === current)
   const [index, setIndex] = useState(Math.max(0, selected))
   return (
-    <div className={css.effortMenu} data-pcs-effort-menu role="menu" aria-label={title}
+    <MenuSurface className={css.effortMenu} data-pcs-effort-menu role="menu" aria-label={title}
       style={{ width: EFFORT_MENU_WIDTH, top }}
       onKeyDown={(event) => {
         event.stopPropagation()
@@ -87,13 +87,13 @@ function EffortMenu({ top, title, choices, current, disabled, onSelect, onBack }
         event.currentTarget.querySelectorAll('button')[next]?.focus()
       }}>
       {choices.map((choice, i) => (
-        <button key={choice.key} type="button" role="menuitemradio" aria-checked={selected === i}
+        <button key={choice.key} className={css.effortOption} type="button" role="menuitemradio" aria-checked={selected === i}
           tabIndex={i === index ? 0 : -1} disabled={disabled} onFocus={() => { setIndex(i) }}
           onClick={() => { onSelect(choice.effort) }}>
           {choice.label}{selected === i && <IconCheckOutlineRegular />}
         </button>
       ))}
-    </div>
+    </MenuSurface>
   )
 }
 
@@ -411,7 +411,6 @@ export function ModelSelect(
       if (!busy && visibleModels.length > 0) {
         const direction = event.key === 'ArrowDown' ? 1 : -1
         setHighlightedIndex((activeModelIndex + direction + visibleModels.length) % visibleModels.length)
-        if (projectHome) setEffortTarget((activeModelIndex + direction + visibleModels.length) % visibleModels.length)
         searchRef.current?.focus()
       }
       return
@@ -736,7 +735,7 @@ export function ModelSelect(
                 key={`${hoverChoice.selection.provider}/${hoverChoice.selection.model}`}
                 title={t('menu.effort')}
                 choices={hoverEfforts}
-                current={state.current?.provider === hoverChoice.selection.provider && state.current?.model === hoverChoice.selection.model
+                current={state.current?.provider === hoverChoice.selection.provider && state.current.model === hoverChoice.selection.model
                   ? state.current.reasoningEffort ?? hoverReasoning?.defaultEffort : hoverReasoning?.defaultEffort}
                 disabled={busy}
                 onSelect={(effort) => {

@@ -14,6 +14,7 @@ import { openDatabase, recordTableName, type JournalMode } from './schema.ts'
 import { SqliteKvUnit } from './unit.ts'
 
 export { STORAGE_SQLITE_SCHEMA_VERSION, type JournalMode } from './schema.ts'
+export { previewSqliteUnit } from './preview.ts'
 
 /** Cordis plugin name. */
 export const name = 'storage-sqlite'

@@ -141,10 +141,12 @@ async function sessionMarkdownResponse(ctx: Context, request: Request): Promise<
   const sessionId = brandString<SessionId>(sessionIdValue)
   try {
     request.signal.throwIfAborted()
+    if (ctx.bail('session/is-hidden', sessionId)) return new Response('session not found', { status: 404 })
     const snapshot = await sessionQuery.readSession(sessionId)
     request.signal.throwIfAborted()
     const metadata = await ctx.get('sessionPersistence')?.stat(sessionId, { signal: request.signal })
     request.signal.throwIfAborted()
+    if (ctx.bail('session/is-hidden', sessionId)) return new Response('session not found', { status: 404 })
     return new Response(formatSessionMarkdown(snapshot.events, metadata?.location?.path), {
       headers: { 'content-type': 'text/markdown; charset=utf-8' },
     })
@@ -184,6 +186,7 @@ async function sessionLogExportResponse(
     return new Response('missing or invalid sessionId query parameter', { status: 400 })
   }
   const sessionId = brandString<SessionId>(sessionIdValue)
+  if (ctx.bail('session/is-hidden', sessionId)) return new Response('session not found', { status: 404 })
   const deps = sessionLogExportDeps(ctx)
   if (deps.sessionQuery === undefined
     || deps.sessionPersistence === undefined
@@ -211,7 +214,7 @@ async function sessionLogExportResponse(
     // browser error bar.
     return new Response('session log export failed to read the stored log', { status: 500 })
   }
-  if (rootContent === undefined) {
+  if (rootContent === undefined || ctx.bail('session/is-hidden', sessionId)) {
     return new Response('session not found', { status: 404 })
   }
   const response = new Response(

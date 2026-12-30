@@ -413,8 +413,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'delete(workspaceId: WorkspaceId): Promise<void>',
-        description: 'Delete a Workspace registration without deleting Sessions or files.',
+        description: 'Remove a Workspace and hide its project history while retaining files and logs.',
         parameters: [{ name: 'workspaceId', description: 'target Workspace.' }],
+        throws: ['{WorkspaceDeleteError} when the project is active or removal cannot complete.'],
       },
       {
         signature: 'archiveSession(sessionId: SessionId, options?: { readonly stopActivity?: boolean }): Promise<void>',

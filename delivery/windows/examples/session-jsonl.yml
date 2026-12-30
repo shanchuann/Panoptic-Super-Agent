@@ -1,0 +1,6 @@
+# Use only with a verified, uncompressed Session backup restored to a new PCS_HOME.
+# 仅用于已核验并恢复到全新 PCS_HOME 的未压缩会话备份。
+- id: session-persistence-jsonl
+  config:
+    root: !!js dshHomePath('sessions')
+    compression: none

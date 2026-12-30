@@ -28,12 +28,32 @@ export async function runCli(options: RunCliOptions = {}): Promise<void> {
   const home = standalone ? configurePanopticEnvironment() : undefined
   const invocation = parseDshArgs(standaloneFlag ? argv.slice(1) : argv, version, manageDesktopProfile, standalone)
 
+  if (home !== undefined) {
+    const { requireRestoredHome, runLocalData } = await import('./local-data.ts')
+    try {
+      if (invocation.mode === 'local-data') {
+        const result = await runLocalData(invocation.args, home, version)
+        process.stdout.write(JSON.stringify(result) + '\n')
+        if (result.status !== 'ready') process.exitCode = 1
+        return
+      }
+      await requireRestoredHome(home)
+    } catch (error) {
+      process.stderr.write('pcs: ' + (error instanceof Error ? error.message : 'Local data unavailable') + '\n')
+      process.exitCode = 1
+      return
+    }
+  }
+
   switch (invocation.mode) {
+    case 'local-data':
+      throw new Error('Local data operations require the standalone PCS entry point')
     case 'profile': {
       const { runProfile } = await import('./profile-boot.ts')
       try {
         await runProfile({
           environment: loadLayeredEnv('pcs', home),
+          ...(home === undefined ? {} : { standaloneHome: home }),
           profile: invocation.profile,
           fromDefaultProfile: invocation.fromDefaultProfile,
           patchFiles: invocation.patches,

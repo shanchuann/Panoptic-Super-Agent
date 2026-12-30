@@ -1,0 +1,46 @@
+.pond, .pond canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.pond {
+  z-index: 0;
+  height: 100%;
+  contain: strict;
+  overflow: hidden;
+}
+
+.pond canvas {
+  background-image:
+    radial-gradient(ellipse at 12% 45%, rgb(42 139 134 / 37%), transparent 51%),
+    radial-gradient(ellipse at 82% 33%, rgb(35 123 125 / 42%), transparent 57%),
+    radial-gradient(ellipse at 67% 74%, rgb(83 172 155 / 28%), transparent 48%);
+}
+
+.pond:not([data-pond-ready]) { visibility: hidden; }
+.pond[data-pond-style="pixel"] canvas { image-rendering: pixelated; }
+
+.preview {
+  --graph-clearance: 0px;
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 7;
+  max-height: 250px;
+  min-height: 130px;
+  padding: 0;
+  border: 0;
+  color: inherit;
+  background: var(--dsw-alias-bg-base);
+  cursor: pointer;
+  touch-action: pan-y;
+}
+
+@media (forced-colors: active) {
+  .pond { visibility: hidden; }
+  .preview { display: none; }
+}

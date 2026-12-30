@@ -13,6 +13,8 @@ English | [中文](README.zh.md)
 
 The project stores review rounds with their task, author Run, scoped write receipts, file digests and rule version. `automaticCodeReview` defaults to true. Each task admits up to `maxReviewRounds` (3) rounds. Each request accepts up to `maxReviewBytes` (131,072) bytes of frozen evidence. A reviewer gets one model step from the author's budget and no tool authority. Reviewer Runs have their own identities and never use author retries. An incomplete round at the step or duration limit retains its report and stops the Run. Filter `listCodeReviews` by task, base commit or diff hash.
 
+When the last dispatched file write or edit reports failure, the Run ends with `file-write-failed`. A missing or uncertain result stays in the ledger for inspection. Reopening the project does not repeat the change.
+
 ## Summary
 
 Use this package to keep an ordered, persistent list of project directories and the sessions run in each directory. Hosts can build project sidebars, hide sessions from grouping without deleting their histories, and remove projects without deleting folders, files, or sessions. Re-adding a removed directory creates a fresh project; an existing project's sessions stay grouped when its directory disappears. Choose it for GUI or host workflows that need durable project grouping; it is invisible to models and adds no prompt or request-context cost, but requires session persistence and storage backends.
@@ -32,6 +34,8 @@ Use this package to keep an ordered, persistent list of project directories and 
 ## Use this package
 
 The project records each route, exclusions, checks and decisions by owner request. Deferral keeps the task waiting for input. One answer makes it ready. On reopening the primary Session, a ready decision or handoff with no Run resumes once. A successful Worker receipt leaves the task in verification until the primary reply completes. The Host reserves the reply turn before calling the model. Interrupted attempts without a confirmed result block for inspection in the inbox. Imported tasks retain their old Session and cannot dispatch in the destination.
+
+Only the assigned Worker's active Run can record a refusal for its Session. The audit links the original event number to the Run once and keeps a fixed tool category without arguments or source text.
 
 Use this package to give the product a project list: named directories the user works in, the sessions that ran in each, a stable order, and a way to hide sessions without losing them or bring them back. The API contracts behind each action live in the implementation section.
 
@@ -56,7 +60,7 @@ The package needs a session store, a session persistence backend, and the storag
 
 With these rows mounted, creating a project shows up in the list immediately and survives a restart; the first start also groups existing sessions by the directory they ran in. If a required peer is missing, the workspace feature stays unavailable until it is mounted.
 
-Hosts use `ctx.workspaceRegistry.projects` to reserve a primary conversation and manage goals, tasks, runs, artifact versions, and audit data in the separate v1 project record. Task commands serialize with their audit write and return structured rejections. The portable archive keeps relative artifact paths and source Session receipts. Import binds that metadata to a new Workspace and primary Session; retained source receipts do not verify new work.
+Hosts use `ctx.workspaceRegistry.projects` to reserve a primary conversation and manage goals, tasks, runs, artifact versions, and audit data in the separate v1 project record. Task commands serialize with their audit write and return structured rejections. The v1 archive keeps relative artifact paths and source Session receipts. Export and import clear approval identifiers from Run checkpoints. Import rejects a checkpoint that refers to the wrong Run, task, plan revision or artifact. A reused artifact must appear in the Run’s references. The destination gets a new primary Session. Historical receipts cannot verify new work.
 
 ### Creating and ordering projects
 
@@ -99,9 +103,17 @@ Pass the captured `planRevision(id)` to `reviewPlan` for Session proposals. The 
 
 The project registry stores the execution ledger and one current checkpoint per Run in the v1 project file. An unresolved dispatch blocks additional effects until a saved result, a verified file state, or an approved review resolves it. Checkpoints retain references to the last tool result, outstanding operations, artifact versions, and approvals. An identical checkpoint skips storage. When a new Run registers unchanged contents, it links to the existing artifact version without changing the version’s original Run. A reopened primary conversation marks its interrupted attempts failed and keeps their checkpoints for recovery.
 
+Each local report decision appends an immutable version and an audit entry. Status versions retain the original draft’s path, Run, registration, content hash and size. An acknowledgement closes the inbox reminder without creating another version. A changed project invalidates an inspection in progress. History readers check every transition against its original source and ordered audit entries.
+
+A project with paused memory or imported history stores the live record inside a `pcs.project-local` version 1 envelope. Readers that only understand flat records reject the envelope. Clearing both options restores the flat layout. Imported history belongs to a new primary Session. It grants no tool permissions, supplies no prompt context and never writes to the workspace directory. The legacy metadata export excludes both options.
+
+A one-shot decision belongs to one operation or one manual review. A reopened Host reconciles saved intents before it accepts another write. It never dispatches a saved intent. Repeated file grants belong to the current Host, member, active Run and canonical relative path. A permission change or the original Run deadline ends the grant. The audit remains available after restart.
+
 A Team reassignment checks the replacement executor and the task’s remaining attempts before stopping the previous executor. Releasing or reassigning an open Team task after a Host interruption keeps its terminal Run and checkpoint in project history.
 
 The project audit binds each room action to the local owner and current Lead. `roomView` folds read positions, threads, open mentions, invitations and removals in audit order. Positions belong to one Lead. Archived actions stay historical after import or a Lead change. Replies cannot advance tasks or approve operations.
+
+`recordModelEvent` saves a request or route change in the owning project audit. It records the model, provider, role, turn, step, attempt and outcome, plus elapsed time and returned token counts for requests. The stored fields exclude prompts and response text. A model deadline ends the Run without consuming another step.
 
 `roomAgents` reads the selected room’s active registrations from its existing database under `PCS_HOME/peers` and local tool labels from `mcp.json`. It opens the database read-only and closes it after the query. Missing files mean no registrations. A failed read returns a retryable state. Reading never starts a client or connects to a tool.
 
@@ -191,7 +203,7 @@ Independent of live requests: the package never touches a request prefix, so it 
 
 These limits define when the project list is a poor fit or needs special operational care. They are current package constraints, not a task backlog.
 
-- **Remove leaves files and Session history intact.** Removing a Workspace also deletes its PCS project state and retains a content-free deletion receipt. Re-adding the directory does not restore the deleted plan.
+- **Removing a project** keeps working files and raw Session logs. Its deletion record hides the primary conversation and its subagents across restarts. Search, export and re-adding the directory cannot reopen them. Finish active work in the primary Session and its subagents before removing the project. Independent forks remain accessible. Older receipts without Session ids cannot establish which history to hide.
 - **Missing paths retain recorded ownership, not verified symlink history** — a removed symlink and an incorrect but missing absolute cwd cannot be distinguished from existing records; both preserve an already-accounted id. No unaccounted session is assigned by this exception, and an account already removed from storage is not reconstructed.
 - **External changes are seen late** — if another process deletes or damages a directory, the project reflects it only at the next refresh or restart.
 - **Archive and unarchive enforce different session checks** — a restore only drops an id from the archive set, so an entry whose session is gone still unarchives and leaves no unknown referent; a restore of an id that is not archived resolves without writing, while `archiveSession` rejects a session that is neither live nor persisted.
