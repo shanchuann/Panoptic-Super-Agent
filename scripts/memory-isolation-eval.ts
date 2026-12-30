@@ -50,6 +50,8 @@ export interface MemoryEvalMetrics {
   readonly sharedOriginVisible: boolean
   /** Whether automatic injection stayed off on a default-config host. */
   readonly defaultInjectionOff: boolean
+  /** Whether shadow observation recorded candidates without injecting or storing content. */
+  readonly shadowContentFree: boolean
 }
 
 /** Complete, repeatable report emitted by the isolated evaluation script. */
@@ -178,6 +180,18 @@ export async function runMemoryIsolationEval(): Promise<MemoryEvalReport> {
     await defaultHost.memory.forget(defaultHost.project, defaultHost.session, sentinel.id)
     await defaultHost.close()
 
+    const shadowHost = await bootHost(fixture, { enabled: true, shadow: true })
+    const shadowFact = await shadowHost.memory.remember(shadowHost.project, factInput(shadowHost.session, 'shadow sentinel xylophone', 7, { kind: 'fact' }))
+    const shadowContextEmpty = shadowHost.memory.context(shadowHost.project, 'shadow sentinel xylophone', CONTEXT_WINDOW) === ''
+    const shadow = await shadowHost.memory.observeShadow(shadowHost.project, shadowHost.session, 'shadow sentinel xylophone', CONTEXT_WINDOW)
+    const shadowDetail = shadow === undefined
+      ? 'missing observation'
+      : `emptyContext=${shadowContextEmpty}, facts=${shadow.facts.includes(shadowFact.id)}, bytes=${shadow.bytes}`
+    const shadowContentFree = shadow !== undefined && !shadowHost.memory.injectionEnabled && shadowHost.memory.shadowEnabled
+      && shadowContextEmpty && shadow.facts.includes(shadowFact.id) && shadow.bytes > 0
+      && !JSON.stringify(shadow).includes('shadow sentinel') && !JSON.stringify(shadow).includes('xylophone')
+    await shadowHost.close()
+
     const first = await bootHost(fixture, { enabled: true, inject: true, maxHits: 8, maxContextBytes: MAX_CONTEXT_BYTES })
     const recallIds = new Map<string, MemoryId>()
     let seq = 100
@@ -305,6 +319,7 @@ export async function runMemoryIsolationEval(): Promise<MemoryEvalReport> {
       { name: 'default-injection-off', pass: defaultInjectionOff, detail: 'inject default=false and context empty' },
       { name: 'fresh-injection-present', pass: freshPresent, detail: `fresh evidence_id present=${freshPresent}` },
       { name: 'aged-and-stale-detected', pass: stalePolicyObserved, detail: `aged weight=${agedDetail}, speculative stale=${speculativeView?.stale ?? 'missing'}` },
+      { name: 'shadow-content-free', pass: shadowContentFree, detail: shadowDetail },
     ]
     const pass = checks.every(check => check.pass)
     return {
@@ -316,7 +331,7 @@ export async function runMemoryIsolationEval(): Promise<MemoryEvalReport> {
       metrics: {
         recallAt8, staleInjectionRate, staleFactsInjected, deletionHits, deletionCompleteness,
         injectionTokenShare, injectionBytes, injectionBudgetBytes, crossProjectLeakCount,
-        sharedOriginVisible, defaultInjectionOff,
+        sharedOriginVisible, defaultInjectionOff, shadowContentFree,
       },
       pass,
     }

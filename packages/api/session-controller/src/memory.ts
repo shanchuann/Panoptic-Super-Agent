@@ -79,6 +79,7 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
   }
   await scope.inject(['tools', 'systemPrompt', 'sessionQuery', 'sessions', 'llm'], (ctx) => {
     let prompt: { turn: number; message: UserMessage; project: WorkspaceId; revision: string; window: number } | undefined
+    let shadowObserved: string | undefined
     ctx.on('agent/pre-step', async ({ agent: current, turn, signal, modelSelection }, next) => {
       if (current !== agent) return next()
       if (prompt?.turn !== turn) prompt = undefined
@@ -95,15 +96,29 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
         || projects.readProject(project)?.tasks.some(task => task.routing && task.commandId === source.rpcId)) return decision
       const revision = memory.activeRevision(project)
       if (revision === undefined) return decision
-      const info = memory.injectionEnabled
+      const info = memory.injectionEnabled || memory.shadowEnabled
         ? await ctx.llm.resolveModelInfo(modelSelection.provider, modelSelection.model, signal) : undefined
       signal.throwIfAborted()
       if (memory.activeRevision(project) !== revision) return decision
       prompt = { turn, message, project, revision, window: info?.context?.contextWindow ?? 0 }
+      if (memory.shadowEnabled) {
+        const key = `${turn}:${message.id}`
+        if (shadowObserved !== key) {
+          shadowObserved = key
+          try {
+            await memory.observeShadow(project, agent.id, plainText(message), prompt.window)
+          } catch (error) {
+            ctx.logger.warn('Project memory shadow observation was not recorded:', error)
+          }
+        }
+      }
       return decision
     })
     ctx.on('session/event', (session, event) => {
-      if (session.id === agent.id && event.type === 'turn/end') prompt = undefined
+      if (session.id === agent.id && event.type === 'turn/end') {
+        prompt = undefined
+        shadowObserved = undefined
+      }
     })
     if (memory.injectionEnabled) ctx.effect(() => ctx.systemPrompt.context({
       name: 'panoptic-memory',

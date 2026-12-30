@@ -185,6 +185,15 @@ function submitProjectFixture(host: WebScaffold, sessionId: SessionPromptRequest
   return { accepted, settled }
 }
 
+async function exchangeProjectFixture(host: WebScaffold, sessionId: SessionPromptRequest['sessionId'], text: string) {
+  const pending = submitProjectFixture(host, sessionId, text)
+  await pending.accepted
+  await pending.settled
+  const agent = host.ctx.agents.get(sessionId)!
+  await agent.whenIdle()
+  expect(await host.ctx.sessions.flush(agent.session)).toBe(true)
+}
+
 it('keeps the side drawer and next request isolated until the owner confirms one note', async () => {
   const patch = fileURLToPath(new URL('./fixtures/project-side.overlay.yml', import.meta.url))
   const adapter = new ProjectAdapter(['The approved threshold is 12.', { name: 'read_snapshot', args: { section: 'recent' } },
@@ -423,23 +432,15 @@ it('keeps project memory in the durable runtime context only on an opted-in, att
   const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Memory')
   const controller = host.ctx.sessionController
   const primary = await controller.create({ workspaceId: id, projectConversation: true })
-  const send = async (session: typeof primary.sessionId, text: string) => {
-    const pending = submitProjectFixture(host, session, text)
-    await pending.accepted
-    await pending.settled
-    const agent = host.ctx.agents.get(session)!
-    await agent.whenIdle()
-    expect(await host.ctx.sessions.flush(agent.session)).toBe(true)
-  }
   const quote = 'Use citrine for charts in the winter dashboard'
-  await send(primary.sessionId, quote)
+  await exchangeProjectFixture(host, primary.sessionId, quote)
   using source = await host.ctx.sessionQuery.observeSession(primary.sessionId)
   const seq = source.events.find(event => event.type === 'user/message' && event.data.source.kind === 'user')!.seq
   const item = await host.ctx.memory.remember(id, {
     session: primary.sessionId, seq, kind: 'fact', quote, summary: 'citrine charts {{model}}',
   })
   const other = await controller.create({ workspaceId: id })
-  await send(other.sessionId, 'citrine')
+  await exchangeProjectFixture(host, other.sessionId, 'citrine')
   const original = JSON.stringify(adapter.requests[1]?.messages)
   expect(original).toContain(item.evidence_id)
   expect(original).toContain('{{model}}')
@@ -468,12 +469,56 @@ it('keeps project memory in the durable runtime context only on an opted-in, att
   await mkdir(elsewhere)
   const otherProject = await host.ctx.workspaceRegistry.create(elsewhere, 'Other')
   const outsider = await controller.create({ workspaceId: otherProject.id, projectConversation: true })
-  await send(outsider.sessionId, 'citrine')
+  await exchangeProjectFixture(host, outsider.sessionId, 'citrine')
   expect(JSON.stringify(adapter.requests[2]?.messages)).not.toContain(item.evidence_id)
   await host.ctx.memory.forget(id, primary.sessionId, item.id)
   const fresh = await controller.create({ workspaceId: id })
-  await send(fresh.sessionId, 'citrine')
+  await exchangeProjectFixture(host, fresh.sessionId, 'citrine')
   expect(JSON.stringify(adapter.requests[3]?.messages)).not.toContain(item.evidence_id)
+}, 90_000)
+
+it('records shadow memory candidates without injecting them into owner requests', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'pcs-memory-shadow-'))
+  const patch = join(dir, 'memory.patch.yml')
+  onTestFinished(() => rm(dir, { recursive: true, force: true }))
+  await writeFile(patch, '- id: memory\n  config:\n    enabled: true\n    shadow: true\n')
+  const adapter = new ProjectAdapter(['Noted.', 'Recalled.'], undefined, true)
+  const host = await bootProjectFixture(adapter, undefined, patch)
+  onTestFinished(() => host.close())
+  const { id } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Shadow memory')
+  const controller = host.ctx.sessionController
+  expect(host.ctx.memory.injectionEnabled).toBe(false)
+  expect(host.ctx.memory.shadowEnabled).toBe(true)
+  const primary = await controller.create({ workspaceId: id, projectConversation: true })
+  const quote = 'Use indigo for shadow review badges'
+  await exchangeProjectFixture(host, primary.sessionId, quote)
+  using source = await host.ctx.sessionQuery.observeSession(primary.sessionId)
+  const seq = source.events.find(event => event.type === 'user/message' && event.data.source.kind === 'user')!.seq
+  const item = await host.ctx.memory.remember(id, {
+    session: primary.sessionId, seq, kind: 'fact', quote, summary: 'indigo shadow badges',
+  })
+  const other = await controller.create({ workspaceId: id })
+  await exchangeProjectFixture(host, other.sessionId, 'indigo badges')
+  expect(host.ctx.memory.context(id, 'indigo badges', 128_000)).toBe('')
+  const original = JSON.stringify(adapter.requests[1]?.messages)
+  expect(original).not.toContain(item.evidence_id)
+  expect(original).not.toContain(quote)
+  expect(original).not.toContain('indigo shadow badges')
+  using saved = await host.ctx.sessionQuery.observeSession(other.sessionId)
+  expect(JSON.stringify(saved.events)).not.toContain(item.evidence_id)
+  const observations = host.ctx.memory.shadowObservations(id, primary.sessionId)
+  const observed = observations.find(row => row.facts.includes(item.id))
+  expect(observed).toMatchObject({ project: id, session: other.sessionId, window: 128_000 })
+  expect(observed!.bytes).toBeGreaterThan(0)
+  expect(observations.some(row => row.session === primary.sessionId)).toBe(true)
+  expect(JSON.stringify(observations)).not.toContain('indigo')
+  expect(JSON.stringify(observations)).not.toContain(quote)
+  const elsewhere = join(dir, 'elsewhere')
+  await mkdir(elsewhere)
+  const elsewhereProject = await host.ctx.workspaceRegistry.create(elsewhere, 'Elsewhere')
+  const outsider = await controller.create({ workspaceId: elsewhereProject.id })
+  await expect(host.ctx.memory.observeShadow(id, outsider.sessionId, 'indigo', 128_000))
+    .rejects.toMatchObject({ reason: 'project-unavailable' })
 }, 90_000)
 
 it('checks the quote, approval and exact owner before changing project memory', async () => {
