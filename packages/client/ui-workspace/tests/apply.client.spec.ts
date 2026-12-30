@@ -70,6 +70,7 @@ async function bench(access: 'fake' | 'static' = 'fake') {
     catalog: createSnapshotStore([]),
   })
   ctx.provide('uiConversation', {})
+  ctx.provide('connection', { state: createSnapshotStore('connected'), reconnect: vi.fn() })
   await ctx.plugin(SlotRegistry).await()
   const accessSource = vi.fn((_kind: string, _id: string, _action: string): HostObservable<boolean> => ALLOWED)
   const stopGuard = vi.fn()
@@ -292,7 +293,7 @@ describe('ui-workspace apply', () => {
 
   it('declares the services it drives', () => {
     expect(inject).toEqual([
-      'slots', 'sessions', 'workspaces', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
+      'slots', 'sessions', 'workspaces', 'connection', 'locale', 'remote', 'remote.directoryPicker', 'layout', 'shortcuts', 'remoteAccess',
     ])
   })
 

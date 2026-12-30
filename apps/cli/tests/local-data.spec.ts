@@ -478,6 +478,46 @@ async function closedWebSnapshot(mode?: 'missing' | 'different') {
   return { ...local, log, header }
 }
 
+it.each(['single', 'per-record'])('keeps private side snapshots out of diagnostics and restores their exact bytes (%s)', async (layout) => {
+  const { home, snapshot, unit, restored, report, run } = await closedWebSnapshot()
+  const id = 'df3d89c9-9509-422d-a0ec-128abc0dadce'
+  const data = { running: false, objective: 'Private question', criteria: [], constraints: [], decisions: [], recent: [], artifacts: [] }
+  const version = 's0-' + createHash('sha256').update(JSON.stringify([id, data])).digest('hex').slice(0, 12)
+  const side = { workspaceId: 'example', sessionId: 'session-one', threads: [{
+    id, title: 'Private question', version, createdAt: 2, baseEventSeq: 0, snapshot: data, state: 'idle',
+    seen: 0, messages: [], audit: [{ action: 'created', seq: 0, at: 2 }],
+  }] }
+  const file = layout === 'single' ? unit : 'storages/project/side/example.json'
+  const record = { sessionId: 'session-one', createdAt: 0 }
+  if (layout === 'per-record') {
+    await rename(join(home, unit), join(home, '..', 'prior'))
+    for (const name of ['projects', 'side']) await mkdir(join(home, 'storages/project', name), { recursive: true })
+    await writeFile(join(home, 'storages/project/projects/example.json'), JSON.stringify({ version: 1, record }))
+  }
+  const raw = JSON.stringify(layout === 'single' ? {
+    unit: { name: 'project', version: 1 }, tables: { projects: { example: record }, side: { example: side } },
+  } : { version: 1, record: side })
+  await writeFile(join(home, file), raw)
+  await run('diagnose', report)
+  expect(await readFile(report, 'utf8')).not.toMatch(/Private|session-one|df3d89c9/u)
+  await run('backup', snapshot)
+  await expect(run('preflight', snapshot, '--session-compression', 'none')).resolves.toMatchObject({
+    status: 'ready', storage: { projects: 1 }, projectRecords: 1,
+  })
+  await run('restore', snapshot, restored)
+  expect(await readFile(join(restored, file), 'utf8')).toEqual(raw)
+  for (const [kind, bad] of [
+    ['owner', raw.replace('"workspaceId":"example"', '"workspaceId":"elsewhere"')],
+    ['session', raw.replace('"sessionId":"session-one","threads"', '"sessionId":"another","threads"')],
+    ['digest', raw.replace(version, 's0-000000000000')],
+  ] as const) {
+    expect(bad).not.toBe(raw)
+    await writeFile(join(home, file), bad)
+    await run('backup', snapshot + kind)
+    await expect(run('preflight', snapshot + kind, '--session-compression', 'none')).rejects.toMatchObject({ code: 'storage-incompatible' })
+  }
+})
+
 it('requires an explicit matching target for uncompressed Session storage before Web startup', async () => {
   const { run, snapshot, home } = await closedWebSnapshot()
   const original = await run('backup', snapshot)

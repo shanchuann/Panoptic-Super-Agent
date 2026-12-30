@@ -74,8 +74,9 @@ None, as the package reports server-side telemetry and never adds model input or
 
 None; reporting does not change model requests.
 
-<a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
+
+<a id="known-limitations-and-deferred-work"></a>
 
 - Project-root spans stay open for the process lifetime and are exported only on shutdown, so a crash can lose the root span while already-ended child spans survive in the collector.
 - Trace and span attributes are best-effort, memory-only delivery without a durable outbox or collector acknowledgement.

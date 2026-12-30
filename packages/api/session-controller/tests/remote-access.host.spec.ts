@@ -183,6 +183,23 @@ describe('Session Controller access', () => {
     }
   })
 
+  it('rejects guest side questions before resolving the project, primary or model', async () => {
+    const ownerOf = vi.fn(() => { throw new Error('guest cannot resolve the primary') })
+    const { ctx, as } = await harness((scope) => {
+      scope.provide('workspaceRegistry', { projects: { side: { enabled: true }, ownerOf } } as never)
+    })
+    const query = vi.spyOn(ctx.sessionQuery, 'observeSession')
+    const guest = as(GUEST, 'request').projectSide
+    for (const kind of ['list', 'create'] as const) {
+      expect(await guest.request({
+        workspaceId: 'synthetic-project' as ProjectArtifactRequest['workspaceId'], sessionId: SHARED, action: { kind },
+      }, new AbortController().signal)).toEqual({ kind: 'denied' })
+    }
+    expect(ownerOf).not.toHaveBeenCalled()
+    expect(query).not.toHaveBeenCalled()
+    query.mockRestore()
+  })
+
   it('keeps transfer previews, receipts and mutations unavailable to guests', async () => {
     const readProject = vi.fn(() => { throw new Error('guest must not read a project') })
     const { ctx, as } = await harness((scope) => {

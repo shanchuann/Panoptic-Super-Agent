@@ -32,6 +32,8 @@ export interface WorkspaceView {
   readonly title: string
   /** Sessions accounted to this Workspace in manual order. */
   readonly sessionIds: readonly SessionId[]
+  /** Local primary eligible for the optional read-only question drawer, omitted for all other callers. */
+  readonly sideQuestionSessionId?: SessionId
   /** ISO-8601 creation instant. */
   readonly createdAt: string
   /** ISO-8601 last-mutation instant. */

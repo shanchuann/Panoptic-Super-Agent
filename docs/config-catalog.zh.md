@@ -245,7 +245,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-session-controller`
 
 - `inject`: `agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `fs` · `llm` · `remoteAccess` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `workspaceRegistry`
-- `source`: [`packages/api/session-controller/src/index.ts:121`](../packages/api/session-controller/src/index.ts)
+- `source`: [`packages/api/session-controller/src/index.ts:123`](../packages/api/session-controller/src/index.ts)
 
 ```ts config-catalog
 /** Session Controller deployment policy. */
@@ -330,7 +330,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-workspace-controller`
 
 - `inject`: `remoteAccess` · `typert` · `workspaceRegistry`
-- `source`: [`packages/api/workspace-controller/src/index.ts:41`](../packages/api/workspace-controller/src/index.ts)
+- `source`: [`packages/api/workspace-controller/src/index.ts:42`](../packages/api/workspace-controller/src/index.ts)
 
 ```ts config-catalog
 /** First-use directory policy for the Host account. */
@@ -4740,11 +4740,14 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `source`: [`packages/workspace/workspace/src/index.ts:200`](../packages/workspace/workspace/src/index.ts)
+- `refs`: `z` (`zod`)
+- `source`: [`packages/workspace/workspace/src/index.ts:203`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for project attempts. */
 export interface Config {
+  /** Enable owner-only questions in a separate snapshot. Omission keeps the panel closed. */
+  readonly sideQuestions?: z.input<typeof sidePolicy>
   /** Maximum admitted model steps in one Run. Defaults to 64. */
   readonly maxStepsPerRun?: number
   /** Wall-clock milliseconds from Run start. Defaults to 1,800,000. */

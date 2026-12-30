@@ -14,6 +14,7 @@ import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
   WorkspaceBaseline,
+  WorkspaceView,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -352,6 +353,13 @@ export class WorkspaceController extends TypertRemoteService {
     const visible = (workspaceId: WorkspaceId): boolean => access.allows({ kind: 'workspace', id: workspaceId })
     const sessions = (sessionIds: readonly SessionId[]): SessionId[] =>
       sessionIds.filter(sessionId => access.allows({ kind: 'session', id: sessionId }))
+    const workspace = (item: WorkspaceView): WorkspaceView => {
+      const sessionIds = sessions(item.sessionIds)
+      const projects = this.ctx.workspaceRegistry.projects
+      const primary = projects.side.enabled && principalOf(this.ctx.invocation) === undefined
+        ? projects.readProject(item.workspaceId)?.sessionId : undefined
+      return { ...item, sessionIds, ...(primary && sessionIds.includes(primary) ? { sideQuestionSessionId: primary } : {}) }
+    }
     /** Workspaces this generation has delivered and not yet removed. */
     const delivered = new Set<WorkspaceId>()
     /** The admitted part of `value`; it becomes the delivered set. */
@@ -360,7 +368,7 @@ export class WorkspaceController extends TypertRemoteService {
       delivered.clear()
       for (const item of items) delivered.add(item.workspaceId)
       return {
-        items: items.map(item => ({ ...item, sessionIds: sessions(item.sessionIds) })),
+        items: items.map(workspace),
         archivedSessionIds: sessions(value.archivedSessionIds),
         pinnedSessionIds: sessions(value.pinnedSessionIds),
       }
@@ -374,7 +382,7 @@ export class WorkspaceController extends TypertRemoteService {
           const workspaceId = frame.workspace.workspaceId
           if (visible(workspaceId)) {
             delivered.add(workspaceId)
-            yield { type: 'upsert', workspace: { ...frame.workspace, sessionIds: sessions(frame.workspace.sessionIds) } }
+            yield { type: 'upsert', workspace: workspace(frame.workspace) }
           } else if (delivered.has(workspaceId)) {
             yield { type: 'replace', value: filtered(this.feed.baseline()) }
           }

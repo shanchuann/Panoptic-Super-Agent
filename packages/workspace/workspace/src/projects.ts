@@ -22,6 +22,7 @@ import type {
   ReviewLevel,
 } from './project-model.ts'
 
+import { ProjectSideThreads, sidePolicy, sideRows } from './project-side.ts'
 import { roomView } from './project-room.ts'
 import {
   artifactSources, decodeHistory, encodeHistory, validateArchive, type ProjectHistory, type ProjectHistoryLimits, type ProjectHistorySource,
@@ -65,6 +66,7 @@ const domainSpec = defineDomain({
   tables: {
     projects: domainTable<WorkspaceId, StoredProject>(storedProject),
     deletions: domainTable<WorkspaceId, DeletionEntry>(deletionEntry),
+    side: domainTable<WorkspaceId, z.infer<typeof sideRows>>(sideRows),
   },
 })
 
@@ -184,6 +186,8 @@ interface RunLimits {
 
 /** Owns project state, task attempts, and the primary Session identity of each registered Workspace. */
 export class ProjectRegistry {
+  /** Dedicated read-only questions outside the project archive and primary model context. */
+  readonly side: ProjectSideThreads
   private readonly reservations = new Map<WorkspaceId, Promise<SessionId>>()
   private readonly deleting = new Map<WorkspaceId, Promise<boolean>>()
   private readonly prepared = new Map<WorkspaceId, { operationId: string; permission: string | undefined }>()
@@ -197,9 +201,22 @@ export class ProjectRegistry {
    * @param workspace - Lookup of durable Workspace registrations and display names.
    * @param limits - Deployment limits when a task leaves a field unspecified.
    * @param now - Wall-clock time in epoch milliseconds.
+   * @param questions - Independent side limits and opt-in policy.
    */
   constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => { title: string } | undefined,
-    private readonly limits: RunLimits, private readonly now: () => number) {}
+    private readonly limits: RunLimits, private readonly now: () => number, questions = sidePolicy.parse({})) {
+    this.side = new ProjectSideThreads(questions, (id) => {
+      const project = this.visibleRecord(id)
+      if (!project) return
+      const { plan, decisions } = this.context(id)
+      return { project, context: {
+        goal: plan?.goal ?? project.goals.at(-1)?.description ?? this.workspace(id)?.title ?? '',
+        criteria: plan?.steps.map(step => step.acceptance) ?? [],
+        constraints: plan?.constraints ?? [],
+        decisions: decisions.map(item => item.key + ': ' + String(item.value)),
+      } }
+    })
+  }
 
   /** Pending reviews only, without cloning unrelated project history on each heartbeat.
    * @param id - Owning workspace.
@@ -858,6 +875,8 @@ export class ProjectRegistry {
     this.ctx.effect(() => () => domain.close(), 'project.domainClose')
     this.records = domain.table('projects')
     this.deletions = domain.table('deletions')
+    await this.side.initialize(domain.table('side'), [...this.deletions.keys()])
+    this.ctx.effect(() => () => this.side.close(), 'project.sideClose')
     for (const [id, entry] of this.deletions.entries()) {
       for (const session of entry.hiddenSessionIds ?? []) this.hiddenSessions.add(session)
       const pending = this.records.get(id)
@@ -2538,6 +2557,7 @@ export class ProjectRegistry {
     }
     this.liveWriteGrants.delete(id)
     this.prepared.delete(id)
+    await this.side.removeProject(id)
     await this.ctx.parallel('workspace/project-deleted', id)
     return this.records.delete(id)
   }

@@ -1,6 +1,6 @@
 # X-001 可演进性契约与升级演练证据（E04）
 
-工作树：`C:\PCS-build\PCS-rc01`，分支 `codex/phase2-development`，基线 `cc09e5b5`；未提交 git、未修改 PCS-stage1。E04 实现 O-001 项目可观测性与 X-001 可复跑演练。
+工作树：`C:\PCS-build\PCS-rc01`，分支 `codex/phase2-development`；E04 实现 O-001 项目可观测性与 X-001 可复跑演练，并已提交本地 Git。未修改 PCS-stage1。
 
 ## 产物
 
@@ -15,7 +15,7 @@
 
 | 命令 | 结果 | 日志 |
 |---|---|---|
-| `pnpm exec tsx scripts/x-001-evolvability-drill.ts --out scripts/evidence/x-001-report.json --at 2026-12-30T00:00:00.000Z` | exit 0；`ok: true`，12 项检查全部为 true | [`scripts/evidence/e04-drill.log`](../../../scripts/evidence/e04-drill.log) |
+| `pnpm exec tsx scripts/x-001-evolvability-drill.ts --out scripts/evidence/x-001-report.json --at 2026-12-30T00:00:00.000Z` | exit 0；`ok: true`，21 项检查全部为 true（原 12 项保留于旧日志） | [`scripts/evidence/x-001-report.json`](../../../scripts/evidence/x-001-report.json) |
 | `pnpm exec vitest run packages/telemetry/otel/tests packages/workspace/project-observability/tests packages/workspace/workspace/tests/project-audit.spec.ts packages/workspace/workspace/tests/workspace.spec.ts scripts/x-001-evolvability-drill.spec.ts` | 7 文件 / 238 测试通过（7.71s） | [`scripts/evidence/e04-focused-tests.log`](../../../scripts/evidence/e04-focused-tests.log) |
 | `pnpm run typecheck` | 5 通过 / 0 失败（97.11s） | [`scripts/evidence/e04-typecheck.log`](../../../scripts/evidence/e04-typecheck.log) |
 | `pnpm run build` | 10 通过 / 0 失败（143.01s） | [`scripts/evidence/e04-build.log`](../../../scripts/evidence/e04-build.log) |
@@ -28,11 +28,11 @@
 
 ## 未覆盖 seam（报告 `uncoveredSeams` 同步列出）
 
-tool provider 替换、sandbox provider 替换、记忆后端替换与 Recall 对比、coordination strategy 注册、新工具/MCP server 注册、远程控制配对与审计、录制会话回放与 pass^k A/B、旧版导出包接受或明确拒绝、已发布代的 schema 版本升级迁移。详述见 [可演进性设计](../../design/extensibility.md#8-x-001-演练落地)。
+最终剩余：coordination strategy 注册、新 MCP server 离线演练、远程控制配对与审计、录制会话回放与 pass^k A/B、已发布代 schema 升级迁移。原九项清单中 tool/sandbox provider、记忆后端替换与 Recall 对比、旧导出包接受/拒绝已由下方扩展记录覆盖。详述见 [可演进性设计](../../design/extensibility.md#8-x-001-演练落地)。
 
 ## 扩展记录：seam 契约与导出兼容（2026-12-30，task-7）
 
-- 基线：分支 `codex/phase2-development` @ `430a904d`；本次改动未提交、未修改 PCS-stage1、未运行真实 CLI/模型或使用凭据。
+- 基线：分支 `codex/phase2-development`；本次改动已本地提交，未修改 PCS-stage1、未运行真实 CLI/模型或使用凭据。
 - 新增文件：`scripts/x-001-seam-drills.ts`、`scripts/drill/providers/tool-alpha.ts`、`scripts/drill/providers/tool-beta.ts`、`scripts/drill/providers/sandbox-beta.ts`、`scripts/drill/providers/sandbox-runner.mjs`；修改文件：`scripts/x-001-evolvability-drill.ts`、`scripts/x-001-evolvability-drill.spec.ts`、`docs/cookbook/evolvability-drill.md`、`docs/cookbook/evolvability-drill.zh.md`、`docs/cookbook/evolvability-drill.i18n.yaml`、`.ome/design/extensibility.md`、`scripts/evidence/x-001-report.json`、`.ome/evidence/X-001/report.json`、本 README。
 - 当前 `report.json` 含 21 项 `checks`（全部为 true）与 5 项 `uncoveredSeams`；原“演练覆盖/未覆盖 seam”清单由本节更新。
 - **工具 provider 替换**：两个 Cordis 插件 `tool-alpha.ts` / `tool-beta.ts` 先后挂载到未改动的 `@deepseek-ai/dsh-tools` 注册表，覆盖 `ctx.tools.schemas()`/系统提示目录、`ctx.tools.execute` 共享 `drill_echo` 执行（`alpha:one` → `beta:one`）和 `tools/pre-execute` 拒绝路径（`drill permission denied`），工具注册表源码 SHA-256 前后一致。

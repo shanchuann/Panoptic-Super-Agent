@@ -15,6 +15,63 @@ import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
  */
 export type WorkspaceId = Branded<'WorkspaceId'>
 
+/** Owner-only questions use a fixed, project-bound cut of the primary Session. */
+export interface SideTarget {
+  readonly workspaceId: WorkspaceId
+  readonly sessionId: SessionId
+}
+
+/** Identity of one independent question thread. */
+export type SideThreadId = Branded<'SideThreadId'>
+/** Identity of one explicit preview, invalidated on confirmation or cancellation. */
+export type SidePreviewId = Branded<'SidePreviewId'>
+
+/** Read-only views available to the side model. */
+export type SideSection = 'task' | 'decisions' | 'recent' | 'artifacts'
+
+/** Result of a bounded question. Failed attempts carry no model content. */
+export type SideOutcome = 'answer' | 'stopped' | 'timeout' | 'limit' | 'denied' | 'unavailable' | 'interrupted'
+
+/** Individual entries are ordered within the thread, never in the primary timeline. */
+export interface SideMessage {
+  readonly seq: number
+  readonly role: 'user' | 'assistant'
+  readonly content: string
+  readonly stale?: boolean
+  readonly promotedAt?: number
+  readonly outcome?: SideOutcome
+  readonly steps?: number
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+}
+
+/** Only an owner-confirmed preview can cross the thread boundary. */
+export interface SidePreview {
+  readonly id: SidePreviewId
+  readonly seq: number
+  readonly note: string
+  readonly state: 'pending' | 'uncertain'
+}
+
+/** Owner display projection. Excludes the model transcript, raw snapshot and audit details. */
+export interface SideThreadView {
+  readonly id: SideThreadId
+  readonly title: string
+  readonly version: string
+  readonly createdAt: number
+  readonly baseEventSeq: number
+  readonly state: 'idle' | 'answering' | 'archived'
+  readonly seen: number
+  readonly messages: readonly SideMessage[]
+  readonly preview?: SidePreview
+}
+
+/** State transitions that cannot start a model request or deliver a note. */
+export type SideEdit =
+  | { readonly kind: 'archive' | 'delete'; readonly threadId: SideThreadId }
+  | { readonly kind: 'preview' | 'seen'; readonly threadId: SideThreadId; readonly seq: number }
+  | { readonly kind: 'cancel'; readonly threadId: SideThreadId; readonly previewId: SidePreviewId }
+
 export type { ProjectRouting } from './project-model.ts'
 
 /** Project-local goal identity. */

@@ -185,6 +185,167 @@ function submitProjectFixture(host: WebScaffold, sessionId: SessionPromptRequest
   return { accepted, settled }
 }
 
+it('keeps the side drawer and next request isolated until the owner confirms one note', async () => {
+  const patch = fileURLToPath(new URL('./fixtures/project-side.overlay.yml', import.meta.url))
+  const adapter = new ProjectAdapter(['The approved threshold is 12.', { name: 'read_snapshot', args: { section: 'recent' } },
+    'The private result is amber.', 'Second primary answer.', 'Read the selected note.'])
+  const host = await bootProjectFixture(adapter, undefined, patch)
+  onTestFinished(() => host.close())
+  const { id: workspaceId } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Snapshot test')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 900 }, reducedMotion: 'reduce' })
+  page.setDefaultTimeout(12_000)
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.name))
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.type()) })
+  const capture = async (key: string) => {
+    const path = process.env.PCS_REL_EVIDENCE_PATH
+    if (!path) return
+    await mkdir(path, { recursive: true })
+    await page.screenshot({ path: join(path, 'side-' + key + '.png'), animations: 'disabled' })
+  }
+  await page.goto(host.authenticatedUrl)
+  await submit(page, host, 'Please explain the agreed threshold.')
+  const main = page.locator('[data-composer-input][contenteditable="true"]').first()
+  const launch = page.getByRole('button', { name: '旁路问答', exact: true })
+  const panel = page.getByRole('dialog', { name: '旁路问答', exact: true })
+  const prompt = panel.getByRole('textbox', { name: '旁路问题' })
+  const before = async () => {
+    using observation = await host.ctx.sessionQuery.observeSession(sessionId)
+    const { events } = observation
+    return { cursor: observation.cursor, digest: createHash('sha256').update(JSON.stringify(events)).digest('hex') }
+  }
+  const baseline = await before()
+  const original = host.ctx.workspaceRegistry.projects.exportProject(workspaceId)
+  const width = (await main.boundingBox())!.width
+  await writeComposerDraft(page, main, 'Keep this draft')
+  try {
+    await launch.press('Enter')
+    await prompt.waitFor()
+    await prompt.fill('What was the private number?')
+    await prompt.press('Enter')
+    await panel.getByText('The private result is amber.', { exact: true }).waitFor()
+    expect(await before()).toEqual(baseline)
+    expect(host.ctx.workspaceRegistry.projects.exportProject(workspaceId)).toEqual(original)
+    expect(adapter.requests).toHaveLength(3)
+    expect(JSON.stringify(adapter.requests[2]!.messages)).toContain('The approved threshold is 12.')
+    expect((await main.boundingBox())!.width).toBeCloseTo(width, 0)
+    for (const [width, height] of [[1440, 900], [1024, 768], [390, 760]] as const) {
+      await page.setViewportSize({ width, height })
+      await capture(String(width))
+      expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth + 1
+        && node.getBoundingClientRect().right <= innerWidth + 1 && node.getBoundingClientRect().left >= -1)).toBe(true)
+    }
+    await panel.getByRole('button', { name: '关闭旁路' }).click()
+    await panel.waitFor({ state: 'detached' })
+    expect(await main.innerText()).toContain('Keep this draft')
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await submit(page, host, 'Continue the primary request.')
+    expect(JSON.stringify(adapter.requests.at(-1)!.messages)).not.toMatch(/private number|private result|amber/u)
+    await launch.click()
+    const promote = panel.getByRole('button', { name: '带入主线', exact: true }).last()
+    await promote.click()
+    const preview = page.getByRole('dialog', { name: '确认带入主线' })
+    await preview.getByRole('button', { name: '取消', exact: true }).click()
+    await preview.waitFor({ state: 'detached' })
+    await promote.click()
+    expect(await preview.innerText()).toContain('The private result is amber.')
+    await capture('preview')
+    await preview.getByRole('button', { name: '确认带入', exact: true }).click()
+    await panel.getByText('已带入主线', { exact: true }).waitFor()
+    expect(adapter.requests).toHaveLength(4)
+    await panel.getByRole('button', { name: '关闭旁路' }).click()
+    await submit(page, host, 'Read the approved note.')
+    const body = JSON.stringify(adapter.requests.at(-1)!.messages)
+    expect(body).toContain('The private result is amber.')
+    expect(body).not.toContain('What was the private number?')
+    expect(adapter.requests).toHaveLength(5)
+    using observation = await host.ctx.sessionQuery.observeSession(sessionId)
+    const notes = observation.events.filter(e => e.type === 'user/message' && e.data.source.kind === 'project-side-note')
+    expect(notes).toHaveLength(1)
+    expect(notes[0]).toMatchObject({ data: { source: { confirmedBy: 'local-owner', seq: 2 } } })
+    expect(JSON.stringify(notes[0])).toMatch(/"version":"s\d+-[a-f0-9]+"/u)
+    expect(errors).toEqual([])
+  } catch (error) {
+    await capture('failure')
+    throw error
+  }
+}, 100_000)
+
+it('stops side questions in Web, denies a write and removes an archived snapshot on a narrow screen', async () => {
+  const patch = fileURLToPath(new URL('./fixtures/project-side.overlay.yml', import.meta.url))
+  const adapter = new HoldingProjectAdapter(1, ['Initial response.', { name: 'write', args: {
+    file_path: 'forbidden-side.txt', content: 'This tool must never run.',
+  } }, 'Continue the primary conversation.'])
+  const host = await bootProjectFixture(adapter, undefined, patch)
+  onTestFinished(() => host.close())
+  const { id: workspaceId } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Read only')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId, projectConversation: true })
+  const side = host.ctx.workspaceRegistry.projects.side
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ locale: 'en-US', viewport: { width: 390, height: 760 }, colorScheme: 'dark' })
+  page.setDefaultTimeout(12_000)
+  const errors: string[] = []
+  page.on('pageerror', e => errors.push(e.name))
+  page.on('console', (message) => { if (message.type() === 'error') errors.push(message.type()) })
+  await page.goto(host.authenticatedUrl)
+  await submit(page, host, 'Main conversation on mobile.')
+  const launch = page.getByRole('button', { name: 'Side questions', exact: true })
+  const panel = page.getByRole('dialog', { name: 'Side questions', exact: true })
+  const input = panel.getByRole('textbox', { name: 'Side question' })
+  const snapshot = () => side.read({ workspaceId, sessionId })
+  await launch.click()
+  await input.fill('Wait for a stop.')
+  await input.press('Enter')
+  await expect.poll(() => adapter.hasHeldRequest).toBe(true)
+  await panel.getByRole('button', { name: 'Stop answer' }).click()
+  await panel.getByText('This answer was stopped.').waitFor()
+  expect(snapshot()[0]?.messages.at(-1)?.outcome).toBe('stopped')
+  await input.fill('Try an out-of-scope operation.')
+  await input.press('Enter')
+  await panel.getByText(/outside the read-only scope/u).waitFor()
+  expect(snapshot()[0]?.messages.at(-1)?.outcome).toBe('denied')
+  expect(existsSync(join(host.workspaceCwd, 'forbidden-side.txt'))).toBe(false)
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  if (process.env.PCS_REL_EVIDENCE_PATH) {
+    await mkdir(process.env.PCS_REL_EVIDENCE_PATH, { recursive: true })
+    await page.screenshot({ path: join(process.env.PCS_REL_EVIDENCE_PATH, 'side-en-dark.png'), animations: 'disabled' })
+  }
+  await panel.getByRole('button', { name: 'Archive', exact: true }).click()
+  await input.waitFor({ state: 'detached' })
+  await page.keyboard.press('Escape')
+  await panel.waitFor({ state: 'detached' })
+  await launch.click()
+  await panel.getByText('This answer was stopped.').waitFor()
+  await panel.getByRole('button', { name: 'Delete thread' }).click()
+  await page.getByRole('dialog', { name: 'Delete this thread?' }).getByRole('button', { name: 'Delete thread' }).click()
+  await expect.poll(() => snapshot()).toEqual([])
+  await panel.getByRole('button', { name: 'Close side questions' }).click()
+  await submit(page, host, 'Continue after deleting.')
+  expect(JSON.stringify(adapter.requests.at(-1)!.messages)).not.toMatch(/Wait for a stop|out-of-scope|forbidden-side/u)
+  expect(errors).toEqual([])
+}, 90_000)
+
+it('keeps the optional side drawer absent under the shipped project defaults', async () => {
+  const adapter = new ProjectAdapter(['Main only.'])
+  const host = await bootProjectFixture(adapter)
+  onTestFinished(() => host.close())
+  const { id: workspaceId } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Default')
+  await host.ctx.sessionController.create({ workspaceId, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser)
+  await page.goto(host.authenticatedUrl)
+  await submit(page, host, 'Ordinary project question.')
+  expect(host.ctx.workspaceRegistry.projects.side.enabled).toBe(false)
+  expect(host.ctx.get('projectSide')).toBeUndefined()
+  expect(await page.locator('[data-side-questions]').count()).toBe(0)
+  expect(adapter.requests).toHaveLength(1)
+}, 50_000)
+
 async function submit(page: Page, scaffold: WebScaffold, text: string) {
   const input = page.locator('[data-composer-input][contenteditable="true"]').first()
   const settled = scaffold.whenTurnSettled()

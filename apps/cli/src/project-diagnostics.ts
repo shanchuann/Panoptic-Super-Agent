@@ -127,7 +127,7 @@ export class ProjectDiagnostics {
   layoutOf(file: string): Layout | 'unsupported' | undefined {
     if (file === 'storages/project.json') return 'single'
     if (!file.startsWith('storages/project/')) return undefined
-    if (/^storages\/project\/deletions\/[A-Za-z0-9_-]+\.json$/u.test(file)) return undefined
+    if (/^storages\/project\/(?:deletions|side)\/[A-Za-z0-9_-]+\.json$/u.test(file)) return undefined
     return /^storages\/project\/projects\/[A-Za-z0-9_-]+\.json$/u.test(file) ? 'per-record' : 'unsupported'
   }
 

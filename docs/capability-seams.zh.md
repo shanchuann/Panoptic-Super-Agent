@@ -97,8 +97,9 @@ flowchart LR
   pkg_experimental_api_speech_to_text["experimental-api-speech-to-text"]
   svc_speechController["ctx.speechController<br/>Experimental transcription Remote"]
   svc_sessionController["ctx.sessionController<br/>Host Session Remote controller"]
-  svc_projectTransfer["ctx.projectTransfer<br/>Local project data Remote controller"]
+  svc_projectSide["ctx.projectSide<br/>Optional project question controller"]
   pkg_client_ui_workspace["client-ui-workspace"]
+  svc_projectTransfer["ctx.projectTransfer<br/>Local project data Remote controller"]
   svc_sessionFileReferences["ctx.sessionFileReferences<br/>Session-addressed file-reference Remote adapter"]
   svc_sessionSkillCatalog["ctx.sessionSkillCatalog<br/>Session-addressed skill Remote adapter"]
   pkg_api_job_controller["api-job-controller"]
@@ -322,6 +323,7 @@ flowchart LR
   pkg_api_gateway --> svc_typertGateway
   pkg_api_job_controller --> svc_jobController
   pkg_api_remote_access --> svc_remoteAccess
+  pkg_api_session_controller --> svc_projectSide
   pkg_api_session_controller --> svc_projectTransfer
   pkg_api_session_controller --> svc_sessionController
   pkg_api_session_controller --> svc_sessionFileReferences
@@ -545,6 +547,7 @@ flowchart LR
   svc_pluginRecommendations --> pkg_client_ui_plugin_recommendations
   svc_pluginRegistryProbe --> pkg_client_ui_plugin_manager
   svc_profileContext --> pkg_plugin_manager
+  svc_projectSide --> pkg_client_ui_workspace
   svc_projectTeamIdentity --> pkg_api_session_controller
   svc_projectTransfer --> pkg_client_ui_workspace
   svc_ptcRuntime --> pkg_tool_executor_ptc
@@ -679,6 +682,7 @@ flowchart LR
 | `ctx.speechController` | `core` | [`experimental-api-speech-to-text`](../packages/experimental/api-speech-to-text) | - | - | - | 在 Provider 调用前校验受限的浏览器音频。 |
 | `ctx.sessionController` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | 负责 Session 命令、冷读取、持久事件跟随、实时控制状态、模型目录、workspace 打开与 Agent 激活策略。 |
 | `ctx.projectTransfer` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | [`client-ui-workspace`](../packages/client/ui-workspace) | - | 只允许已获授权的本机所有者导入导出历史、管理项目记忆和查看用量汇总。 |
+| `ctx.projectSide` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | [`client-ui-workspace`](../packages/client/ui-workspace) | - | 仅由本机所有者从冻结的项目快照回答问题，并只把已确认的注记发送到主会话。 |
 | `ctx.sessionFileReferences` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | 通过 Session Controller 的既有 Agent lookup 策略委托文件引用发现。 |
 | `ctx.sessionSkillCatalog` | `core` | [`api-session-controller`](../packages/api/session-controller) | - | - | - | 在不激活冷 Agent 的前提下列出 Session 组合中允许用户调用的 skill。 |
 | `ctx.jobController` | `core` | [`api-job-controller`](../packages/api/job-controller) | - | - | - | 经生成的 Remote namespace 流式发送一个后台任务的观测 record；名册仍在会话控制流上。 |

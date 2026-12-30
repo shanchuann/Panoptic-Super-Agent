@@ -323,6 +323,14 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy.',
   },
   {
+    key: 'projectSide',
+    pkg: 'api-session-controller',
+    title: 'Optional project question controller',
+    mode: 'core',
+    consumers: ['client-ui-workspace'],
+    note: 'Answers local owner questions from a frozen project snapshot and sends only confirmed notes to the primary Session.',
+  },
+  {
     key: 'projectTransfer',
     pkg: 'api-session-controller',
     title: 'Local project data Remote controller',

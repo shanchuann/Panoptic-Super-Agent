@@ -74,8 +74,9 @@ span 属性全部来自 `SAFE_ATTRIBUTE_NAMES` 的固定白名单。动作名、
 
 无；上报不改变模型请求。
 
-<a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与后续工作
+
+<a id="known-limitations-and-deferred-work"></a>
 
 - 项目根 span 在进程生命周期内保持开启，仅在关闭时导出；崩溃可能丢失根 span，而已经结束的子 span 仍留在 collector。
 - trace 与 span 属性为尽力而为的内存投递，没有持久 outbox 或 collector 确认。

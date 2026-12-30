@@ -451,6 +451,154 @@ describe('project tasks and runs', () => {
     return { ...host, workspace, projects, primary }
   }
 
+  it('keeps side snapshots out of the primary project and closes them across a project deletion', async () => {
+    const { projects, primary, workspace, registry } = await open('side-snapshot', { config: { sideQuestions: { enabled: true } } })
+    const other = await registry.create(await makeDir('side-other'))
+    const target = { workspaceId: workspace.id, sessionId: primary }
+    const secondary = await projects.reserve(other.id)
+    const cross = { workspaceId: other.id, sessionId: secondary }
+    const before = projects.exportProject(workspace.id)
+    const cut = { seq: 8, recent: [{ seq: 7, summary: 'Main context' }], running: false }
+    const thread = await projects.side.create(target, cut)
+    cut.recent[0]!.summary = 'A later turn'
+    expect(projects.side.read(target)[0]?.snapshot.recent).toEqual([{ seq: 7, summary: 'Main context' }])
+    expect(projects.side.read(cross)).toEqual([])
+    expect(() => projects.side.read({ ...target, sessionId: secondary })).toThrow(/side-unavailable/u)
+    await expect(projects.side.change(cross, { kind: 'delete', threadId: thread.id })).rejects.toThrow(/side-unavailable/u)
+    expect(projects.exportProject(workspace.id)).toEqual(before)
+    await projects.deleteProject(workspace.id)
+    expect(() => projects.side.read(target)).toThrow(/side-unavailable/u)
+    expect(projects.side.read(cross)).toEqual([])
+  })
+
+  it('keeps side questions disabled in the default profile', async () => {
+    const { projects, primary, workspace } = await open('side-disabled')
+    expect(projects.side.enabled).toBe(false)
+    await expect(projects.side.create({ workspaceId: workspace.id, sessionId: primary },
+      { seq: 1, recent: [], running: false })).rejects.toThrow(/side-unavailable/u)
+  })
+
+  async function sideFixture(durationMs = 10_000) {
+    const config = { sideQuestions: { enabled: true, durationMs } }
+    const data = await open('side-private', { config })
+    const target = { workspaceId: data.workspace.id, sessionId: data.primary }
+    const side = data.projects.side
+    const { id: threadId, version } = await side.create(target, { seq: 3, running: true, recent: [] })
+    const signal = new AbortController().signal
+    const ask = { threadId, after: 0, question: 'A private detail' }
+    const reply = async () => {
+      await side.ask(target, ask, signal, async () => ({
+        outcome: 'answer', text: 'A private answer', steps: 1, reads: ['task'], inputTokens: 31, outputTokens: 6,
+      }))
+    }
+    return { ...data, side, target, ask, signal, threadId, version, reply, config }
+  }
+
+  it('consumes a side note once across duplicate confirmations, preserves the separate thread and forbids archive writes', async () => {
+    const { target, projects, side, threadId, version, ask, signal, reply } = await sideFixture()
+    const primary = projects.exportProject(target.workspaceId)
+    await reply()
+    expect(projects.exportProject(target.workspaceId)).toEqual(primary)
+    expect(side.view(target)[0]?.messages[1]).toMatchObject({ outputTokens: 6, steps: 1, inputTokens: 31 })
+    const send = vi.fn(async () => {})
+    const preview = async () => {
+      await side.change(target, { kind: 'preview', threadId, seq: 2 })
+      return side.read(target)[0]!.preview!.id
+    }
+    const old = await preview()
+    await side.change(target, { kind: 'cancel', threadId, previewId: old })
+    const id = await preview()
+    await expect(side.confirm(target, threadId, old, send)).rejects.toThrow(/side-unavailable/u)
+    const attempts = await Promise.allSettled([side.confirm(target, threadId, id, send), side.confirm(target, threadId, id, send)])
+    expect(attempts.filter(row => row.status === 'fulfilled')).toHaveLength(1)
+    expect(send).toHaveBeenCalledExactlyOnceWith({ text: 'A private answer', version, seq: 2 })
+    await expect(preview()).rejects.toThrow(/side-unavailable/u)
+    await expect(reply()).rejects.toThrow(/side-unavailable/u)
+    await side.change(target, { kind: 'seen', threadId, seq: 2 })
+    await side.change(target, { kind: 'seen', threadId, seq: 1 })
+    expect(side.view(target)[0]?.seen).toBe(2)
+    await side.change(target, { kind: 'archive', threadId })
+    await expect(side.ask(target, { ...ask, after: 2 }, signal, async () => {
+      throw new Error('unreachable')
+    })).rejects.toThrow(/side-unavailable/u)
+    expect(side.read(target)[0]?.state).toBe('archived')
+  })
+
+  it('holds a side note until its receipt is durable and rejects deletion during delivery', async () => {
+    const { target, side, threadId, reply } = await sideFixture()
+    await reply()
+    await side.change(target, { kind: 'preview', threadId, seq: 2 })
+    const token = side.read(target)[0]!.preview!.id
+    const started = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const confirmation = side.confirm(target, threadId, token, async () => {
+      started.resolve(undefined)
+      await release.promise
+    })
+    await started.promise
+    try {
+      await expect(side.change(target, { kind: 'delete', threadId })).rejects.toThrow(/side-busy/u)
+    } finally {
+      release.resolve(undefined)
+      await confirmation
+    }
+    expect(side.read(target)[0]?.messages[1]?.promotedAt).toBeDefined()
+    await side.change(target, { kind: 'delete', threadId })
+    expect(side.read(target)).toEqual([])
+  })
+
+  it('keeps a side note with a lost receipt blocked after reopening and removes its entire thread', async () => {
+    const { target, side, threadId, reply, fiber, ctx, config } = await sideFixture()
+    await reply()
+    await side.change(target, { kind: 'preview', threadId, seq: 2 })
+    const id = side.read(target)[0]!.preview!.id
+    const send = vi.fn(async () => { throw new Error('no receipt') })
+    await expect(side.confirm(target, threadId, id, send)).rejects.toThrow('no receipt')
+    await fiber.dispose()
+    await ctx.plugin(WorkspaceRegistry, config)
+    const next = ctx.workspaceRegistry.projects.side
+    expect(next.read(target)[0]?.preview?.state).toBe('uncertain')
+    await expect(next.confirm(target, threadId, id, send)).rejects.toThrow(/side-unavailable/u)
+    await expect(next.change(target, { kind: 'cancel', threadId, previewId: id })).rejects.toThrow(/side-unavailable/u)
+    expect(send).toHaveBeenCalledTimes(1)
+    await next.change(target, { kind: 'delete', threadId })
+    expect(next.read(target)).toEqual([])
+  })
+
+  it('stops a side question before acknowledging cancellation and discards late replies', async () => {
+    const { side, target, signal, ask, threadId } = await sideFixture()
+    const started = Promise.withResolvers<undefined>()
+    const respond = vi.fn(async (_: object, abort: AbortSignal) => {
+      started.resolve(undefined)
+      await new Promise((resolve) =>{  abort.addEventListener('abort', resolve, { once: true }) })
+      return { outcome: 'answer' as const, text: 'late body', steps: 1, reads: [] }
+    })
+    const request = side.ask(target, ask, signal, respond)
+    await started.promise
+    await expect(side.ask(target, ask, signal, respond)).rejects.toThrow(/side-busy/u)
+    await side.stop(target, threadId)
+    await request
+    expect(respond).toHaveBeenCalledOnce()
+    expect(side.read(target)[0]?.messages[1]).toMatchObject({ outcome: 'stopped', content: '' })
+    expect(JSON.stringify(side.view(target))).not.toContain('late body')
+  })
+
+  it('limits a side answer independently and keeps private assignments and incomplete answers out of display', async () => {
+    const { side, target, signal, ask, projects } = await sideFixture(100)
+    const before = projects.readProject(target.workspaceId)
+    const response = vi.fn(async () => ({ outcome: 'answer' as const, text: 'Never show this', steps: 5, reads: [] }))
+    await expect(side.ask(target, { ...ask, question: 'password="synthetic-value"' }, signal, response)).rejects.toThrow(/side-denied/u)
+    expect(response).not.toHaveBeenCalled()
+    await side.ask(target, ask, signal, response)
+    expect(side.read(target)[0]?.messages.at(-1)).toMatchObject({ outcome: 'limit', content: '' })
+    await side.ask(target, { ...ask, after: 2 }, signal, async (_, abort) => {
+      await new Promise((resolve) =>{  abort.addEventListener('abort', resolve, { once: true }) })
+      throw abort.reason
+    })
+    expect(side.read(target)[0]?.messages.at(-1)).toMatchObject({ outcome: 'timeout', content: '' })
+    expect(projects.readProject(target.workspaceId)).toEqual(before)
+  })
+
   it('keeps owner judgments scoped, serialized and separate from execution approval', async () => {
     const { projects, workspace: { id }, primary } = await open('judgment')
     const host = { ...command, actor: 'host', sessionId: primary }
@@ -881,6 +1029,7 @@ describe('project tasks and runs', () => {
     expect(WorkspaceRegistry.Config.parse(undefined)).toEqual({
       maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRoutingAdviceMs: 30_000, maxRetriesPerTask: 3,
       maxReviewRounds: 3, maxReviewBytes: 131072, automaticCodeReview: true, defaultReviewLevel: 'standard', peerRecoveryIntervalMs: 5000,
+      sideQuestions: { enabled: false, maxSteps: 3, durationMs: 30_000, contextBytes: 16_384, sections: ['task', 'decisions', 'recent', 'artifacts'] },
     })
     expect(WorkspaceRegistry.Config.safeParse({ maxReviewRounds: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.safeParse({ maxReviewBytes: 0 }).success).toBe(false)

@@ -825,6 +825,24 @@ The optional `application` selects a registered file handler without changing th
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxprojectside--projectsidecontroller"></a>
+
+### `ctx.projectSide` — `ProjectSideController`
+
+Resolves the primary Session from the project on each operation and before any external effect.
+
+```ts cordis-catalog
+/**
+ * List or change questions for the selected primary. Failures never include provider errors or private text.
+ * @param request - Both owner identities and the exact action observed by the browser.
+ * @param signal - Remote request lifetime. Aborting a question stops its own model stream.
+ * @returns The refreshed private panel or a reason to read back without replay.
+ */
+@Remote async request(request: ProjectSideRequest, signal: AbortSignal): Promise<ProjectSideResult>
+```
+
+Source: [`packages/api/session-controller/src/project-side.ts`](../../packages/api/session-controller/src/project-side.ts)
+
 <a id="ctxprojecttransfer--projecttransfercontroller"></a>
 
 ### `ctx.projectTransfer` — `ProjectTransferController`

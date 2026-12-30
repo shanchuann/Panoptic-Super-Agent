@@ -14,8 +14,22 @@ import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
   LocalRoomAgent, PeerSnapshot, ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId,
-  ProjectTaskStatus, ProjectTeamPermission, WorkspaceId,
+  ProjectTaskStatus, ProjectTeamPermission, SideEdit, SidePreviewId, SideTarget, SideThreadId, SideThreadView, WorkspaceId,
 } from '@deepseek-ai/dsh-workspace/types'
+
+/** Local side questions always target the displayed project and its primary Session together. */
+export interface ProjectSideRequest extends SideTarget {
+  readonly action: SideEdit
+    | { readonly kind: 'list' | 'create' }
+    | { readonly kind: 'stop'; readonly threadId: SideThreadId }
+    | { readonly kind: 'ask'; readonly threadId: SideThreadId; readonly after: number; readonly question: string }
+    | { readonly kind: 'confirm'; readonly threadId: SideThreadId; readonly previewId: SidePreviewId }
+}
+
+/** Failures are content-free. Unknown outcomes must be read back before another attempt. */
+export type ProjectSideResult =
+  | { readonly kind: 'ready'; readonly threads: readonly SideThreadView[] }
+  | { readonly kind: 'unavailable' | 'denied' | 'busy' | 'limit' | 'unknown' }
 
 /** An owner-selected project on the local Host. */
 export interface ProjectHistoryRequest {
@@ -597,6 +611,14 @@ export type SessionRequestId = Branded<'session-request-id'>
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
+    /** Single note promoted by the local owner. It carries no execution authority. */
+    'project-side-note': {
+      kind: 'project-side-note'
+      version: string
+      threadId: SideThreadId
+      seq: number
+      confirmedBy: 'local-owner'
+    }
     /**
      * Browser prompt correlation, optional Host-validated time zone, and the
      * caller that submitted the prompt. `principal` is written only for a

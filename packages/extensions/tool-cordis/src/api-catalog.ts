@@ -2107,6 +2107,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'projectSide',
+    summary: 'Resolves the primary Session from the project on each operation and before any external effect.',
+    description: 'Resolves the primary Session from the project on each operation and before any external effect.',
+    methods: [
+      {
+        signature: '@Remote async request(request: ProjectSideRequest, signal: AbortSignal): Promise<ProjectSideResult>',
+        description: 'List or change questions for the selected primary. Failures never include provider errors or private text.',
+        parameters: [{ name: 'request', description: 'Both owner identities and the exact action observed by the browser.' }, { name: 'signal', description: 'Remote request lifetime. Aborting a question stops its own model stream.' }],
+        returns: 'The refreshed private panel or a reason to read back without replay.',
+      },
+    ],
+  },
+  {
     key: 'projectTeamIdentity',
     summary: 'Host provider for the optional project\'s Team membership.',
     description: 'Host provider for the optional project\'s Team membership.',
@@ -7298,8 +7311,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectModelTier = typeof projectModelRoles[ProjectModelRole];',
   },
   {
+    name: 'ProjectRecord',
+    declaration: 'export type ProjectRecord = z.infer<typeof project>;',
+  },
+  {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    pendingPeerReviews(id: WorkspaceId): ProjectRun[];\n    startPeerReview(id: WorkspaceId, grant: {\n        group: string;\n        author: string;\n        reviewer: string;\n        title: string;\n        manual?: boolean;\n    }): Promise<ProjectRun>;\n    async finishPeerReview(id: WorkspaceId, run: ProjectRun, result: {\n        actor: string;\n        eventId: string;\n        seq: number;\n        sha256: string;\n        feedback?: {\n            actor: string;\n            id: string;\n        };\n    } | {\n        actor: string;\n        failure: string;\n    }): Promise<void>;\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordApprovalDenials(id: WorkspaceId, owner: SessionId, session: SessionId, rows: readonly {\n        seq: number;\n        at: number;\n        name: string;\n        outcome: \'rejected\' | \'cancelled\' | \'unavailable\';\n    }[]): Promise<void>;\n    async recordModelEvent(id: WorkspaceId, owner: SessionId, event: z.infer<typeof projectModelEvent>): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {\n        sc /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    readonly side: ProjectSideThreads;\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number, questions = sidePolicy.parse({}));\n    pendingPeerReviews(id: WorkspaceId): ProjectRun[];\n    startPeerReview(id: WorkspaceId, grant: {\n        group: string;\n        author: string;\n        reviewer: string;\n        title: string;\n        manual?: boolean;\n    }): Promise<ProjectRun>;\n    async finishPeerReview(id: WorkspaceId, run: ProjectRun, result: {\n        actor: string;\n        eventId: string;\n        seq: number;\n        sha256: string;\n        feedback?: {\n            actor: string;\n            id: string;\n        };\n    } | {\n        actor: string;\n        failure: string;\n    }): Promise<void>;\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordApprovalDenials(id: WorkspaceId, owner: SessionId, session: SessionId, rows: readonly {\n        seq: number;\n        at: number;\n        name: string;\n        outcome: \'rejected\' | \'cancelled\' | \'unavailable\';\n    }[]): Promise<void>;\n    async recordModelEvent(id: WorkspaceId, owner: SessionId, event: z.infer<typeof projectModelEvent>): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<voi /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectReportRequest',
@@ -7332,6 +7349,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectRunStatus',
     declaration: 'export type ProjectRunStatus = \'queued\' | \'provisioning\' | \'running\' | \'paused\' | \'succeeded\' | \'failed\' | \'limit_stopped\' | \'cancelled\' | \'timed_out\';',
+  },
+  {
+    name: 'ProjectSideRequest',
+    declaration: 'export interface ProjectSideRequest extends SideTarget {\n    readonly action: SideEdit | {\n        readonly kind: \'list\' | \'create\';\n    } | {\n        readonly kind: \'stop\';\n        readonly threadId: SideThreadId;\n    } | {\n        readonly kind: \'ask\';\n        readonly threadId: SideThreadId;\n        readonly after: number;\n        readonly question: string;\n    } | {\n        readonly kind: \'confirm\';\n        readonly threadId: SideThreadId;\n        readonly previewId: SidePreviewId;\n    };\n}',
+  },
+  {
+    name: 'ProjectSideResult',
+    declaration: 'export type ProjectSideResult = {\n    readonly kind: \'ready\';\n    readonly threads: readonly SideThreadView[];\n} | {\n    readonly kind: \'unavailable\' | \'denied\' | \'busy\' | \'limit\' | \'unknown\';\n};',
+  },
+  {
+    name: 'ProjectSideThreads',
+    declaration: 'export class ProjectSideThreads {\n    constructor(private readonly policy: z.infer<typeof sidePolicy>, private readonly source: (id: WorkspaceId) => {\n        project: ProjectRecord;\n        context: Parameters<typeof capture>[2];\n    } | undefined);\n    get enabled(): boolean;\n    async initialize(table: KvTable<WorkspaceId, Row>, removed: WorkspaceId[]): Promise<void>;\n    read(target: SideTarget): readonly Thread[];\n    view(target: SideTarget): SideThreadView[];\n    create(target: SideTarget, cut: {\n        seq: number;\n        running: boolean;\n        recent: Snapshot[\'recent\'];\n    }): Promise<Thread>;\n    async change(target: SideTarget, edit: SideEdit): Promise<void>;\n    async confirm(target: SideTarget, id: SideThreadId, token: SidePreviewId, deliver: (note: {\n        text: string;\n        version: string;\n        seq: number;\n    }) => Promise<void>): Promise<void>;\n    async ask(target: SideTarget, request: {\n        threadId: SideThreadId;\n        after: number;\n        question: string;\n    }, signal: AbortSignal, answer: Responder): Promise<void>;\n    async stop(target: SideTarget, id: SideThreadId): Promise<void>;\n    async removeProject(id: WorkspaceId): Promise<void>;\n    async close(): Promise<void>;\n}',
   },
   {
     name: 'ProjectTaskId',
@@ -8504,6 +8533,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ShellSandboxInfo',
     declaration: 'export interface ShellSandboxInfo {\n    mode: SandboxMode;\n    denied: boolean;\n    enforcement?: SandboxEnforcement;\n    runnerFailed?: boolean;\n}',
+  },
+  {
+    name: 'SideEdit',
+    declaration: 'export type SideEdit = {\n    readonly kind: \'archive\' | \'delete\';\n    readonly threadId: SideThreadId;\n} | {\n    readonly kind: \'preview\' | \'seen\';\n    readonly threadId: SideThreadId;\n    readonly seq: number;\n} | {\n    readonly kind: \'cancel\';\n    readonly threadId: SideThreadId;\n    readonly previewId: SidePreviewId;\n};',
+  },
+  {
+    name: 'SideMessage',
+    declaration: 'export interface SideMessage {\n    readonly seq: number;\n    readonly role: \'user\' | \'assistant\';\n    readonly content: string;\n    readonly stale?: boolean;\n    readonly promotedAt?: number;\n    readonly outcome?: SideOutcome;\n    readonly steps?: number;\n    readonly inputTokens?: number;\n    readonly outputTokens?: number;\n}',
+  },
+  {
+    name: 'SideOutcome',
+    declaration: 'export type SideOutcome = \'answer\' | \'stopped\' | \'timeout\' | \'limit\' | \'denied\' | \'unavailable\' | \'interrupted\';',
+  },
+  {
+    name: 'SidePreview',
+    declaration: 'export interface SidePreview {\n    readonly id: SidePreviewId;\n    readonly seq: number;\n    readonly note: string;\n    readonly state: \'pending\' | \'uncertain\';\n}',
+  },
+  {
+    name: 'SidePreviewId',
+    declaration: 'export type SidePreviewId = Branded<\'SidePreviewId\'>;',
+  },
+  {
+    name: 'SideTarget',
+    declaration: 'export interface SideTarget {\n    readonly workspaceId: WorkspaceId;\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'SideThreadId',
+    declaration: 'export type SideThreadId = Branded<\'SideThreadId\'>;',
+  },
+  {
+    name: 'SideThreadView',
+    declaration: 'export interface SideThreadView {\n    readonly id: SideThreadId;\n    readonly title: string;\n    readonly version: string;\n    readonly createdAt: number;\n    readonly baseEventSeq: number;\n    readonly state: \'idle\' | \'answering\' | \'archived\';\n    readonly seen: number;\n    readonly messages: readonly SideMessage[];\n    readonly preview?: SidePreview;\n}',
   },
   {
     name: 'SignInAttemptId',
@@ -9831,7 +9892,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceView',
-    declaration: 'export interface WorkspaceView {\n    readonly workspaceId: WorkspaceId;\n    readonly path: string;\n    readonly title: string;\n    readonly sessionIds: readonly SessionId[];\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
+    declaration: 'export interface WorkspaceView {\n    readonly workspaceId: WorkspaceId;\n    readonly path: string;\n    readonly title: string;\n    readonly sessionIds: readonly SessionId[];\n    readonly sideQuestionSessionId?: SessionId;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
   },
 ]
 

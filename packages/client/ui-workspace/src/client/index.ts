@@ -62,6 +62,7 @@ import { WorkspacePicker } from './WorkspacePicker.tsx'
 import { ProjectGraph, ProjectGraphZoom, defaultGraphCamera, type GraphCamera } from './ProjectGraph.tsx'
 import { ProjectTimelineLauncher } from './ProjectTimeline.tsx'
 import { ProjectBoardLauncher } from './ProjectBoard.tsx'
+import { ProjectSideQuestions } from './ProjectSideQuestions.tsx'
 import { ProjectWorkbenchLauncher } from './ProjectWorkbench.tsx'
 import { disabledWorkbench, type WorkbenchSnapshot } from './project-workbench.ts'
 import { ProjectInboxLauncher, type ProjectInboxCount } from './ProjectInbox.tsx'
@@ -266,6 +267,17 @@ export function apply(ctx: Context): void {
       })
     })
     graphCtx.effect(() => graphCtx.locale.register('projectGraph', { zh: graphZh, en: graphEn }), 'project graph dictionaries')
+    graphCtx.inject(['remote.projectSide'], (sideCtx) => {
+      sideCtx.slots.inject('conversation.input.right', () => sideCtx.slots.register({
+        name: 'conversation.input.right', id: 'project-side-questions', locale: 'projectGraph', order: 10,
+        inject: () => ({
+          request: async (input: import('@deepseek-ai/dsh-api-session-controller/types').ProjectSideRequest, signal: AbortSignal) => {
+            const result = await sideCtx.remote.projectSide.request(input, signal)
+            return result.ok ? result.value : { kind: 'unknown' } as const
+          },
+        }),
+      }, ProjectSideQuestions))
+    })
     const graphText = graphCtx.locale.bind('projectGraph')
     graphCtx.slots.inject('settings.section', () => graphCtx.slots.register({
       name: 'settings.section', id: 'pcs-settings-home', order: -100, locale: 'projectGraph',

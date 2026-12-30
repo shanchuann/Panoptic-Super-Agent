@@ -20,6 +20,9 @@ export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import { ProjectRegistry } from './projects.ts'
+import { sidePolicy } from './project-side.ts'
+export { sideRows } from './project-side.ts'
+export type { SideInput, SideAnswer, SideAttempt } from './project-side.ts'
 import { REVIEW_LEVELS, type ProjectAudit, type ReviewLevel } from './project-model.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 import { registeredAgents } from './room-agents.ts'
@@ -198,6 +201,8 @@ const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
 
 /** Deployment defaults for project attempts. */
 export interface Config {
+  /** Enable owner-only questions in a separate snapshot. Omission keeps the panel closed. */
+  readonly sideQuestions?: z.input<typeof sidePolicy>
   /** Maximum admitted model steps in one Run. Defaults to 64. */
   readonly maxStepsPerRun?: number
   /** Wall-clock milliseconds from Run start. Defaults to 1,800,000. */
@@ -219,6 +224,7 @@ export interface Config {
 }
 
 const projectLimits = z.object({
+  sideQuestions: sidePolicy,
   peerRecoveryIntervalMs: z.int().min(1000).max(3600000).default(5000).describe('Milliseconds between PCS adapter health scans.'),
   maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
@@ -276,9 +282,9 @@ export class WorkspaceRegistry extends Service {
    */
   constructor(ctx: Context, config: Config = {}, now: () => number = Date.now) {
     super(ctx, 'workspaceRegistry')
-    const { peerRecoveryIntervalMs, ...limits } = projectLimits.parse(config)
+    const { peerRecoveryIntervalMs, sideQuestions, ...limits } = projectLimits.parse(config)
     this.peerRecoveryIntervalMs = peerRecoveryIntervalMs
-    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), limits, now)
+    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), limits, now, sideQuestions)
     this.peers = new LocalPeers(undefined, this.projects)
   }
 

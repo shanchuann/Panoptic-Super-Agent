@@ -29,6 +29,7 @@ import { SessionFileReferences } from './file-references.ts'
 import { ApiSessionList } from './list.ts'
 import { buildModelCatalog, hasProviderApiKey } from './catalog.ts'
 import { ProjectTransferController } from './project-transfer.ts'
+import { ProjectSideController } from './project-side.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
 import { ArchivedSessionGate } from './archived-session-gate.ts'
@@ -80,6 +81,7 @@ export type * from './types.ts'
 export { ApiSessionNotFound } from './agent.ts'
 export { SessionFileReferences } from './file-references.ts'
 export { ProjectTransferController } from './project-transfer.ts'
+export { ProjectSideController } from './project-side.ts'
 export { SessionSkillCatalog } from './skill-catalog.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -233,6 +235,8 @@ export class SessionController extends TypertRemoteService {
     ctx.plugin(SessionFileReferences)
     ctx.plugin(SessionMediaReferences)
     ctx.plugin(SessionSkillCatalog)
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Partial compositions may omit projects or side threads.
+    if (ctx.get('workspaceRegistry')?.projects?.side?.enabled) ctx.plugin(ProjectSideController)
     ctx.plugin(ProjectTransferController, { maxBytes: this.projectHistoryMaxBytes, maxTextBytes: this.artifactTextMaxBytes })
     // An archived Session, or a subagent descendant of one, runs no model step
     // until it is restored; what it still runs is stopped by the owners that
@@ -314,7 +318,8 @@ export class SessionController extends TypertRemoteService {
     }
     const members = new Set(record.audit.flatMap(row => row.action === 'team-permission.selected'
       && row.sessionId === record.sessionId && row.target !== record.sessionId ? [row.target] : []))
-    const peers = principal === undefined ? this.ctx.workspaceRegistry.peers?.read(workspaceId) : undefined
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Partial registries may omit peers.
+    const peers = this.ctx.workspaceRegistry.peers?.read(workspaceId)
     return { ...peers === undefined ? {} : { peers }, ...workbenchRecords(record, {
       ...localAgents === undefined ? {} : { localAgents },
       defaultPermission: projects.teamPermission(workspaceId),

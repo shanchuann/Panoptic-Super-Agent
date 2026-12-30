@@ -49,7 +49,7 @@ interface StoragePreview {
  * @returns An observer for validated Session generations and a final content-free inventory.
  */
 export async function prepareWebStoragePreview(root: string, files: readonly SnapshotEntry[], maxBytes: number): Promise<StoragePreview> {
-  const { WorkspaceId, previewProjectRecord, projectUnitVersion, workspaceDomainSpec } = await import('@deepseek-ai/dsh-workspace')
+  const { WorkspaceId, previewProjectRecord, projectUnitVersion, sideRows, workspaceDomainSpec } = await import('@deepseek-ai/dsh-workspace')
   const { memoryDomain, matchesMemoryEvidence } = await import('@deepseek-ai/dsh-memory')
   const summary = {
     workspaces: 0, projects: 0, deleted: 0, paused: 0, imported: 0, artifacts: 0, audit: 0,
@@ -57,6 +57,7 @@ export async function prepareWebStoragePreview(root: string, files: readonly Sna
   }
   const workspaces = new Map<string, string>()
   const sessions = new Map<string, string>()
+  const sideOwners = new Map<string, string>()
   const owners = new Map<string, string>()
   const primaries = new Map<string, string>()
   let conflictingPrimary = false
@@ -75,6 +76,12 @@ export async function prepareWebStoragePreview(root: string, files: readonly Sna
         sessions.set(id, key)
       }
       summary.workspaces++
+      return
+    }
+    if (table === 'side') {
+      const row = sideRows.parse(value)
+      if (row.workspaceId !== key || sideOwners.has(key)) invalid()
+      sideOwners.set(key, row.sessionId)
       return
     }
     const row = previewProjectRecord(WorkspaceId(key), table, value, maxBytes)
@@ -101,7 +108,8 @@ export async function prepareWebStoragePreview(root: string, files: readonly Sna
       memoryFile = join(root, entry.file)
       continue
     }
-    const match = /^storages\/(workspace|project)(?:\/(global|(?:workspaces|projects|deletions)\/[A-Za-z0-9_-]+))?\.json$/u.exec(entry.file)
+    const match = /^storages\/(workspace|project)(?:\/(global|(?:workspaces|projects|deletions|side)\/[A-Za-z0-9_-]+))?\.json$/u
+      .exec(entry.file)
     const unit = match?.[1]
     if (!unit) invalid()
     const row = match[2]
@@ -128,7 +136,7 @@ export async function prepareWebStoragePreview(root: string, files: readonly Sna
       state = workspaceDomainSpec.global.schema.parse(doc.global)
     }
     for (const [table, rows] of Object.entries(doc.tables)) {
-      if (!fields(rows) || !(unit === 'workspace' ? table === 'workspaces' : table === 'projects' || table === 'deletions')) invalid()
+      if (!fields(rows) || !(unit === 'workspace' ? table === 'workspaces' : table === 'projects' || table === 'deletions' || table === 'side')) invalid()
       for (const [key, value] of Object.entries(rows)) accept(unit, table, key, value)
     }
   }
@@ -137,6 +145,9 @@ export async function prepareWebStoragePreview(root: string, files: readonly Sna
     || order.some(id => !workspaces.has(id))) invalid()
   for (const [key, owner] of owners) {
     if (!workspaces.has(key) || deleted.has(key) || (sessions.has(owner) && sessions.get(owner) !== key)) invalid()
+  }
+  for (const [key, session] of sideOwners) {
+    if (owners.get(key) !== session || deleted.has(key)) invalid()
   }
   if (memoryFile) {
     const { previewSqliteUnit } = await import('@deepseek-ai/dsh-storage-sqlite')
