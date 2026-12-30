@@ -1,6 +1,7 @@
 // beui.dev/components/motion/select/default
 
 import { Check, ChevronDown } from "lucide-react";
+import { MenuSurface } from "../../../MenuSurface.tsx";
 import {
   AnimatePresence,
   animate,
@@ -313,7 +314,17 @@ export function Select({
 
   return (
     <SelectContext.Provider value={ctx}>
-      <div ref={rootRef} className={cn("relative", className)}>
+      <div
+        ref={rootRef}
+        className={cn("relative", className)}
+        onKeyDown={(event) => {
+          // The surrounding PCS modal listens on document before window dismissal.
+          if (!open || event.key !== "Escape" || event.defaultPrevented || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          event.stopPropagation();
+          if (!event.repeat) close(false, true);
+        }}
+      >
         {children}
       </div>
     </SelectContext.Provider>
@@ -431,12 +442,14 @@ export function SelectValue({ placeholder, className }: SelectValueProps) {
 }
 
 export interface SelectContentProps {
+  /** Name the list independently of the selected combobox value. */
+  label: string;
   /** Classes merged onto the options panel. */
   className?: string;
   children: ReactNode;
 }
 
-export function SelectContent({ className, children }: SelectContentProps) {
+export function SelectContent({ label, className, children }: SelectContentProps) {
   const ctx = useSelectContext("SelectContent");
   const panelRef = useRef<HTMLDivElement>(null);
   const [height, setHeight] = useState(0);
@@ -526,27 +539,10 @@ export function SelectContent({ className, children }: SelectContentProps) {
 
   return (
     <motion.div
-      ref={panelRef}
-      id={ctx.listId}
-      role="listbox"
-      aria-labelledby={ctx.triggerId}
-      aria-hidden={!open}
-      inert={!open}
-      onKeyDown={(event) => {
-        // Set before the key moves the active option, so its highlight jumps.
-        setGlide(false);
-        // Tab leaves the list from the trigger, so focus moves on to the
-        // control after the select rather than into the closing panel.
-        if (event.key === "Tab") ctx.close(false, true);
-        else onKeyDown(event);
-      }}
-      onPointerMove={(event) => {
-        if (event.pointerType !== "touch") setGlide(true);
-      }}
       style={{
         visibility: present ? undefined : "hidden",
         maxHeight: present ? undefined : 0,
-        borderWidth: present ? undefined : 0,
+        boxShadow: "var(--dsw-elevation-panel)",
         y,
         clipPath,
         borderRadius,
@@ -558,21 +554,41 @@ export function SelectContent({ className, children }: SelectContentProps) {
       // flush against the trigger, then separates into its own rounded pill;
       // sits above or below depending on available space
       className={cn(
-        // The same soft shadow as the menus, so floating lists read as one family.
-        "absolute left-0 right-0 z-20 overflow-hidden border border-border bg-background shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)]",
+        "absolute left-0 right-0 z-20 overflow-hidden",
         isTop ? "bottom-full" : "top-full",
         className,
       )}
     >
-      <ActiveOptionContext.Provider value={active}>
-        <motion.div
-          initial={false}
-          animate={open ? "show" : "hidden"}
-          className="p-2"
-        >
-          {children}
-        </motion.div>
-      </ActiveOptionContext.Provider>
+      <MenuSurface
+        ref={panelRef}
+        id={ctx.listId}
+        role="listbox"
+        aria-label={label}
+        aria-hidden={!open}
+        inert={!open}
+        onKeyDown={(event) => {
+          // Set before the key moves the active option, so its highlight jumps.
+          setGlide(false);
+          // Tab leaves the list from the trigger, so focus moves on to the
+          // control after the select rather than into the closing panel.
+          if (event.key === "Tab") ctx.close(false, true);
+          else onKeyDown(event);
+        }}
+        onPointerMove={(event) => {
+          if (event.pointerType !== "touch") setGlide(true);
+        }}
+        style={{ borderRadius: "inherit", visibility: present ? undefined : "hidden" }}
+      >
+        <ActiveOptionContext.Provider value={active}>
+          <motion.div
+            initial={false}
+            animate={open ? "show" : "hidden"}
+            className="p-1"
+          >
+            {children}
+          </motion.div>
+        </ActiveOptionContext.Provider>
+      </MenuSurface>
     </motion.div>
   );
 }

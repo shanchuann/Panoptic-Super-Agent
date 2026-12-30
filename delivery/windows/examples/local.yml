@@ -1,0 +1,6 @@
+# Local limits for the Web profile. Keep the model and its credential in Settings.
+# 仅限制本机项目文件大小。模型与凭据由设置页管理。
+- id: session-controller
+  config:
+    artifactTextMaxBytes: 1048576
+    projectHistoryMaxBytes: 4194304

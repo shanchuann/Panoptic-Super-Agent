@@ -35,6 +35,25 @@ function plainText(message: UserMessage): string {
 }
 
 /**
+ * Match every approved excerpt against its durable owner message, without exporting the message.
+ * @param ctx - Local Session services.
+ * @param owner - Original project conversation.
+ * @param excerpts - Exact sequence numbers and owner-approved excerpts in the project.
+ * @param signal - Cancel the observation with the download.
+ * @returns Whether every source is visible, owner-authored and still matches.
+ */
+export async function verifyMemoryExcerpts(ctx: Context, owner: Agent['id'],
+  excerpts: readonly { evidence: { session: string; seq: number; quote: string } }[], signal: AbortSignal): Promise<boolean> {
+  signal.throwIfAborted()
+  if (excerpts.length === 0) return true
+  using observation = await ctx.sessionQuery.observeSession(owner, { signal, projectionMode: 'none' })
+  signal.throwIfAborted()
+  const { matchesMemoryEvidence } = await import('@deepseek-ai/dsh-memory')
+  signal.throwIfAborted()
+  return excerpts.every(({ evidence }) => matchesMemoryEvidence(owner, observation.events[evidence.seq], evidence))
+}
+
+/**
  * Provide memory tools on the primary conversation and read-only recall on attached top-level Sessions.
  * @param scope - Agent setup context with the current preset.
  * @param agent - Session receiving the tools.
@@ -49,9 +68,9 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
   const attached = () => {
     if (!memory.enabled || registry.archivedSessionIds.includes(agent.id)) return
     const direct = primary()
-    if (direct !== undefined) return direct
+    if (direct !== undefined) return memory.activeRevision(direct) === undefined ? undefined : direct
     const workspace = registry.list().find(item => item.sessionIds.includes(agent.id))
-    if (workspace && projects.readProject(workspace.id) !== undefined) return workspace.id
+    if (workspace && memory.activeRevision(workspace.id) !== undefined) return workspace.id
   }
 
   const canRead = { when: ({ agent: current }: { agent: Agent }) => current === agent && attached() !== undefined }
@@ -59,7 +78,7 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
     when: ({ agent: current }: { agent: Agent }) => current === agent && attached() !== undefined && primary() !== undefined,
   }
   await scope.inject(['tools', 'systemPrompt', 'sessionQuery', 'sessions', 'llm'], (ctx) => {
-    let prompt: { turn: number; message: UserMessage; project: WorkspaceId; window: number } | undefined
+    let prompt: { turn: number; message: UserMessage; project: WorkspaceId; revision: string; window: number } | undefined
     ctx.on('agent/pre-step', async ({ agent: current, turn, signal, modelSelection }, next) => {
       if (current !== agent) return next()
       if (prompt?.turn !== turn) prompt = undefined
@@ -74,10 +93,13 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
       const { source } = message
       if (source.kind !== 'user' || !('rpcId' in source)
         || projects.readProject(project)?.tasks.some(task => task.routing && task.commandId === source.rpcId)) return decision
+      const revision = memory.activeRevision(project)
+      if (revision === undefined) return decision
       const info = memory.injectionEnabled
         ? await ctx.llm.resolveModelInfo(modelSelection.provider, modelSelection.model, signal) : undefined
       signal.throwIfAborted()
-      prompt = { turn, message, project, window: info?.context?.contextWindow ?? 0 }
+      if (memory.activeRevision(project) !== revision) return decision
+      prompt = { turn, message, project, revision, window: info?.context?.contextWindow ?? 0 }
       return decision
     })
     ctx.on('session/event', (session, event) => {
@@ -87,7 +109,7 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
       name: 'panoptic-memory',
       order: ctx.systemPrompt.getContextOrder('WEB_SURFACE'),
       interpolate: false,
-      text: () => prompt && attached() === prompt.project
+      text: () => prompt && attached() === prompt.project && memory.activeRevision(prompt.project) === prompt.revision
         ? memory.context(prompt.project, plainText(prompt.message), prompt.window) : '',
     }))
 
@@ -96,7 +118,7 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
       const input = prompt
       if (!input || exec.parent !== undefined || exec.agent !== agent || attached() !== input.project) return denied()
       const requireAccess = () => {
-        if (prompt !== input || attached() !== input.project) return denied()
+        if (prompt !== input || attached() !== input.project || memory.activeRevision(input.project) !== input.revision) return denied()
         if (!write) return
         const mode = ctx.get('planMode')?.get(agent)
         if (primary() !== input.project || mode?.active || mode?.pending || projects.planBlock(input.project, agent.id)) return denied()
@@ -110,7 +132,7 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
         || source.seq >= call.seq || !await ctx.sessions.flush(agent.session)) return denied()
       exec.signal.throwIfAborted()
       requireAccess()
-      return { project: input.project, seq: source.seq, text: plainText(source.data), call: call.seq }
+      return { project: input.project, revision: input.revision, seq: source.seq, text: plainText(source.data), call: call.seq }
     }
 
     const confirm = async (exec: ToolRunContext, source: Awaited<ReturnType<typeof authorize>>,
@@ -142,7 +164,8 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
       if (answer.answers.length !== 1 || item?.id !== id || item.selected.length !== 1 || item.selected[0] !== label
         || item.custom !== undefined) return false
       const current = await authorize(exec, true)
-      if (current.seq !== source.seq || current.call !== source.call || current.project !== source.project) return denied()
+      if (current.seq !== source.seq || current.call !== source.call || current.project !== source.project
+        || current.revision !== source.revision) return denied()
       return true
     }
 
@@ -177,6 +200,7 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
         }
         const candidate: MemoryInput = { session: agent.id, seq: source.seq, kind: args.kind, summary, quote }
         if (!await confirm(exec, source, 'save', summary, quote)) return 'Cancelled'
+        if (memory.activeRevision(source.project) !== source.revision) return denied()
         return JSON.stringify(await memory.remember(source.project, candidate))
       },
     }), canWrite))
@@ -199,6 +223,7 @@ export async function installMemory(scope: Context, agent: Agent): Promise<void>
           const pinned = 'pinned' in args && args.pinned
           const action = remove ? 'forget' : pinned ? 'pin' : 'unpin'
           if (!await confirm(exec, source, action, current.summary)) return 'Cancelled'
+          if (memory.activeRevision(source.project) !== source.revision) return denied()
           if (remove) await memory.forget(source.project, agent.id, id)
           else await memory.pin(source.project, agent.id, id, pinned)
           return JSON.stringify({ id, ...remove ? { forgotten: true } : { pinned } })

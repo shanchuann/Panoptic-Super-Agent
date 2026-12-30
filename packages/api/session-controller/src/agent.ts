@@ -346,6 +346,9 @@ export class ApiSessionAgentController {
   }
 
   private liveAgent(sessionId: SessionId): ApiSessionAgentResult | undefined {
+    if (this.ctx.bail('session/is-hidden', sessionId)) {
+      return { error: new RemoteError('session/not-found', 'Session not found', { sessionId }) }
+    }
     const agent = this.ctx.agents.get(sessionId)
     if (agent === undefined) return undefined
     return hasApiSessionSubagentOwner(this.ctx, agent.session, agent)
@@ -403,6 +406,9 @@ export class ApiSessionAgentController {
 
   /** @returns the reused Session, a new Session under `sessionId` when none is stored, or a new Session under a minted identity. */
   private async claim(sessionId: SessionId, request: ApiSessionCreateRequest): Promise<Agent> {
+    if (this.ctx.bail('session/is-hidden', sessionId)) {
+      throw new RemoteError('session/not-found', 'Session not found', { sessionId })
+    }
     const attached = this.ctx.sessions.get(sessionId)
     const live = this.ctx.agents.get(sessionId)
     if (attached !== undefined && hasApiSessionSubagentOwner(this.ctx, attached, live)) {
@@ -511,6 +517,9 @@ export class ApiSessionAgentController {
       await mkdir(cwd, { recursive: true })
     } catch (error: unknown) {
       throw new Error(`failed to ensure project directory "${cwd}": ${String(error)}`, { cause: error })
+    }
+    if (this.ctx.bail('session/is-hidden', sessionId)) {
+      throw new RemoteError('session/not-found', 'Session not found', { sessionId })
     }
     return (await this.ctx.agents.create({
       sessionId,

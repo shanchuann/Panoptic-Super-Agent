@@ -11,7 +11,7 @@ import type {
   TypertOwnedValue,
   TypertRemoteEvent,
 } from '@deepseek-ai/dsh-typert-protocol'
-import { isRemoteJsonValue, isTypertOwnedValue } from '@deepseek-ai/dsh-typert-protocol'
+import { isRemoteJsonValue, isTypertOwnedValue, TYPERT_REMOTE_EVENT_ID } from '@deepseek-ai/dsh-typert-protocol'
 import { randomUUID } from '@deepseek-ai/dsh-util-crypto'
 import {
   REMOTE_EVENT_RESULT_ENDPOINT,
@@ -237,6 +237,7 @@ export class ClientRemoteEvents {
       agent: target,
       signal,
     }
+    Object.defineProperty(request, TYPERT_REMOTE_EVENT_ID, { value: frame.eventId })
     // Cancellation reaches the handler, whose Context remains owned until it settles.
     const value = await privateEvents(target).waterfall(
       target,

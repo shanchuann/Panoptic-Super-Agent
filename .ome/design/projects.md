@@ -372,7 +372,7 @@ Task 完成 至 Verifier 拿"判据 + 产物 + 证据"（不看执行者叙述�
 
 ## 7. 交付物与版本
 
-- Artifact = 文件/目录/报告，带 `version`、`sha256`、`provenance`（哪些 Run、哪些证据产生）；
+- Artifact = 文件/目录/报告，带 `version`、`sha256`、`runEvidence`（哪些 Run、哪些证据产生）；
 - 同一交付物重跑产生新版本，不覆盖历史；
 - 支持预览（Web）、下载、回滚到任意版本；
 - 项目关闭时导出：Brief + 计划 + 产物 + 决策记录 + 来源清单（可交接给别人）。
@@ -416,7 +416,7 @@ CREATE TABLE run (
 CREATE TABLE artifact (
   id TEXT PRIMARY KEY, project_id TEXT NOT NULL, run_id TEXT,
   path TEXT NOT NULL, mime TEXT, version INTEGER NOT NULL,
-  sha256 TEXT NOT NULL, provenance_json TEXT, created_at TEXT
+  sha256 TEXT NOT NULL, run_evidence_json TEXT, created_at TEXT
 );
 CREATE TABLE audit_event (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, project_id TEXT, at TEXT,
@@ -431,7 +431,7 @@ CREATE TABLE audit_event (
 - `project.plan({ projectId, milestones, tasks })` / `project.revise(...)`；
 - `task.assign({ taskId, role })` / `task.complete({ taskId, evidence })`；
 - `task.verify({ taskId, verdict, basis })`；
-- `artifact.publish({ projectId, path, provenance })`；
+- `artifact.publish({ projectId, path, runEvidence })`；
 - `project.status({ projectId })`。
 
 服务层（UI/RPC）：项目列表、详情、任务图、产物、审计、审批、资源上限。

@@ -27,7 +27,7 @@ const FIXTURE: Record<string, string> = {
     },
     include: ['vendor/**/*.ts', 'packages/**/*.ts'],
   }),
-  'vendor/cordis/src/context.ts': 'export class Context { private brand!: void }\n',
+  'vendor/cordis/src/context.ts': 'export class Context { private brand!: void; bail(name: string): void {} }\n',
   'vendor/cordis/src/events.ts': [
     'export class EventsService {',
     '  dispatch(type: string, args: unknown[]): unknown[] { return [type, args] }',
@@ -40,6 +40,13 @@ const FIXTURE: Record<string, string> = {
   // proof holds and only this file is indexed. fireAliased: the exported
   // const is a value-position reference, so the proof fails and the global
   // fallback must find the cross-file call in pkgb.
+  'packages/fix/pkga/src/visibility.ts': [
+    "import type { Context } from '../../../../vendor/cordis/src/context.ts'",
+    'declare const ctx: Context',
+    'declare const other: { bail(name: string): void }',
+    "ctx.bail('pkga/visibility')",
+    "other.bail('pkga/unrelated')",
+  ].join('\n'),
   'packages/fix/pkga/src/index.ts': [
     "import { EventsService } from '../../../../vendor/cordis/src/events.ts'",
     'declare const events: EventsService',
@@ -84,6 +91,11 @@ function dispatchersOf(pkgs: readonly string[], event: string): string[] {
 }
 
 describe('event relation call-site indexing', () => {
+  it('recognizes synchronous policy checks only on a Cordis context', () => {
+    expect(dispatchersOf(['pkga'], 'pkga/visibility')).toEqual(['pkga'])
+    expect(dispatchersOf(['pkga'], 'pkga/unrelated')).toEqual([])
+  })
+
   it('recovers a proven-local helper through the single-file fast path', () => {
     expect(dispatchersOf(['pkga', 'pkgb'], 'pkga/local-event')).toEqual(['pkga'])
   })

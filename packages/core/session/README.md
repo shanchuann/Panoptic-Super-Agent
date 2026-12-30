@@ -25,6 +25,8 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
+The Host asks `session/is-hidden` before exposing retained history. A durable removal emits `session/hidden` to end subscriptions. Neither notification changes the stored log or transfers ownership of a live Session.
+
 Mount `dsh-session` wherever a session must exist. It creates and holds event-sourced `Session` instances in memory; durable storage is layered on by a persistence plugin that subscribes to the `session/event` feed.
 
 ### Create and inspect sessions

@@ -17,7 +17,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
 import type { ComposerChainProps } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type { PendingInteractionPublisher } from '@deepseek-ai/dsh-client-ui-session/client'
-import type { TypertClientEventListener } from '@deepseek-ai/dsh-typert-protocol'
+import { remoteEventIdOf, type RemoteEventId, type TypertClientEventListener } from '@deepseek-ai/dsh-typert-protocol'
 import type { AskUserQuestionItem, PendingUserQuestion, UserQuestionProjectionView } from '@deepseek-ai/dsh-user-questions/types'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -103,14 +103,19 @@ class QuestionCards {
 
   /**
    * Return the card of a tool call, creating and publishing it when absent.
-   * A request without a call id always gets a fresh card.
+   * A blocking request gets a fresh channel and can reuse the same Host event's draft.
    */
-  ensure(sessionId: SessionId, questions: readonly AskUserQuestionItem[], callId: ToolCallId | undefined): QuestionCard {
+  ensure(
+    sessionId: SessionId,
+    questions: readonly AskUserQuestionItem[],
+    callId: ToolCallId | undefined,
+    eventId?: RemoteEventId,
+  ): QuestionCard {
     if (callId !== undefined) {
       const existing = this.byCallId(sessionId, callId)
       if (existing !== undefined) return existing
     }
-    return this.#create(new PendingQuestion(sessionId, questions, callId, () => this.keysFor(sessionId)))
+    return this.#create(new PendingQuestion(sessionId, questions, callId, () => this.keysFor(sessionId), undefined, eventId))
   }
 
   /** Publish one carrier into the composer seat and register the card that owns it. */
@@ -214,7 +219,7 @@ async function answerQuestion(
   const sessionId = ctx.sessions.scopeOf(owner)
   if (sessionId === undefined) return next()
   const callId = request.wait?.callId
-  const card = cards.ensure(sessionId, request.questions, callId)
+  const card = cards.ensure(sessionId, request.questions, callId, remoteEventIdOf(request))
   const claimLifetime = new AbortController()
   const claimSignal = request.signal === undefined ? claimLifetime.signal
     : AbortSignal.any([claimLifetime.signal, request.signal])

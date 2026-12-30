@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for ADR-0002-fork-refactor-and-product-roadmap.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0002-fork-refactor-and-product-roadmap.md
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap:
+  en: 211f2c4482272276
+  zh: 9dee2ba620bd7e5a
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/background:
+  en: c9e934790931deaf
+  zh: d7e3f9b040904f08
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/decisions:
+  en: a69ccdf682630a3a
+  zh: 63bcc2ef60c2f344
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/decisions/a-fork-the-project-and-refactor-the-behavior-inside-the-existing-ui-and-application-shell:
+  en: ffb6cb8f13fe0848
+  zh: b14b2dd630d0f579
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/decisions/b-web-desktop-and-later-mobile-remote-control:
+  en: 6a05eb8d6b46196a
+  zh: baf5fa6ac1d28ff4
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/decisions/c-branding-and-licensing:
+  en: 28521ad605cf12de
+  zh: a391712dbf4fc36b
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/decisions/d-independent-maintenance:
+  en: 69459b31aed7386c
+  zh: f762d9c330aa1619
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/mapping-the-requested-capabilities-to-dsh-extension-points-in-p1:
+  en: 66866166e3a3f30e
+  zh: 2588dc7c64a15d46
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/consequences-and-risks:
+  en: eda005c3f9f4566c
+  zh: 677326f666c04e82
+/adr-0002-fork-strategy-refactoring-scope-and-product-roadmap/revisit-conditions:
+  en: 145dba0ef854dce7
+  zh: d487c5cce96cdca2

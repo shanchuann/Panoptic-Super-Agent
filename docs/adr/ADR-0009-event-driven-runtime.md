@@ -1,68 +1,70 @@
-# ADR-0009：事件驱动运行时与 Watchdog
+# ADR-0009 Event-driven runtime and Watchdog
 
-- 状态：**Accepted**（用户 2026-11-07 希望接入工作流/项目运行时：有人提出问题，智能体自己修、自己测、自己推送）
-- 决策人：用户 ｜ 记录：Lead ｜ 依据：[runtime.md](../../.ome/design/runtime.md)、Super-agent 六特性分析（用户提供）、[extensibility.md](../../.ome/design/extensibility.md)
-- 关联：ADR-0006（协作）、ADR-0007（可演进）、ADR-0008（生命周期）
+English | [中文](ADR-0009-event-driven-runtime.zh.md)
 
-## 背景
+- Status **Accepted**. On 2026-11-07 the user requested a workflow and project runtime where an issue could lead to an agent making a fix, testing it and sending the change for delivery.
+- Decision maker User | Recorded by Lead | Basis [runtime.md](../../.ome/design/runtime.md), the user’s analysis of six Super-agent characteristics and [extensibility.md](../../.ome/design/extensibility.md)
+- Related decisions ADR-0006 (collaboration), ADR-0007 (evolvability), ADR-0008 (lifecycle)
 
-用户提供了 DeepSeek Super-agent 的技术解析：双层架构（Router + Worker）、事件驱动、订阅直通、全双工、存算分离、Watchdog。希望本产品也能在项目运行时中"被事件唤醒并自主修复/测试/推送"。
+## Background
 
-## 决策
+The user supplied an analysis of DeepSeek Super-agent covering Router and Worker layers, event delivery, direct subscriptions, full-duplex communication, separate storage and execution, and a Watchdog. The product should respond to project events and handle fixes, tests and authorized pushes.
 
-### D1 触发器服务
+## Decision
 
-- 来源：项目事件、IM、GitHub issue/PR/comment、CI 失败、定时、Webhook；
-- 流程：规则层过滤（白名单/签名/去重/限流）至 模型分诊（是否执行/归属项目/优先级）至 Router 派发 至 Run 执行 至 回写；
-- 每个触发器带预算、审批策略与审计；来源默认 untrusted。
+### D1 Trigger service
 
-### D2 Router / Worker 双层
+- Sources include project events, instant messages, GitHub issues, pull requests and comments, CI failures, schedules and webhooks.
+- Filter by allowlist, signature, deduplication and rate limits. Use a model to decide whether to act, identify the project and set priority. The Router dispatches the task, a Run executes it, and the system records the result.
+- Attach a budget, approval policy and audit to each trigger. Treat sources as untrusted by default.
 
-- Router = 规则 + 轻量模型：分诊、归属、派发、订阅管理，不做重活；
-- Worker = Run/Subagent：强模型执行任务；
-- 与协调策略层的分工：Router 负责"事件至任务"的入口分诊，协调策略层负责"任务至拓扑"的选择。
+### D2 Router and Worker layers
 
-### D3 订阅与直通
+- The Router uses rules and a lightweight model for triage, ownership, dispatch and subscription management. Delegate expensive work to Workers.
+- A Worker runs a task through a Run or Subagent using a strong model.
+- The Router turns events into tasks. Coordination policy chooses the topology for a task.
 
-- Worker 可订阅后续相关事件（同一 PR/话题/失败）；
-- 后续事件直达 Worker，减少 Router 重复判断；
-- 订阅有过期、退出条件与治理约束（审批/预算/写域不豁免）。
+### D3 Subscriptions and direct delivery
 
-### D4 全双工
+- A Worker can subscribe to later events for the same pull request, topic or failure.
+- Deliver related events directly to the Worker to avoid repeating Router decisions.
+- Subscriptions have expiry and exit conditions. Approval, budget and write scope still apply.
 
-- Run 异步执行，前台对话不阻塞；支持插话、暂停、取消、追加要求；
-- 收件箱承接需要人的事项；长任务 checkpoint 可恢复。
+### D4 Full-duplex communication
+
+- A Run executes asynchronously while the foreground conversation remains available. Users can interject, pause, cancel or add requirements.
+- The inbox collects matters that need a person. Long tasks can resume from checkpoints.
 
 ### D5 Watchdog
 
-- P1 进程内（guard 插件）：心跳、死循环、无进展、预算接近上限；
-- P1.5 起独立 watchdog 服务：外部视角检查，避免被监控进程本身失效；
-- 只允许暂停/升级/告警，不能替代审批与验收；方向偏移用 Brief/判据做模型评审。
+- In P1 an in-process guard plugin checks heartbeats, loops, stalled progress and approaching budget limits.
+- The P1.5 design calls for a separate watchdog service that can observe a failure of the monitored process itself.
+- A Watchdog may pause, escalate or alert. Approval and acceptance remain separate. A model assesses possible drift against the Brief and acceptance criteria.
 
-### D6 存算分离（预留）
+### D6 Separate storage and execution (reserved)
 
-- 形态：云端会话/记忆/项目状态 + 本地或远程执行器 adapter（RPC/WebSocket）；
-- 约束：密钥只在执行端、传输加密、设备配对与撤销、默认关闭；
-- 阶段：P2 评估，不阻塞 P1；接口先按 adapter 预留（ADR-0007）。
+- The design combines cloud Session, memory and project state with local or remote executor adapters over RPC or WebSocket.
+- Keep keys at the executor, encrypt transport, support device pairing and revocation, and leave this capability off by default.
+- Evaluate it in P2. P1 reserves an adapter interface under ADR-0007 and can proceed independently.
 
-### D7 安全边界
+### D7 Security boundaries
 
-- 外部触发器不可信：未签名/非白名单直接拒绝；
-- "自己推送"属于外发动作，必须审批或项目级显式授权；
-- 自动修复受写域、预算、测试门禁约束，不因自动而降低标准。
+- Treat external triggers as untrusted. Reject unsigned sources and sources outside the allowlist.
+- An automatic push sends data externally. Require approval or explicit project authorization.
+- Apply the same write scopes, budgets and test requirements to automated fixes.
 
-## 备选与不选
+## Alternatives considered
 
-| 备选 | 不选理由 |
+| Alternative | Reason for rejection |
 |---|---|
-| 只做用户手动触发 | 无法响应 PR/CI/群消息，失去主动能力 |
-| 触发器直接驱动强模型执行 | 成本高、误触发多；必须规则过滤 + 分诊 |
-| Router 用强模型 | 分诊频率高、成本高；轻模型足够 |
-| 自己实现存算分离 | 复杂且 P1 无需求；先留 adapter |
-| Watchdog 直接改任务状态 | 权限过大、易误伤；只暂停/升级/告警 |
+| Allow only manual triggers | The system could not react to pull requests, CI or group messages independently. |
+| Send triggers directly to a strong model | This raises costs and false activations. Require filtering and triage first. |
+| Use a strong model in the Router | Frequent triage would be expensive. A lightweight model is sufficient. |
+| Implement separate storage and execution immediately | P1 has no need for that complexity. Reserve an adapter first. |
+| Let the Watchdog change task state directly | Excess authority can disrupt work. Limit actions to pausing, escalating and alerting. |
 
-## 后果与风险
+## Consequences and risks
 
-- 收益：从被动到主动；长任务不阻塞对话；自动发现跑偏。
-- 代价：触发器与订阅的治理复杂度；watchdog 误报；远程运行时的安全面。
-- 风险：触发器洪泛（限流/去重）；误触发导致成本（预算/审批）；自动推送的风险（审批门 + 白名单）。
+- The system can act on events, keep the conversation available during long tasks and detect drift automatically.
+- Triggers and subscriptions require governance. Watchdog alerts can be wrong. A remote runtime adds security concerns.
+- Use rate limits and deduplication to handle floods. Apply budgets and approvals to limit the cost of false activations. Require approvals and allowlists for automatic pushes.

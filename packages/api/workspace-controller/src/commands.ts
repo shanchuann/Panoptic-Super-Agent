@@ -97,10 +97,18 @@ export class WorkspaceCommands {
    */
   delete(request: WorkspaceDeleteRequest): Promise<WorkspaceDeleteValue> {
     return this.enqueue(async () => {
-      if (!await this.ctx.workspaceRegistry.delete(WorkspaceId(request.workspaceId))) {
-        throw workspaceNotFound(request.workspaceId)
+      try {
+        if (!await this.ctx.workspaceRegistry.delete(WorkspaceId(request.workspaceId))) {
+          throw workspaceNotFound(request.workspaceId)
+        }
+        return { deleted: true }
+      } catch (error) {
+        if (error instanceof WorkspaceActiveSessionError) {
+          throw new RemoteError('workspace/session-active', 'Stop active work before removing the project',
+            { sessionId: error.sessionId, activity: error.activity }, { cause: error })
+        }
+        throw error
       }
-      return { deleted: true }
     })
   }
 

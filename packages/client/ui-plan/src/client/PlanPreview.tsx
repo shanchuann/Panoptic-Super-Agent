@@ -1,6 +1,6 @@
 /** Read-only Markdown viewer for logged plans and temporary review documents. */
 import { useMemo } from 'react'
-import { FileTypeIcon, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Button, FileTypeIcon, MarkdownText } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import type {} from '@deepseek-ai/dsh-client-ui-sidebar-right/client'
 import type {} from './plan-resource.ts'
@@ -8,14 +8,17 @@ import { isReviewPreviewAddress } from './review-preview.ts'
 import { planFailureLine } from './failure-line.ts'
 import css from './PlanPreview.module.css'
 
-type PlanPreviewProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<'plan'>
+type PlanPreviewProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLocale<'plan'> & {
+  /** Retry only the open document's initial history read. */
+  retryRead: (address: string) => void
+}
 
 /**
  * Render the submitted plan with its complete Markdown.
  * @param props - Framework-bound tab identity, resource, and copy.
  * @returns the plan document or a localized loading/failure state.
  */
-export function PlanPreview({ useTabInfo, useResource, t }: PlanPreviewProps) {
+export function PlanPreview({ useTabInfo, useResource, t, retryRead }: PlanPreviewProps) {
   const tab = useTabInfo()
   const resource = useResource<'plan'>(tab.tab.navigation.address)
   const temporary = isReviewPreviewAddress(tab.tab.navigation.address)
@@ -26,10 +29,18 @@ export function PlanPreview({ useTabInfo, useResource, t }: PlanPreviewProps) {
     footnotes: t('markdown.footnotes'),
   }), [t])
   if (plan === undefined) return (
-    <div className={css.message} role="status">
-      {temporary ? t('preview.expired') : resource.status === 'none' ? t('preview.unavailable')
-        : resource.status === 'failed' ? t('preview.failed') : t('preview.loading')}
-      {!temporary && resource.failure !== undefined && <p>{planFailureLine(t, resource.failure)}</p>}
+    <div className={css.message}>
+      <div role="status">
+        {temporary ? t('preview.expired') : resource.status === 'none' ? t('preview.unavailable')
+          : resource.status === 'failed' ? t('preview.failed') : t('preview.loading')}
+        {!temporary && resource.failure !== undefined && <p>{planFailureLine(t, resource.failure)}</p>}
+      </div>
+      {!temporary && resource.status === 'failed' && resource.failure?.code !== 'plan/invalid-address'
+        && resource.failure?.code !== 'plan/not-found' && (
+        <Button type="button" variant="outline" size="sm" onClick={() => { retryRead(tab.tab.navigation.address) }}>
+          {t('retry')}
+        </Button>
+      )}
     </div>
   )
   return (

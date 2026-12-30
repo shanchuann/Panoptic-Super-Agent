@@ -1,0 +1,52 @@
+# Bilingual-pair consistency record for ADR-0007-evolvability-contract.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0007-evolvability-contract.md
+/adr-0007-evolvability-contract:
+  en: dd0aacb48f2b745d
+  zh: c43e2e9afb9ff8b0
+/adr-0007-evolvability-contract/background:
+  en: 3aeb187839b13316
+  zh: fae0e94918399487
+/adr-0007-evolvability-contract/decision:
+  en: a15c7c13f167e5ac
+  zh: 63bcc2ef60c2f344
+/adr-0007-evolvability-contract/decision/e1-freeze-the-kernel-and-implement-capabilities-as-plugins:
+  en: 6639ee183669d967
+  zh: f626d8b11bbf07f0
+/adr-0007-evolvability-contract/decision/e2-define-four-levels-of-contracts:
+  en: bba645642852e0de
+  zh: e630cdcdf007ca04
+/adr-0007-evolvability-contract/decision/e3-keep-protocols-at-the-edge:
+  en: 2d77b3a3edac4ca0
+  zh: 1464e65d0b951304
+/adr-0007-evolvability-contract/decision/e4-support-state-migration-and-export:
+  en: 384f7914fea9caca
+  zh: a36c091af8a2e3eb
+/adr-0007-evolvability-contract/decision/e5-allow-topology-and-strategy-replacement:
+  en: fc831e8afa23f125
+  zh: 4bf51127a59789bd
+/adr-0007-evolvability-contract/decision/e6-feature-flags-shadow-operation-and-rollback:
+  en: d7ea5a2cdc357a8b
+  zh: d91ce739f23f36b8
+/adr-0007-evolvability-contract/decision/e7-require-evidence-for-upgrades:
+  en: 419e79bd8c300bf6
+  zh: 6ccd968c237cdc0e
+/adr-0007-evolvability-contract/decision/e8-compatibility-policy:
+  en: ba33a794c6113f84
+  zh: 94636006e42afddc
+/adr-0007-evolvability-contract/decision/e9-integrate-external-agents-such-as-codex:
+  en: 666be1c4843c2cee
+  zh: cf9e01d00ad43477
+/adr-0007-evolvability-contract/decision/e10-keep-remote-and-gui-control-at-the-edge:
+  en: a77aa47da4da766b
+  zh: 568b0874c3bc5777
+/adr-0007-evolvability-contract/alternatives-considered:
+  en: b8fbdd48997d4264
+  zh: 852efc58c130e59f
+/adr-0007-evolvability-contract/consequences-and-risks:
+  en: 0cf636473008faec
+  zh: 7e15c60f56bb7b19
+/adr-0007-evolvability-contract/when-to-reconsider:
+  en: a9eb7ff9b1acb3b9
+  zh: 65a762bc4e8c2ec2

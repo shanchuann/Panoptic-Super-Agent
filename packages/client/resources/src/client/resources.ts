@@ -107,6 +107,15 @@ export class ResourceRegistry implements Resources {
     return this.record(address).source
   }
 
+  retryRead(address: string): void {
+    const record = this.records.get(address)
+    if (record === undefined || record.holders === 0) return
+    const snapshot = record.store.getSnapshot()
+    if (snapshot.status !== 'failed' || snapshot.value !== undefined) return
+    this.stop(record)
+    this.start(record)
+  }
+
   private record(address: string): ResourceRecord {
     let record = this.records.get(address)
     if (record === undefined) {

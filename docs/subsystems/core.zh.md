@@ -409,11 +409,11 @@ type PreStepDecision =
   }
 ```
 
-`agent/request-error` 在失败的模型步骤关闭之后、其轮次关闭之前运行。listener 可以在失败轮次的 signal 仍然存活时修复持久状态或 await 策略工作。处理该错误的 listener 返回 `{ kind: 'retry' }` 且不调用 `next()`；默认的 `undefined` 会让失败保持终态。
+失败的模型步骤关闭后、轮次关闭前触发 `agent/request-error`。轮次信号仍然有效时，监听器可以修复持久状态或等待策略决定。返回 `{ kind: 'retry' }` 会沿用当前步骤的快照，返回 `{ kind: 'reselect', selection }` 会按指定模型重新组装一个步骤。调用 `next()` 交给后续监听器处理。无人处理时结束轮次。
 
 ```ts type-equiv
 /** Action returned by a listener that owns model-request recovery. */
-type RequestErrorAction = { kind: 'retry' } | undefined
+type RequestErrorAction = { kind: 'retry' } | { kind: 'reselect'; selection: Readonly<ModelSelection> } | undefined
 ```
 
 `agent/pre-step` 是请求推导前唯一的 waterfall（瀑布式）监听器链。`agent/turn-stopping` 在轮次没有工具或 steering（中途引导）后续时运行，先于最后一次 steering 排空。
@@ -1077,14 +1077,14 @@ Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/s
 
 #### `agent/request-error` — waterfall
 
-Handle one failed model-request attempt before the loop retries or closes its step. A listener returns `{ kind: 'retry' }` without calling `next()` when it owns recovery, or calls `next()` to delegate. The default `undefined` leaves the failure terminal.
+Handle one failed model-request attempt before the loop retries or closes its step. Return `retry` to keep the step snapshot, or `reselect` to close this failed step and assemble a fresh one with the supplied selection. Call `next()` to delegate. The default leaves the failure terminal.
 
 ```ts cordis-catalog
 /**
  * Handle one failed model-request attempt before the loop retries or closes
- * its step. A listener returns `{ kind: 'retry' }` without calling `next()`
- * when it owns recovery, or calls `next()` to delegate. The default
- * `undefined` leaves the failure terminal.
+ * its step. Return `retry` to keep the step snapshot, or `reselect` to close
+ * this failed step and assemble a fresh one with the supplied selection.
+ * Call `next()` to delegate. The default leaves the failure terminal.
  * @param payload.agent - the agent whose request failed.
  * @param payload.turn - the turn containing the failed request.
  * @param payload.step - the step containing the failed request attempt.

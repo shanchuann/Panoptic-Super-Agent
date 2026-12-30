@@ -14,6 +14,7 @@ import type {
   WorkspaceArchiveSessionRequest,
   WorkspaceArchiveValue,
   WorkspaceBaseline,
+  WorkspaceView,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
   WorkspaceDeleteRequest,
@@ -105,14 +106,16 @@ export class WorkspaceController extends TypertRemoteService {
   @Remote('projectGraph')
   projectGraph(workspaceId: WorkspaceId, signal: AbortSignal): WorkspaceProjectGraph {
     signal.throwIfAborted()
-    const principal = principalOf(this.ctx.invocation)
-    if ((principal !== undefined && principal.kind !== 'owner') || this.ctx.workspaceRegistry.get(workspaceId) === undefined) {
+    if (principalOf(this.ctx.invocation) !== undefined || this.ctx.workspaceRegistry.get(workspaceId) === undefined) {
       throw new RemoteError('workspace/not-found', 'Project workspace is unavailable', { workspaceId })
     }
     const projects = this.ctx.workspaceRegistry.projects
     const { plan, decisions } = projects.context(workspaceId)
     const state = projects.readProject(workspaceId)
     const recovery = projects.recoverySummary(workspaceId)
+    const transfer = projects.pendingHistory(workspaceId)
+    const reports = projects.reportReviews(workspaceId)
+    const declined = state && projects.planBlock(workspaceId, state.sessionId) === 'plan-review.declined'
     const tasks = state?.tasks ?? []
     const reviews = state?.reviews.toReversed().map(review => ({
       id: review.id, taskId: review.taskId, round: review.round, reviewLevel: review.reviewLevel,
@@ -162,9 +165,11 @@ export class WorkspaceController extends TypertRemoteService {
     return {
       ...(plan === undefined ? standaloneGoal === undefined ? {} : { goal: standaloneGoal }
         : { revision: plan.revision, goal: plan.goal, sourceSeq: plan.fromSeq }),
+      ...(declined ? { planDeclined: true } : {}),
+      ...(transfer && { historyReview: { action: transfer.action, at: transfer.at } }),
       constraints: plan?.constraints ?? [],
       tasks: [...steps, ...standalone],
-      ...(state && principal === undefined && this.ctx.get('projectTeamIdentity')
+      ...(state && this.ctx.get('projectTeamIdentity')
         ? { room: projects.roomView(workspaceId) } : {}),
       ...(state === undefined || tasks.length === 0 ? {} : {
         runs: state.runs.filter(run => !run.review).map(({
@@ -177,7 +182,7 @@ export class WorkspaceController extends TypertRemoteService {
         })),
         artifacts: state.artifacts.map(({ id, runId, path, version, sha256, bytes, status }) => {
           const taskId = tasksByRun.get(runId)
-          return { id, runId, path, version, sha256, status, ...(bytes === undefined ? {} : { bytes }),
+          return { id, runId, path, version, sha256, status, ...reports.get(id), ...(bytes === undefined ? {} : { bytes }),
             ...(taskId === undefined ? {} : { taskId }) }
         }),
         reviews: reviews ?? [],
@@ -219,6 +224,13 @@ export class WorkspaceController extends TypertRemoteService {
     }
     if (principal !== undefined) return await deny('owner-required')
     if (identity === undefined || lookup === undefined) return await deny('workbench-unavailable')
+    if (command.kind === 'review-peer' || command.kind === 'forward-peer' || command.kind === 'register-peer'
+      || command.kind === 'message-peer' || command.kind === 'disconnect-peer') {
+      const registry = this.ctx.workspaceRegistry
+      const workspace = registry.get(workspaceId)
+      if (!workspace) return await deny('project-unavailable')
+      return await registry.peers.execute(workspaceId, workspace.path, command, signal)
+    }
     await lookup.resolve(leadId)
     signal.throwIfAborted()
     if (this.ctx.get('projectTeamIdentity') !== identity) return await deny('workbench-unavailable')
@@ -341,6 +353,13 @@ export class WorkspaceController extends TypertRemoteService {
     const visible = (workspaceId: WorkspaceId): boolean => access.allows({ kind: 'workspace', id: workspaceId })
     const sessions = (sessionIds: readonly SessionId[]): SessionId[] =>
       sessionIds.filter(sessionId => access.allows({ kind: 'session', id: sessionId }))
+    const workspace = (item: WorkspaceView): WorkspaceView => {
+      const sessionIds = sessions(item.sessionIds)
+      const projects = this.ctx.workspaceRegistry.projects
+      const primary = projects.side.enabled && principalOf(this.ctx.invocation) === undefined
+        ? projects.readProject(item.workspaceId)?.sessionId : undefined
+      return { ...item, sessionIds, ...(primary && sessionIds.includes(primary) ? { sideQuestionSessionId: primary } : {}) }
+    }
     /** Workspaces this generation has delivered and not yet removed. */
     const delivered = new Set<WorkspaceId>()
     /** The admitted part of `value`; it becomes the delivered set. */
@@ -349,7 +368,7 @@ export class WorkspaceController extends TypertRemoteService {
       delivered.clear()
       for (const item of items) delivered.add(item.workspaceId)
       return {
-        items: items.map(item => ({ ...item, sessionIds: sessions(item.sessionIds) })),
+        items: items.map(workspace),
         archivedSessionIds: sessions(value.archivedSessionIds),
         pinnedSessionIds: sessions(value.pinnedSessionIds),
       }
@@ -363,7 +382,7 @@ export class WorkspaceController extends TypertRemoteService {
           const workspaceId = frame.workspace.workspaceId
           if (visible(workspaceId)) {
             delivered.add(workspaceId)
-            yield { type: 'upsert', workspace: { ...frame.workspace, sessionIds: sessions(frame.workspace.sessionIds) } }
+            yield { type: 'upsert', workspace: workspace(frame.workspace) }
           } else if (delivered.has(workspaceId)) {
             yield { type: 'replace', value: filtered(this.feed.baseline()) }
           }

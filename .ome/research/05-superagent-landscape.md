@@ -313,7 +313,7 @@ Chroma 的 [Context Rot 研究](https://research.trychroma.com/context-rot)（20
 | A2 | **协调者 / 执行单元两层** | 协调者只看执行单元的**回报**（摘要 + artifacts + evidence + failures），不看每一步；执行单元独立上下文 | Claude Projects（"sees what threads report back, not every step"）、Manus（main task 读结果）、Deep Agents（single handoff） |
 | A3 | **todo 外置 + 每项带验收判据** | 计划落盘成文件/事件（压缩可重建），UI 与恢复都读它；planning 做成**可开关**能力 | Deep Agents `write_todos`（v0.7 起 opt-in）；Claude plan 重注入 |
 | A4 | **独立评估器 + 三态裁决** | `Verifier` 用**不同模型/不同上下文**判 met / not-yet / impossible；not-yet 的理由作为下一轮指导；带无进展与轮次上限 | Claude `/goal` 完整机制（4,000 字符、轮数、token 花费展示） |
-| A5 | **证据附件型交付** | `Artifact{path, mime, version, provenance, evidence[]}`，evidence 含测试摘要、截图/录屏、trace 链接 | Devin testing mode（录屏）；Claude 指令模板（粘贴测试摘要行）；Foundry（eval↔trace 回链） |
+| A5 | **证据附件型交付** | `Artifact{path, mime, version, sourceRunIds, evidence[]}`，evidence 含测试摘要、截图/录屏、trace 链接 | Devin testing mode（录屏）；Claude 指令模板（粘贴测试摘要行）；Foundry（eval↔trace 回链） |
 | A6 | **记忆三层（指令/常驻规则/自动记忆）** | 项目指令每次注入；`AGENTS.md` 常驻；自动记忆用 `MEMORY.md` 索引 + 按需打开 + 可审计可删除 | Claude memory/Projects 文档；Deep Agents memory；agents.md |
 | A7 | **压缩 = 重建工作集** | 压缩后按"可从磁盘重建的一律重建、一次性产物 spill 到文件、后台任务继续跑"三原则处理 | Claude context-window 的重注入清单（§4.1a） |
 
@@ -376,7 +376,7 @@ Approval  : requested 至 granted | denied | expired
 
 **最小事件类型集**：`project.created|updated|activated|paused`、`goal.set|verdict`、`task.created|assigned|state_changed|blocked`、`run.started|turn|compacted|paused|budget_stopped|ended`、`tool.requested|result`、`approval.requested|decided`、`artifact.produced|verified`、`verification.recorded`、`human.message`、`memory.written|deleted`。
 
-**为什么是三层而不是一个**：Project/Goal 对应 Claude 的 goal + instructions、Manus 的 master instruction；Task 对应 A2A 的 Task（状态词表可对齐）、Claude 的 thread、Manus 的 task、GenTeam 的 task（状态 + 唯一 assignee）；Run 对应"一次执行实例"（DSH session 粒度），它才是被调度、被预算、被恢复的单位；Artifact 对应 A2A Artifact + Claude Library + Manus 结果文件，**必须有 provenance**。
+**为什么是三层而不是一个**：Project/Goal 对应 Claude 的 goal + instructions、Manus 的 master instruction；Task 对应 A2A 的 Task（状态词表可对齐）、Claude 的 thread、Manus 的 task、GenTeam 的 task（状态 + 唯一 assignee）；Run 对应"一次执行实例"（DSH session 粒度），它才是被调度、被预算、被恢复的单位；Artifact 对应 A2A Artifact + Claude Library + Manus 结果文件，**必须有 生成产物的 Run 和证据引用**。
 
 ### 6.2 分工模型：角色是"能力预设"，执行时实例化为独立 Run
 

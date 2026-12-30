@@ -1,0 +1,126 @@
+.trigger {
+  display: inline-grid;
+  position: relative;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  border-radius: 50%;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.trigger:focus-visible, .drawer :is(select, .messages):focus-visible {
+  outline: 2px solid var(--dsw-alias-state-business-primary);
+  outline-offset: 2px;
+}
+@media (hover: hover) {
+  .trigger:hover { color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-2); }
+}
+.unread {
+  position: absolute;
+  inset: -3px -3px auto auto;
+  min-width: 15px;
+  border-radius: 10px;
+  font-size: 10px;
+  line-height: 15px;
+  color: var(--dsw-alias-bg-layer-1);
+  background: var(--dsw-alias-label-primary);
+}
+
+.drawer.drawer {
+  position: absolute;
+  inset-block: max(12px, var(--dsh-frame-overlay-top, 0px)) 12px;
+  inset-inline-end: 12px;
+  width: clamp(370px, 34vw, 520px);
+  max-width: calc(100% - 24px);
+  max-height: none;
+  min-height: 0;
+  padding: 0;
+  gap: 0;
+  overflow: hidden;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+.header, .actions, .meta, .problem { display: flex; gap: 8px; align-items: center; }
+.header { padding: 18px 18px 12px; flex-wrap: wrap; }
+.header h2 { font-size: 16px; line-height: 1.4; font-weight: 600; margin: 0 auto 0 0; }
+.snapshot { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; padding: 2px 18px 12px; }
+.snapshot select {
+  padding: 6px 8px;
+  width: 100%;
+  min-width: 0;
+  font: inherit;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-2);
+  color: inherit;
+  border: 1px solid var(--dsw-alias-border-l3);
+  text-overflow: ellipsis;
+}
+.meta, .description, .muted, .placeholder, .message small {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+.meta { flex-wrap: wrap; justify-content: space-between; row-gap: 2px; }
+.meta strong { font-size: 13px; color: var(--dsw-alias-label-primary); font-weight: 500; }
+.actions { justify-content: flex-end; flex-wrap: wrap; }
+.messages {
+  min-height: 0;
+  min-width: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border-top: 1px solid var(--dsw-alias-border-l3);
+  padding: 0 18px 12px;
+}
+.drawer .messages:focus-visible { outline-offset: -2px; }
+.description { margin: 14px 0 0; }
+.message { padding-block: 16px 8px; }
+.message + .message { margin-top: 5px; border-top: 1px solid var(--dsw-alias-border-l3); }
+.message p { margin: 8px 0; white-space: pre-wrap; }
+.placeholder { margin: auto; padding: 18px; }
+.problem { justify-content: space-between; padding: 10px 18px; background: var(--dsw-alias-bg-layer-2); font-size: 13px; }
+.bottom { padding: 10px 14px 14px; }
+.prompt.prompt { width: 100%; box-sizing: border-box; display: flex; align-items: flex-end; gap: 6px; padding: 8px; }
+.prompt .field {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.prompt:focus-within { outline: 1px solid var(--dsw-alias-state-business-primary); }
+.prompt .field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  max-height: 25dvh;
+  resize: none;
+  background: transparent;
+  padding: 6px;
+  border: none;
+  font: inherit;
+}
+.submit.submit { width: 32px; height: 32px; padding: 0; border-radius: 50%; flex-shrink: 0; }
+.preview { display: grid; gap: 10px; overflow-wrap: anywhere; min-width: 0; }
+.preview blockquote { white-space: pre-wrap; margin: 0; padding-inline-start: 12px; border-inline-start: 2px solid var(--dsw-alias-border-l3); }
+
+@media (max-width: 520px) {
+  .drawer.drawer {
+    inset: var(--dsh-frame-overlay-top, 0px) 0 0;
+    max-width: none;
+    width: 100%;
+    border-radius: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .prompt textarea { font-size: 16px; }
+}
+@media (max-height: 520px) {
+  .drawer.drawer { overflow: auto; }
+  .header, .snapshot, .bottom { padding-block: 6px; }
+  .messages { min-height: 110px; }
+}

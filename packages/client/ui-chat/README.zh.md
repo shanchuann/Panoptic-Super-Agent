@@ -81,7 +81,7 @@ Assistant 尝试结束且没有可见消息时，Chat 隐藏已发布的 Node，
 <a id="completed-turn-footer"></a>
 ## 已完成轮次的页脚
 
-PCS 轮次运行时，状态行使用 beUI Helix Loader 和 Chromatic Text Reveal 显示「Exploring possibilities」及用时。屏幕阅读器播报本地化的运行状态，不逐秒播报用时。
+PCS 轮次运行时，状态行使用 beUI Helix Loader 和 Chromatic Text Reveal 显示当前语言的运行状态及用时。屏幕阅读器播报本地化的运行状态，不逐秒播报用时。
 
 产物扩展可通过 `ChatNodeStore.turnDataSource` 订阅一个 Turn 中指定类型的节点数据。来源包含隐藏节点，并按锚点顺序提供其业务数据。成员关系增量更新；只有被订阅的集合才生成有序数组，其他 Turn 或类型的更新不通知该集合。
 

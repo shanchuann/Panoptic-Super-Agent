@@ -829,6 +829,120 @@ interface PluginRecord {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxprojectside--projectsidecontroller"></a>
+
+### `ctx.projectSide` — `ProjectSideController`
+
+Resolves the primary Session from the project on each operation and before any external effect.
+
+```ts cordis-catalog
+/**
+ * List or change questions for the selected primary. Failures never include provider errors or private text.
+ * @param request - Both owner identities and the exact action observed by the browser.
+ * @param signal - Remote request lifetime. Aborting a question stops its own model stream.
+ * @returns The refreshed private panel or a reason to read back without replay.
+ */
+@Remote async request(request: ProjectSideRequest, signal: AbortSignal): Promise<ProjectSideResult>
+```
+
+Source: [`packages/api/session-controller/src/project-side.ts`](../../packages/api/session-controller/src/project-side.ts)
+
+<a id="ctxprojecttransfer--projecttransfercontroller"></a>
+
+### `ctx.projectTransfer` — `ProjectTransferController`
+
+Only the local owner can inspect, transfer and manage private project data.
+
+```ts cordis-catalog
+/**
+ * Record a local report decision after checking the saved version and the current file.
+ * @param request - Project, version, digest and one owner action.
+ * @param signal - Request lifetime. A lost reply is reconciled from the board.
+ * @returns The stored decision or a content-free reason to stop.
+ */
+@Remote async reviewArtifact(request: ProjectReportRequest, signal: AbortSignal): Promise<ProjectReportResult>
+
+/**
+ * Show a page of transport counters from the current project only. Never expose endpoint or request text.
+ * @param request - Owner workspace, exclusive event cursor and bounded page length.
+ * @param signal - Modal lifetime.
+ * @returns Detached counters for local requests and route changes, or a refusal.
+ */
+@Remote usage(request: ProjectHistoryRequest & { before?: number; limit: number }, signal: AbortSignal): ProjectUsageRead
+
+/**
+ * Read one page of the selected project's confirmed memories and their saved source excerpts.
+ * @param request - Local project and a nonnegative page offset.
+ * @param signal - Current modal lifetime.
+ * @returns A bounded view, including the access revision, or a content-free refusal.
+ */
+@Remote memory(request: ProjectHistoryRequest & { start: number }, signal: AbortSignal): ProjectMemoryRead
+
+/**
+ * Apply one explicit memory choice after re-reading the project and the displayed page.
+ * @param request - Action and comparison token from the local owner.
+ * @param signal - Caller lifetime. Cancellation after a commit requires reading the page again.
+ * @returns A receipt without content, or a refusal.
+ */
+@Remote async changeMemory(request: ProjectMemoryEdit, signal: AbortSignal): Promise<ProjectMemoryResult>
+
+/**
+ * Bound the browser read before it decodes an owner-selected file.
+ * @returns The Host file limit for a local selection, or zero for any other principal.
+ */
+@Remote maxFileBytes(): number
+
+/**
+ * Collect verified versions and confirmed facts, or return the separately stored original.
+ * @param request - Selected workspace. Set history to true to download the imported copy.
+ * @param signal - Caller lifetime for all Session observations.
+ * @returns Complete file or a fixed refusal without any partial text.
+ */
+@Remote async download(request: ProjectHistoryRequest & { history?: boolean }, signal: AbortSignal): Promise<ProjectHistoryDownload>
+
+/**
+ * Validate a selected file without allocating a workspace or resolving its references on this Host.
+ * @param request - Compact file bytes decoded as UTF-8.
+ * @param signal - Caller lifetime.
+ * @returns A plain text preview or a content-free refusal.
+ */
+@Remote inspect(request: { text: string }, signal: AbortSignal): Promise<ProjectHistoryRead>
+
+/**
+ * Look up the selected destination after import, restart or a missing reply.
+ * @param request - Exact local destination.
+ * @param signal - Caller lifetime.
+ * @returns Only the separate history, never live instructions or Session events.
+ */
+@Remote read(request: ProjectHistoryRequest & { receipt?: boolean }, signal: AbortSignal): Promise<ProjectHistoryRead>
+
+/**
+ * Acknowledge the receipt shown to the owner without repeating the underlying operation.
+ * @param request - Destination and the specific local receipt selected by the owner.
+ * @param signal - Caller lifetime. Read back before acting again after a lost reply.
+ * @returns A content-free acknowledgement or refusal.
+ */
+@Remote async confirm(request: ProjectHistoryRequest & { receipt: string }, signal: AbortSignal): Promise<ProjectHistoryChange>
+
+/**
+ * Import only into an unclaimed workspace, with the exact digest from the preview.
+ * @param request - File, checksum and selected destination.
+ * @param signal - Caller lifetime. A lost reply must be reconciled by reading the destination.
+ * @returns The committed checksum or a refusal.
+ */
+@Remote async restore(request: ProjectHistoryRequest & { text: string; sha256: string }, signal: AbortSignal): Promise<ProjectHistoryChange>
+
+/**
+ * Remove an imported copy without changing current decisions, files or active memory.
+ * @param request - Exact destination and checksum selected by the owner.
+ * @param signal - Caller lifetime.
+ * @returns Removal receipt or a refusal. No removal is retried automatically.
+ */
+@Remote async forget(request: ProjectHistoryRequest & { sha256: string }, signal: AbortSignal): Promise<ProjectHistoryChange>
+```
+
+Source: [`packages/api/session-controller/src/project-transfer.ts`](../../packages/api/session-controller/src/project-transfer.ts)
+
 <a id="ctxsessioncontroller--sessioncontroller"></a>
 
 ### `ctx.sessionController` — `SessionController`
@@ -991,6 +1105,23 @@ workspaceDesktop(): { name: string; available: boolean; fileManager: 'finder' | 
  * @returns acknowledgement that cancellation was requested.
  */
 @Remote('cancel') cancel(request: SessionCancelRequest): SessionCancelValue
+
+/**
+ * Read a recorded text write for a local owner's project without resuming the Session.
+ * @param request - Workspace and artifact version to check.
+ * @param signal - Cancel the lookup when its view closes.
+ * @returns Verified text, or the same unavailable result for all inaccessible versions.
+ */
+@Remote('projectArtifact') async projectArtifact(request: ProjectArtifactRequest, signal: AbortSignal): Promise<ProjectArtifactValue>
+
+/**
+ * Check a saved report and a later complete file read under the same Session observation.
+ * @param request - Exact project version.
+ * @param receipt - Inspection chosen by the task verification in this project.
+ * @param signal - Owner request lifetime.
+ * @returns Whether both receipts resolve to the same text.
+ */
+async checkProjectReport(request: ProjectArtifactRequest, receipt: { seq: number; sha256: string }, signal: AbortSignal): Promise<boolean>
 
 /**
  * Read one cold-safe, message-aligned Session history page.
@@ -1373,6 +1504,45 @@ Awaited parallel durability checkpoint: every listener runs and the caller await
 ```
 
 Types: [Scoped](scope.zh.md)
+
+Source: [`packages/core/session/src/index.ts`](../../packages/core/session/src/index.ts)
+
+<a id="sessionhidden--emit"></a>
+
+#### `session/hidden` — emit
+
+Withdraw cached history and active subscriptions after durable removal.
+
+```ts cordis-catalog
+/**
+ * Withdraw cached history and active subscriptions after durable removal.
+ * @param sessionId - Identity no longer available to users.
+ * @mode emit
+ */
+'session/hidden'(sessionId: SessionId): void
+```
+
+Types: [SessionId](core.zh.md)
+
+Source: [`packages/core/session/src/index.ts`](../../packages/core/session/src/index.ts)
+
+<a id="sessionis-hidden--bail"></a>
+
+#### `session/is-hidden` — bail
+
+Veto user-facing history, activation and export for a retained Session.
+
+```ts cordis-catalog
+/**
+ * Veto user-facing history, activation and export for a retained Session.
+ * @param sessionId - Identity under consideration.
+ * @returns True to hide the Session, otherwise no decision.
+ * @mode bail
+ */
+'session/is-hidden'(sessionId: SessionId): true | undefined
+```
+
+Types: [SessionId](core.zh.md)
 
 Source: [`packages/core/session/src/index.ts`](../../packages/core/session/src/index.ts)
 <!-- END GENERATED cordis-surface -->

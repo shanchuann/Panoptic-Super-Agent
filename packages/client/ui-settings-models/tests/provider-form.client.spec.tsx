@@ -114,7 +114,9 @@ function scriptedFace(options: {
     openai: { apiKeyEnv: 'OPENAI_API_KEY', baseURL: 'https://proxy.example/v1' },
   }
   const namespace = piAiNamespace(providers, options.userProviders ?? providers, options.baseProviders ?? {})
-  const discover = options.discover ?? vi.fn(() => Promise.resolve(ok([])))
+  const discover = options.discover ?? vi.fn((_ns: string, request: { testEndpoint?: boolean }) => Promise.resolve(ok(
+    request.testEndpoint ? ['acme-large', 'model', 'm', 'bare', 'fast', 'custom'].map(id => ({ id })) : [],
+  )))
   const mutate = options.mutate ?? vi.fn(() => Promise.resolve(remoteOk(namespace)))
   const set = options.set ?? vi.fn(() => Promise.resolve(remoteOk(undefined)))
   const face = {
@@ -597,11 +599,15 @@ describe('endpoint interrogation', () => {
     expect(endpoint.getAttribute('aria-invalid')).toBe('true')
     fireEvent.change(endpoint, { target: { value: '  https://edited.example/v1  ' } })
     expect(endpoint.value).toBe('https://edited.example/v1')
+    expect(save.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'replacement' } })
     fireEvent.click(save)
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
-    expect(firstMutate(mutate).ops).toEqual([{
-      op: 'set', path: ['providers', 'openai', 'baseURL'], value: 'https://edited.example/v1',
-    }])
+    const reference: unknown = expect.stringMatching(/^OPENAI_PCS_.+_API_KEY$/)
+    expect(firstMutate(mutate).ops).toEqual(expect.arrayContaining([
+      { op: 'set', path: ['providers', 'openai', 'baseURL'], value: 'https://edited.example/v1' },
+      { op: 'set', path: ['providers', 'openai', 'apiKeyEnv'], value: reference },
+    ]))
   })
 
   it('asks the endpoint the form shows, with a key that is not yet stored', async () => {
@@ -995,6 +1001,89 @@ describe('hand-declared providers', () => {
     return { ...scripted, onClose }
   }
 
+  it('tests the exact model ids before saving tiers and never puts a one-shot key into settings', async () => {
+    const { discover, mutate, set } = mountCard()
+    fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'test-typed-key' } })
+    for (const [index, id] of ['acme-large', 'fast'].entries()) {
+      fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+      fireEvent.change(screen.getByLabelText(`${en.modelId} ${String(index + 1)}`), { target: { value: id } })
+    }
+    fireEvent.click(screen.getByRole('switch', { name: en.projectTiers }))
+    fireEvent.change(screen.getByLabelText(en.cheap), { target: { value: 'fast' } })
+    fireEvent.change(screen.getByLabelText(en.projectFallback.replace('{n}', '1')), { target: { value: 'acme-large' } })
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 2`), { target: { value: 'renamed' } })
+    expect(buttonNamed(en.create).disabled).toBe(true)
+    expect(screen.getByText(en.projectMissing)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 2`), { target: { value: 'fast' } })
+    fireEvent.click(screen.getByText(en.create))
+    await waitFor(() => { expect(set).toHaveBeenCalledOnce() })
+    expect(lastProbe(discover)).toEqual({
+      settingsNs: 'llm-pi-ai', baseURL: 'https://acme.test/v1', api: 'openai-completions',
+      apiKey: 'test-typed-key', testEndpoint: true,
+    })
+    expect(firstMutate(mutate).ops[0]?.value).toMatchObject({
+      projectModels: { strong: 'acme-large', medium: 'acme-large', cheap: 'fast', fallback: ['acme-large'] },
+    })
+    expect(JSON.stringify(firstMutate(mutate))).not.toContain('test-typed-key')
+    expect(discover.mock.invocationCallOrder[0]!).toBeLessThan(mutate.mock.invocationCallOrder[0]!)
+  })
+
+  it.each(['missing', 'rejected', 'exception'])('stops before saving a %s connection without showing private errors', async (reason) => {
+    const discover = vi.fn(async () => {
+      if (reason === 'exception') throw new Error('typed-private-value')
+      return reason === 'missing' ? ok([{ id: 'other' }]) : fail('typed-private-value', 'gateway/internal')
+    })
+    const { mutate, set, onClose } = mountCard({}, { discover })
+    fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
+    fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://acme.test/v1' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'typed-private-value' } })
+    fireEvent.click(screen.getByRole('button', { name: en.addModel }))
+    fireEvent.change(screen.getByLabelText(`${en.modelId} 1`), { target: { value: 'm' } })
+    fireEvent.click(screen.getByText(en.create))
+    await screen.findByText(reason === 'missing' ? en.projectModelUnavailable : en.projectConnectionFailed)
+    expect(document.body.textContent).not.toContain('typed-private-value')
+    expect(mutate).not.toHaveBeenCalled()
+    expect(set).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it('shows inherited project tiers and can explicitly return to manual selection', async () => {
+    const providers = { 'acme-gateway': {
+      api: 'openai-completions', baseURL: 'https://acme.test/v1', apiKeyEnv: 'TEST_KEY',
+      models: [{ id: 'm' }, { id: 'fast' }], projectModels: { strong: 'm', medium: 'm', cheap: 'fast' },
+    } }
+    const { mutate, set } = await mountSection({
+      providers, baseProviders: providers, userProviders: {}, declaredRoutes: ['acme-gateway'],
+    })
+    openEditor('acme-gateway')
+    const routing = screen.getByRole('switch', { name: en.projectTiers })
+    expect(routing.getAttribute('aria-checked')).toBe('true')
+    expect(screen.getByLabelText<HTMLSelectElement>(en.cheap).value).toBe('fast')
+    fireEvent.click(routing)
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(firstMutate(mutate).ops).toEqual([{ op: 'set', path: ['providers', 'acme-gateway', 'projectModels'], value: false }])
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('restores manual selection without replacing the stored models, key or API', async () => {
+    const { mutate, set } = await mountSection({
+      providers: { 'acme-gateway': {
+        api: 'openai-completions', baseURL: 'https://acme.test/v1', apiKeyEnv: 'TEST_KEY',
+        models: [{ id: 'm' }], projectModels: { strong: 'm', medium: 'm', cheap: 'm' },
+      } },
+      declaredRoutes: ['acme-gateway'],
+    })
+    openEditor('acme-gateway')
+    fireEvent.click(screen.getByRole('switch', { name: en.projectTiers }))
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(firstMutate(mutate).ops).toEqual([{ op: 'unset', path: ['providers', 'acme-gateway', 'projectModels'] }])
+    expect(set).not.toHaveBeenCalled()
+  })
+
   it('creates a custom provider without changing the default model', async () => {
     const { face, mutate, set, onClose } = mountCard()
     const initialize = vi.spyOn(ctxWith(face).remote.session, 'initializeDefaultModel')
@@ -1161,8 +1250,8 @@ describe('hand-declared providers', () => {
       .toEqual([{ op: 'unset', path: ['providers', 'acme-gateway', 'displayName'] }])
   })
 
-  it('edits the protocol a declared route was created with', async () => {
-    const { mutate } = await mountSection({
+  it('tests a changed protocol with a new credential and retains the old reference for the prior endpoint', async () => {
+    const { mutate, set, discover } = await mountSection({
       providers: {
         'acme-gateway': {
           apiKeyEnv: 'ACME_GATEWAY_API_KEY',
@@ -1178,16 +1267,19 @@ describe('hand-declared providers', () => {
     const protocol = screen.getByLabelText<HTMLSelectElement>(en.customApi)
     expect(protocol.value).toBe('openai-completions')
     fireEvent.change(protocol, { target: { value: 'anthropic-messages' } })
+    expect(buttonNamed(en.apply).disabled).toBe(true)
+    expect(screen.getByText(en.projectNewKey)).toBeTruthy()
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'replacement' } })
     fireEvent.click(screen.getByText(en.apply))
-
-    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
-    // Only the protocol travels: every other stored field is unchanged, so no
-    // op restates it.
-    expect(firstMutate(mutate)).toEqual({
-      ns: 'llm-pi-ai',
-      ops: [{ op: 'set', path: ['providers', 'acme-gateway', 'api'], value: 'anthropic-messages' }],
-      expectedRevision: 3,
-    })
+    await waitFor(() => { expect(set).toHaveBeenCalledTimes(1) })
+    expect(lastProbe(discover)).toMatchObject({ api: 'anthropic-messages', apiKey: 'replacement', testEndpoint: true })
+    const change = firstMutate(mutate)
+    expect(change.ops).toHaveLength(2)
+    const reference = change.ops.find(op => op.path.at(-1) === 'apiKeyEnv')?.value
+    expect(reference).toMatch(/^ACME_GATEWAY_.+_API_KEY$/)
+    expect(set).toHaveBeenCalledWith(reference, 'replacement')
+    expect(JSON.stringify(change)).not.toContain('replacement')
+    expect(change.ops).toContainEqual({ op: 'set', path: ['providers', 'acme-gateway', 'api'], value: 'anthropic-messages' })
   })
 
   it('selects nothing for a declared route whose profile names no protocol', async () => {
@@ -1330,7 +1422,8 @@ describe('hand-declared providers', () => {
     expect(screen.getByText(en.customRouteTaken).className).toMatch(/error/)
   })
 
-  it.each(['not-a-url', 'localhost:11434', 'ftp://gateway.acme.example/v1'])(
+  it.each(['not-a-url', 'localhost:11434', 'ftp://gateway.acme.example/v1', 'http://remote.test/v1',
+    'https://user:pass@gateway.test', 'https://gateway.test/v1?key=invalid', 'https://gateway.test/v1#fragment'])(
     'rejects the non-HTTP base URL %j before discovery or creation', (baseURL) => {
       const { discover, mutate } = mountCard()
       fireEvent.change(screen.getByLabelText(en.customRoute), { target: { value: 'acme' } })
@@ -1706,17 +1799,14 @@ describe('hand-declared providers', () => {
 })
 
 describe('API key field', () => {
-  it('submits with a blank key field without writing a credential', async () => {
+  it('does not reuse a named credential at a different endpoint with a blank key field', async () => {
     const { mutate, set } = await mountSection()
     openEditor('openai')
 
-    // The field opens empty even for a provider whose key is stored, where it
-    // means "keep that one" — so editing anything else must not require it.
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: 'https://moved.example/v1' } })
-    expect(buttonNamed(en.apply).disabled).toBe(false)
+    expect(buttonNamed(en.apply).disabled).toBe(true)
     fireEvent.click(screen.getByText(en.apply))
-
-    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(mutate).not.toHaveBeenCalled()
     expect(set).not.toHaveBeenCalled()
   })
 
@@ -1727,6 +1817,7 @@ describe('API key field', () => {
     // The field renders this as empty, so the draft must agree: storing the
     // spaces would hand both adapters a non-empty string they accept as a URL.
     fireEvent.change(screen.getByLabelText(en.baseUrl), { target: { value: '   ' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'replacement' } })
     fireEvent.click(screen.getByText(en.apply))
 
     await waitFor(() => { expect(mutate).toHaveBeenCalled() })

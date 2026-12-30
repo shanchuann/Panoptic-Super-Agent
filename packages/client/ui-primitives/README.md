@@ -25,6 +25,8 @@ Use `dsh-client-ui-primitives` to build web-client controls and render agent out
 <a id="use-this-package"></a>
 ## Use this package
 
+Pass the same localized field name to `SelectTrigger` and `SelectContent`. The listbox keeps that name when its value changes. Escape closes the list before its parent dialog and returns focus to the trigger.
+
 Set `HoverCard.surface` to `bare` when the preview content draws its own card. The overlay still handles its position and dismissal.
 
 In PCS, `Toast` uses the beUI Animated Toast Stack in the bottom right. The island expands on hover or keyboard focus and pauses automatic dismissal while open. Toasts carry success, error, loading, or informational status and can offer recovery actions. A `Modal` with `tone="alert"` uses beUI Alert inside the modal’s focus and dismissal layer. Long diagnostics wrap without pushing the close button out of the alert.

@@ -27,6 +27,8 @@ Linked bundles resolve dependencies from their real package directories; depende
 <a id="use-this-package"></a>
 ## Use this package
 
+Use `runtime.workspaces.stub('retryList', handler)` to observe an explicit list retry. The test service records each request. Set the next list state with `runtime.workspaces.update` when testing loading, failure, and recovery.
+
 This package gives a browser feature spec a real runtime to mount against: create the bench, declare the slots your feature occupies, mount the feature plugin, render a slot, assert on the local view, and dispose — with no second implementation of production logic.
 
 ### Setting up a feature spec

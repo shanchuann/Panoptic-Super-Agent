@@ -268,6 +268,9 @@ export function apply(ctx: Context, config: Config): void {
     if (profile === undefined) return undefined
     return {
       headers: profile.headers,
+      hasCredential: profile.apiKeyEnv !== undefined,
+      baseURL: profile.baseURL,
+      api: profile.api,
       resolveApiKey: () => resolveApiKey(provider, profile),
     }
   }

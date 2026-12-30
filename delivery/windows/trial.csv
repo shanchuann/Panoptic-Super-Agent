@@ -1,0 +1,8 @@
+﻿编号 / Day,实际日期 / Local date,清单摘要 / Manifest SHA256,项目代号 / Project alias,任务类型 / Task type,预定条件 / Acceptance criteria,Run 代号 / Run alias,结果 / Outcome,证据摘要 / Evidence SHA256,正常审批 / Approvals,重复审批 / Repeated approvals,额外接管及原因 / Intervention and reason,耗时毫秒 / Duration ms,步数 / Steps,重试 / Retries,用量 / Tokens,隔日恢复 / Overnight recovery,事故与复验 / Incident and recheck
+T01,,,,,,,,,,,,,,,,,
+T02,,,,,,,,,,,,,,,,,
+T03,,,,,,,,,,,,,,,,,
+T04,,,,,,,,,,,,,,,,,
+T05,,,,,,,,,,,,,,,,,
+T06,,,,,,,,,,,,,,,,,
+T07,,,,,,,,,,,,,,,,,

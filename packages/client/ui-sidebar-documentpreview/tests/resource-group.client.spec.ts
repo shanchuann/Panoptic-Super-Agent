@@ -15,7 +15,7 @@ function harness() {
       return () => { off(); release() }
     },
   }
-  const resources: Resources = { source: () => source, register: () => () => {}, pin: () => {} }
+  const resources: Resources = { source: () => source, register: () => () => {}, pin: () => {}, retryRead: vi.fn() }
   const changed = vi.fn()
   const group = new ResourceGroup(resources, changed)
   onTestFinished(() => { group.close() })

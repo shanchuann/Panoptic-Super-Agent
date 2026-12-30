@@ -26,7 +26,7 @@ import {
 import type {
   SessionListState, SessionSearchResultItem,
 } from '@deepseek-ai/dsh-api-session-controller/client'
-import type { WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
+import type { WorkspaceDeleteError, WorkspaceId, WorkspaceView } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import { workspaceDisplayTitle } from '@deepseek-ai/dsh-api-workspace-controller/default-workspace'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { PropsRenderSlots } from '@deepseek-ai/dsh-client-ui-slots'
@@ -1281,7 +1281,12 @@ export function WorkspaceBrowser({
       setDeleteCommittedId(deleteTarget.workspaceId)
     }).catch((reason: unknown) => {
       setDeleting(false)
-      setDeleteError(reason instanceof Error ? reason.message : String(reason))
+      if (reason instanceof Error && reason.name === 'WorkspaceDeleteError') {
+        const { rpcError } = reason as WorkspaceDeleteError
+        setDeleteError(t(rpcError.code === 'workspace/session-active' ? 'delete.active' : 'delete.failed'))
+      } else {
+        setDeleteError(reason instanceof Error ? reason.message : String(reason))
+      }
     })
   }
 

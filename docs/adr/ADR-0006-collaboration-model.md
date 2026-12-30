@@ -1,104 +1,106 @@
-# ADR-0006：协作模型与协调策略层（复核修订版）
+# ADR-0006 Collaboration model and coordination policy, revised
 
-- 状态：**Accepted**（用户 2026-11-07 确认默认"最小充分范式 + 按证据升级"；同日按 07/08 调研复核修订 D1–D10）
-- 决策人：用户 ｜ 记录：Lead ｜ 依据：[evolution.md](../../.ome/design/evolution.md)、[projects.md §4](../../.ome/design/projects.md)、[context.md](../../.ome/design/context.md)、[07-memory-context-frontier.md](../../.ome/research/07-memory-context-frontier.md)、[08-agent-architecture-frontier.md](../../.ome/research/08-agent-architecture-frontier.md)
-- 关联：ADR-0003（项目域）、ADR-0004（模型网关）、ADR-0005（记忆）
+English | [中文](ADR-0006-collaboration-model.zh.md)
 
-## 背景
+- Status **Accepted**. On 2026-11-07 the user chose the simplest sufficient approach with escalation based on evidence. The same day’s review of research 07 and 08 revised D1–D10.
+- Decision maker User | Recorded by Lead | Basis [evolution.md](../../.ome/design/evolution.md), [projects.md §4](../../.ome/design/projects.md), [context.md](../../.ome/design/context.md), [07-memory-context-frontier.md](../../.ome/research/07-memory-context-frontier.md) and [08-agent-architecture-frontier.md](../../.ome/research/08-agent-architecture-frontier.md).
+- Related decisions ADR-0003 (project domain), ADR-0004 (model gateway) and ADR-0005 (memory).
 
-单 Lead 分派模式让 Lead 同时承担上下文中枢、串行路由与决策三件事：项目一大就出现上下文膨胀、串行排队、单点判断。用户要求协作方式进化，同时保持"用户只有一个窗口"。
+## Background
 
-2026 一线证据：行业收敛到"协调者 + 单次交接"（Claude/Manus/Gemini/Deep Agents 同构）；多 Agent 的收益主要来自**上下文隔离**，失败主要来自**隐式决策不共享**（Anthropic 90.2% vs Cognition 反对）；黑板架构在 LLM 多 Agent 上已有实证（arXiv 2507.01701：与静态/动态 MAS 竞争且 token 更少）；长任务瓶颈是**状态保持**而非推理（LHTB：最强模型 46 题仅解 13）。
+A single dispatching Lead carries the context, serializes routing and makes decisions. As projects grow, context expands, work queues up and judgment depends on one agent. The user wants collaboration to evolve while retaining a single window.
 
-## 决策
+The 2026 review identified a coordinator with one handoff in Claude, Manus, Gemini and Deep Agents. It attributed much of the benefit of multiple agents to **context isolation** and much of the failure to **unshared implicit decisions**. It contrasted Anthropic’s 90.2% result with Cognition’s objections. A blackboard approach in arXiv 2507.01701 competed with static and dynamic multi-agent systems using fewer tokens. The review identified state retention as the limiting factor in long tasks, citing 13 of 46 LHTB tasks solved by the strongest model.
 
-### D1 三层上下文分离（复核补充）
+## Decisions
 
-- **对话面**：用户窗口只装目标、决策、结果、待办；协作状态不进入对话上下文；
-- **协作面**：项目域（任务 DAG、产物、证据、审批、事件）是协作状态的唯一权威；必须是**可重建的事件 + 投影**，不是摘要；新增"决策 / 假设 / 禁止事项"一等记录；
-- **执行面**：每个 Worker/Run 使用独立上下文包，不继承历史。
+### D1 Separate three contexts
 
-### D2 黑板优先，Lead 降级为仲裁者（拆分）
+- **Conversation.** Keep goals, decisions, results and outstanding work in the user window. Keep coordination state outside conversation context.
+- **Collaboration.** The project domain owns the task DAG, artifacts, evidence, approvals and events. Make state reconstructable through events and projections. Record decisions, assumptions and prohibitions explicitly.
+- **Execution.** Each Worker or Run receives an independent context package without inherited history.
 
-- 黑板（项目域）保留为协作状态权威；
-- **路由由规则调度器执行，Lead 保留调度所有权、取舍与仲裁**；
-- 任务领取/租约**推迟到 P2**，且仅用于均匀扇出批次；P1 由调度器按能力/写域分配。
+### D2 A shared blackboard with Lead arbitration
 
-### D3 协调策略层（缩小决策面）
+- Keep the project domain as the authoritative blackboard for collaboration state.
+- **A rule-based scheduler performs routing. Lead retains scheduling ownership, trade-offs and arbitration.**
+- **Defer task claims and leases to P2** and restrict them to homogeneous fan-out batches. In P1 assign work by capability and write scope.
 
-- 决策对象收敛为三元组：**并行度 / 隔离级别 / 是否需人工闸门**，外加 mode 标签与理由；
-- P1 只上规则；边界带小模型在累计 ≥200 条人工标注后才启用；
-- 决策附带触发它的指标采样引用（上下文占用、失败次数、独立子任务数等）；
-- 决策写入项目域审计，UI 节点详情可查看"为什么选这个模式"；用户可项目级强制模式。
+### D3 Limit the coordination policy’s decision scope
 
-### D4 最小充分范式 + 按证据升级（补适配条件）
+- Decide **parallelism, isolation level and whether human approval is required**. Attach a mode label and rationale.
+- Use rules in P1. Require at least 200 human-labeled cases before enabling a small model for borderline decisions.
+- Link decisions to the measurements that triggered them, such as context utilization, failure count and number of independent subtasks.
+- Audit decisions in the project domain. Show the rationale in node details and allow a project-level mode override.
 
-- 升级前先尝试更便宜的路径：压缩、子任务隔离、拆句柄；
-- 升级判据增加"**未言明决策数**"（子任务间共享假设超过阈值才禁止并行）；"上下文占用 >70%"是必要非充分条件；
-- 迟滞：同一信号持续或超阈值才切换；只在项目启动、里程碑、阻塞事件重评估；
-- 切换前必须 checkpoint + 生成上下文包；禁止运行中频繁切换。
+### D4 Escalate the simplest sufficient approach only with evidence
 
-### D5 模式菜单（收敛）
+- Try compaction, subtask isolation and separate handles first.
+- Include the **number of implicit decisions** in escalation criteria. Prohibit parallelism on this basis only above the shared-assumption threshold. Context utilization above 70% is necessary but insufficient.
+- Apply hysteresis. Switch when a signal persists or crosses a threshold. Reassess at project startup, milestones and blocking events only.
+- Save a checkpoint and assemble a context package before switching. Prevent frequent switches within a Run.
 
-| 模式 | 说明 |
+### D5 Modes
+
+| Mode | Behavior |
 |---|---|
-| M0 solo | 单 Agent 直接执行 |
-| M1 orchestrator | 规则调度 + 单次交接（含扇出，默认） |
-| M2 黑板状态模型 + 均匀扇出 | 项目域状态模型 + 并行批次调度（不采用领取式黑板作为默认） |
-| M3 pipeline | 固定阶段链 |
-| M4 两级扇出 | 最多两级，不设子 Lead 层级 |
-| M5 辩论 | **移出运行时菜单**，仅作离线复核/人工工具 |
-| M6 human | 升级给人 |
+| M0 solo | A single agent executes directly |
+| M1 orchestrator | Rule-based scheduling with one handoff, including fan-out. Default |
+| M2 blackboard and homogeneous fan-out | Project state with parallel batch scheduling. Claim-based dispatch stays optional |
+| M3 pipeline | Fixed sequence of stages |
+| M4 two-level fan-out | At most two levels, with no subordinate Lead hierarchy |
+| M5 debate | **Excluded from runtime selection.** Available for offline or human review only |
+| M6 human | Escalate to a person |
 
-### D6 上下文包 / Context Broker（补字段与例外）
+### D6 Context packages and the Context Broker
 
-- 包内必含：任务目标、验收判据、相关产物、记忆卡、最近事件，以及 **decisions / assumptions / forbidden / upstreamDiffRef**；
-- 提供**受控 fork 白名单**：强耦合子任务允许继承决策与约束，不允许继承完整轨迹；
-- 验收指标：**交接信息丢失率**（判据/证据/产物齐全度）。
+- Include the task objective, acceptance criteria, relevant artifacts, memory cards, recent events and **decisions, assumptions, forbidden and upstreamDiffRef**.
+- Allow controlled forks for explicitly listed, tightly coupled subtasks. They may inherit decisions and constraints. Full traces remain private.
+- Measure **handoff information loss** by checking the completeness of criteria, evidence and artifacts.
 
-### D7 可解释与可审计（加回链）
+### D7 Explanations and audit links
 
-- 每次决策记录 decisionId，可回链 runId、trace 与评测结果；
-- 否则无法回答"失败是模型、工具还是编排"；
-- 模式与实际执行不一致视为缺陷（调度器只认决策对象）。
+- Record a decisionId for each choice and link it to the runId, trace and evaluation result.
+- These links distinguish model, tool and orchestration failures.
+- Treat divergence between the selected mode and execution as a defect. The scheduler follows the decision object.
 
-### D8 黑板视图是只读投影（补三条）
+### D8 Read-only blackboard projections
 
-- 项目域是唯一权威；看板/图谱/时间线/列表是只读投影，共享同一数据源；
-- 用户的暂停、取消、重跑、审批、追问通过命令入口（卡片上直接提供），命令幂等、记录 actor、写审计；
-- **跨执行单元的审批不可代答**；投影需标注过期/降级状态，避免 UI 显示陈旧状态；
-- 不提供直接编辑状态的入口。
+- The project domain owns state. Board, graph, timeline and list are read-only views of that source.
+- Cards expose commands for pausing, cancelling, rerunning, approving and asking follow-up questions. Make commands idempotent and audit the actor.
+- **An execution unit cannot answer another unit’s approval request.** Mark stale or degraded projections visibly.
+- Do not offer direct state editing.
 
-### D9 拓扑升级门槛（新增）
+### D9 Evidence for topology changes
 
-- 任何 M2 及以上拓扑，必须先有**自家 pass^k A/B 证据**才能进入默认路径；
-- 无证据时保持 M0/M1；实验记录写入项目域审计（任务集、对照、结果）。
+- Require **internal pass^k A/B evidence** before making M2 or any higher topology a default.
+- Retain M0/M1 without this evidence. Audit the task set, control and results in the project domain.
 
-### D10 Run 身份与能力声明（新增）
+### D10 Run identity and capabilities
 
-- 每个 Run 携带可撤销身份与能力声明：角色、工具白名单、来源（谁派的）、审批人；审计只认该身份；
-- 本地单机版用本地角色 id 实现，不引入企业 IdP；为将来 A2A 留位。
+- Give each Run a revocable identity and declare its role, allowlisted tools, dispatcher and approver. Attribute audits to this identity alone.
+- Use local role IDs on a single device. Leave room for A2A without requiring an enterprise identity provider.
 
-## 备选与不选
+## Alternatives considered
 
-| 备选 | 不选理由 |
+| Alternative | Reason for rejection |
 |---|---|
-| 全模型判断拓扑 | 无产品/论文证据支持"评分选拓扑"；规则可覆盖多数情况 |
-| 固定黑板/固定编排 | 小任务过度协调、大任务不够用 |
-| 领取式黑板作为默认 | 无产品默认证据；P2 仅用于均匀扇出批次 |
-| 自由多 Agent / 运行时辩论 | 约 15× 用量、协调失败率高、辩论有"由对转错"实证 |
-| 竞价/合同网 | 本地单用户没有市场，只有开销（Magentic Marketplace：首提案偏差 10–30×） |
-| 通用 Agent OS 内核 | 学术原型无生产验证；DSH 已有 loop/tool/session seam |
+| Model-only topology selection | The review found no product or research evidence supporting topology scores. Rules cover most cases |
+| Fixed blackboard or fixed orchestration | Excessive coordination on small tasks and insufficient coordination on large tasks |
+| Claim-based blackboard by default | No evidence for a product default. Restrict it to homogeneous P2 fan-out batches |
+| Free-form multi-agent execution or runtime debate | Roughly 15 times the usage, frequent coordination failures and evidence that debate can overturn correct answers |
+| Auctions or contract nets | Local single-user operation has no market. Magentic Marketplace reported a 10–30× first-proposal bias |
+| General agent OS kernel | Academic prototypes lacked production validation. DSH already supplies loop, tool and Session interfaces |
 
-## 后果与风险
+## Consequences and risks
 
-- 收益：项目变大时不被 Lead 上下文卡住；协作可并行、可解释；小任务保持简单。
-- 代价：新增协调策略层与审计；台账与上下文包需要维护；模式与调度器需要契约测试。
-- 风险：误判模式（缓解：D9 门槛 + 误升级率指标 + 人工覆盖）；拓扑抖动（迟滞）；选择器成为新瓶颈（规则化、毫秒级）；黑板数据膨胀（归档/删除）；台账腐烂（每日对账）。
+- Benefits. Large projects depend less on Lead context. Work can proceed in parallel with explainable decisions. Small tasks stay simple.
+- Cost. Maintain the coordination policy, audits, ledger and context packages. Test the mode and scheduler contract.
+- Risks. Use D9, incorrect escalation rates and human overrides to address misclassification. Apply hysteresis to prevent oscillation. Keep rule selection within milliseconds, archive or delete old blackboard data and reconcile the ledger daily.
 
-## 重议条件
+## Revisit conditions
 
-- 实测路由准确率 <60% 或误升级率 >20%，退回固定编排；
-- M2/M4 的 pass^k 相对 M1 无显著提升，保持 M0/M1 默认；
-- 上下文包组装开销超过任务时长 5%；
-- 出现更强的标准化协作协议（如 A2A）可直接复用。
+- Return to fixed orchestration if measured routing accuracy falls below 60% or incorrect escalation exceeds 20%.
+- Keep M0/M1 as defaults if M2/M4 show no significant pass^k improvement over M1.
+- Context assembly consumes more than 5% of task duration.
+- A stronger standardized collaboration protocol, such as A2A, becomes directly reusable.

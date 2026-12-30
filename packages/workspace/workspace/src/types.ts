@@ -15,6 +15,63 @@ import type { TypertResource } from '@deepseek-ai/dsh-typert-protocol'
  */
 export type WorkspaceId = Branded<'WorkspaceId'>
 
+/** Owner-only questions use a fixed, project-bound cut of the primary Session. */
+export interface SideTarget {
+  readonly workspaceId: WorkspaceId
+  readonly sessionId: SessionId
+}
+
+/** Identity of one independent question thread. */
+export type SideThreadId = Branded<'SideThreadId'>
+/** Identity of one explicit preview, invalidated on confirmation or cancellation. */
+export type SidePreviewId = Branded<'SidePreviewId'>
+
+/** Read-only views available to the side model. */
+export type SideSection = 'task' | 'decisions' | 'recent' | 'artifacts'
+
+/** Result of a bounded question. Failed attempts carry no model content. */
+export type SideOutcome = 'answer' | 'stopped' | 'timeout' | 'limit' | 'denied' | 'unavailable' | 'interrupted'
+
+/** Individual entries are ordered within the thread, never in the primary timeline. */
+export interface SideMessage {
+  readonly seq: number
+  readonly role: 'user' | 'assistant'
+  readonly content: string
+  readonly stale?: boolean
+  readonly promotedAt?: number
+  readonly outcome?: SideOutcome
+  readonly steps?: number
+  readonly inputTokens?: number
+  readonly outputTokens?: number
+}
+
+/** Only an owner-confirmed preview can cross the thread boundary. */
+export interface SidePreview {
+  readonly id: SidePreviewId
+  readonly seq: number
+  readonly note: string
+  readonly state: 'pending' | 'uncertain'
+}
+
+/** Owner display projection. Excludes the model transcript, raw snapshot and audit details. */
+export interface SideThreadView {
+  readonly id: SideThreadId
+  readonly title: string
+  readonly version: string
+  readonly createdAt: number
+  readonly baseEventSeq: number
+  readonly state: 'idle' | 'answering' | 'archived'
+  readonly seen: number
+  readonly messages: readonly SideMessage[]
+  readonly preview?: SidePreview
+}
+
+/** State transitions that cannot start a model request or deliver a note. */
+export type SideEdit =
+  | { readonly kind: 'archive' | 'delete'; readonly threadId: SideThreadId }
+  | { readonly kind: 'preview' | 'seen'; readonly threadId: SideThreadId; readonly seq: number }
+  | { readonly kind: 'cancel'; readonly threadId: SideThreadId; readonly previewId: SidePreviewId }
+
 export type { ProjectRouting } from './project-model.ts'
 
 /** Project-local goal identity. */
@@ -77,7 +134,45 @@ export interface ProjectRoomView {
   readonly removed: readonly SessionId[]
   /** Historical labels for delivered messages, never navigation or delivery targets. */
   readonly formerNames: Readonly<Record<string, string>>
+  /** Project artifacts currently shared into this room, pinned to their recorded version. */
+  readonly sharedFiles: readonly {
+    readonly position: number
+    readonly artifactId: ProjectArtifactId
+    readonly path: string
+    readonly version: number
+    readonly sha256: string
+    readonly bytes?: number
+    readonly status: ProjectArtifactStatus
+  }[]
 }
+
+/** A local peer has a workspace mailbox independent of the project Session. */
+export interface PeerSnapshot {
+  readonly agents: readonly {
+    readonly id: string
+    readonly name: string
+    readonly canReview?: boolean
+    readonly status: 'available' | 'idle' | 'busy' | 'offline'
+  }[]
+  readonly messages: readonly {
+    readonly id: string
+    readonly from: string
+    readonly to: string
+    readonly type: string
+    readonly at: number
+    readonly text: string
+    readonly correlationId: string
+    readonly reviewer?: string
+  }[]
+}
+
+/** Only the owner can register installed adapters or submit a task. */
+export type PeerCommand =
+  | { readonly kind: 'review-peer'; readonly peer: string; readonly reviewer: string; readonly text: string }
+  | { readonly kind: 'forward-peer'; readonly peer: string; readonly messageId: string }
+  | { readonly kind: 'register-peer'; readonly peer: string }
+  | { readonly kind: 'disconnect-peer'; readonly peer: string }
+  | { readonly kind: 'message-peer'; readonly peer: string; readonly text: string; readonly persistent: boolean }
 
 /** Project owner actions supported by the collaboration workbench. */
 export type ProjectTeamCommand =
@@ -106,6 +201,8 @@ export type ProjectTeamCommand =
   | { readonly kind: 'reply-message'; readonly leadId: SessionId; readonly seq: number; readonly text: string; readonly memberId?: SessionId }
   | { readonly kind: 'route-message'; readonly text: string }
   | { readonly kind: 'send-message'; readonly memberId: SessionId; readonly text: string }
+  | { readonly kind: 'share-file'; readonly artifactId: ProjectArtifactId }
+  | { readonly kind: 'unshare-file'; readonly artifactId: ProjectArtifactId }
 
 /** Outcome for a project-owner command. A pending task remains available on the board. */
 export type ProjectTeamCommandResult =

@@ -27,6 +27,8 @@ Desktop product events use the optional [product analytics service](../product-a
 <a id="use-this-package"></a>
 ## Use this package
 
+In PCS, each project role and fallback picker names its list after the field. Scroll the list to reach additional models without scrolling the editor.
+
 Saving credentials or a custom provider preserves the selected model. The user can select an available model from the composer.
 
 DeepSeek Account appears first and DeepSeek second in the provider list; third-party providers retain their directory order.
@@ -48,6 +50,8 @@ The editor shows **API key** and **Base URL** together when the route uses key a
 The editor uses redacted `CredentialInfo` to choose the saved-credential placeholder or environment detection, without displaying a credential-source label. Refreshing the snapshot updates an open editor without a separate probe. The hint never receives a credential value or changes field writability.
 
 ### Editing a provider
+
+Custom routes test the endpoint and listed IDs before saving. Changing the endpoint or protocol of a named credential requires a new key. A failed connection check leaves the previous settings intact. If the credential write fails after settings are saved, retry the key on the same card. Turn off project tiers to select models manually, including when the profile supplies tiers.
 
 A blank key field offers a saved credential when one is detected, with no status text below the input; otherwise it offers environment authentication. Redacted `credentials.describe` checks distinguish a detected environment reference, no detected variables, and an unconfirmed read. A missing-variable hint uses the warning color and names the first variable to configure. A detected environment reference uses green. Address configuration variables do not count as credentials. Hidden authentication references still participate in detection; a generic detected hint keeps their names hidden. Detection does not validate credentials, test a connection, or inspect provider-managed files such as AWS profiles and Google application-default credentials. A nonempty input shows no authentication status text. The page reads native variable names as well as named references, in batches of at most 64, and never reads their values into the Client.
 

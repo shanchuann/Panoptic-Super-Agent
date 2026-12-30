@@ -3,7 +3,19 @@
 import { DatabaseSync } from 'node:sqlite'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace'
-import type { MemoryId, MemoryRecord } from './schema.ts'
+import { visibleFact, type MemoryId, type MemoryRecord } from './schema.ts'
+
+/** One ranked search candidate before the service applies weight and share rules. */
+export interface MemoryIndexHit {
+  /** Matching fact identity. */
+  readonly id: MemoryId
+  /** Whether the matched record is pinned. */
+  readonly pinned: boolean
+  /** FTS5 rank or zero for literal matches; lower values rank earlier. */
+  readonly score: number
+  /** Record timestamp used for recency tie-breaking. */
+  readonly stamp: number
+}
 
 /** Rebuild from the validated facts on the first search after a write. */
 export class MemoryIndex {
@@ -22,10 +34,22 @@ export class MemoryIndex {
    * @param records - Current validated facts from the domain.
    * @param project - Workspace authorized by the Host.
    * @param query - Literal user text.
-   * @param limit - Configured result bound.
-   * @returns Candidate identities in display order.
+   * @param limit - Configured result bound; a negative value returns every candidate.
+   * @returns Candidate identities in legacy display order.
    */
   search(records: Iterable<[MemoryId, MemoryRecord]>, project: WorkspaceId, query: string, limit: number): MemoryId[] {
+    return this.searchRanked(records, project, query, limit).map(hit => hit.id)
+  }
+
+  /**
+   * Return candidate identities with their raw search rank so callers can rerank by weight.
+   * @param records - Current validated facts from the domain.
+   * @param project - Workspace authorized by the Host.
+   * @param query - Literal user text.
+   * @param limit - Result bound; a negative value returns every candidate.
+   * @returns Candidates in legacy display order with the fields needed for reranking.
+   */
+  searchRanked(records: Iterable<[MemoryId, MemoryRecord]>, project: WorkspaceId, query: string, limit: number): MemoryIndexHit[] {
     if (this.project !== project) this.clear()
     const db = this.db ??= this.rebuild(records, project)
     this.project = project
@@ -43,10 +67,16 @@ export class MemoryIndex {
       const clause = literals.map(() => 'instr(summary, ?) > 0').join(' OR ')
       paths.push('SELECT id, pinned, stamp, 0 AS score FROM facts WHERE ' + clause)
     }
-    const rows = db.prepare('SELECT id FROM (' + paths.join(' UNION ALL ') + ')'
-      + ' GROUP BY id ORDER BY pinned DESC, min(score), stamp DESC, id LIMIT ?')
-      .all(...match ? [match] : [], ...literals, limit)
-    return rows.map(row => brandString<MemoryId>(String(row.id)))
+    const bound = limit < 0 ? -1 : limit
+    const rows = db.prepare('SELECT id, MAX(pinned) AS pinned, MIN(score) AS score, MAX(stamp) AS stamp FROM ('
+      + paths.join(' UNION ALL ') + ') GROUP BY id ORDER BY pinned DESC, score, stamp DESC, id LIMIT ?')
+      .all(...match ? [match] : [], ...literals, bound)
+    return rows.map(row => ({
+      id: brandString<MemoryId>(String(row.id)),
+      pinned: Number(row.pinned) !== 0,
+      score: Number(row.score),
+      stamp: Number(row.stamp),
+    }))
   }
 
   private rebuild(records: Iterable<[MemoryId, MemoryRecord]>, project: WorkspaceId): DatabaseSync {
@@ -55,7 +85,7 @@ export class MemoryIndex {
       db.exec("CREATE VIRTUAL TABLE facts USING fts5(id UNINDEXED, summary, pinned UNINDEXED, stamp UNINDEXED, tokenize='trigram')")
       const insert = db.prepare('INSERT INTO facts VALUES (?, ?, ?, ?)')
       for (const [id, record] of records) {
-        if (record.state === 'active' && record.project === project) {
+        if (record.state === 'active' && record.project === project && visibleFact(record)) {
           insert.run(id, record.summary.normalize('NFKC').toLowerCase(), Number(record.pinned), record.at)
         }
       }

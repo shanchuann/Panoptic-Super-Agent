@@ -49,20 +49,26 @@ export function PlanReviewPanel({ pending, review, t, renderSlot }: PlanReviewPa
     settle(() => pending.answer({ answers: [{ id: review.id, selected: [label] }] }), pending.snapshot().channel === 'rpc')
   }
   const refusal = review.id.startsWith('project-plan-') ? review.decline : undefined
+  const display = useMemo(() => {
+    if (review.project === undefined) return review
+    const title = t('plan.projectTitle', { revision: review.project.revision })
+    const deadline = t('plan.projectDeadline', { deadline: new Date(review.project.expiresAt).toISOString() })
+    return { ...review, question: t('plan.projectQuestion'), plan: ['# ' + title, deadline, review.plan].join('\n\n') }
+  }, [review, t])
   const summary = useMemo(() => {
-    const title = extractMarkdownPlainText(review.plan, { mode: 'first-line' })
-    const description = extractMarkdownPlainText(review.plan, { mode: 'first-paragraph' })
+    const title = extractMarkdownPlainText(display.plan, { mode: 'first-line' })
+    const description = extractMarkdownPlainText(display.plan, { mode: 'first-paragraph' })
     return { title, description: description === title ? '' : description }
-  }, [review.plan])
+  }, [display.plan])
 
   return (
     <div className={css.frame} data-plan-review-key={pending.key}>
-      <section className={css.card} aria-label={review.question} aria-busy={busy}>
+      <section className={css.card} aria-label={display.question} aria-busy={busy}>
         <div className={css.strip}>
           <StateDot state={busy ? 'ongoing' : 'warning'} />
           {t('plan.header')}
           <div className={css.previewActions}>
-            {renderSlot('conversation.plan-review.actions', { review, requestKey: pending.key })}
+            {renderSlot('conversation.plan-review.actions', { review: display, requestKey: pending.key })}
           </div>
         </div>
         <div className={css.summary}>

@@ -28,9 +28,12 @@ import { SessionHistoryController } from './history.ts'
 import { SessionFileReferences } from './file-references.ts'
 import { ApiSessionList } from './list.ts'
 import { buildModelCatalog, hasProviderApiKey } from './catalog.ts'
+import { ProjectTransferController } from './project-transfer.ts'
+import { ProjectSideController } from './project-side.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
 import { ArchivedSessionGate } from './archived-session-gate.ts'
+import { installProjectModels } from './project-models.ts'
 import { workbenchRecords } from './project-workbench.ts'
 import type {
   ModelCatalog,
@@ -55,6 +58,8 @@ import type {
   SessionOpenWorkspacePathRequest,
   SessionOpenWorkspacePathValue,
   SessionPage,
+  ProjectArtifactRequest,
+  ProjectArtifactValue,
   SessionPageRequest,
   RouterActionRequest,
   SessionPromptRequest,
@@ -75,6 +80,8 @@ import type {
 export type * from './types.ts'
 export { ApiSessionNotFound } from './agent.ts'
 export { SessionFileReferences } from './file-references.ts'
+export { ProjectTransferController } from './project-transfer.ts'
+export { ProjectSideController } from './project-side.ts'
 export { SessionSkillCatalog } from './skill-catalog.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -118,10 +125,18 @@ export interface Config {
   readonly nativeOpen?: boolean
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /** Maximum UTF-8 bytes in one locally retrieved text version. */
+  readonly artifactTextMaxBytes?: number
+  /** Maximum UTF-8 bytes of a complete local project history file. */
+  readonly projectHistoryMaxBytes?: number
 }
 
 /** Deployment policy after schema defaults have been applied. */
-type ResolvedConfig = Config & { readonly listWorkSliceMs: number }
+type ResolvedConfig = Config & {
+  readonly listWorkSliceMs: number
+  readonly artifactTextMaxBytes: number
+  readonly projectHistoryMaxBytes: number
+}
 
 /** Host integrations replaceable by direct unit tests. */
 export interface SessionControllerInternals {
@@ -157,6 +172,8 @@ export class SessionController extends TypertRemoteService {
   static Config: z<Config, ResolvedConfig> = z.object({
     nativeOpen: z.boolean(),
     listWorkSliceMs: z.natural().min(1).default(16),
+    artifactTextMaxBytes: z.natural().min(1).default(1024 * 1024),
+    projectHistoryMaxBytes: z.natural().min(1).default(4 * 1024 * 1024),
   })
 
   private agents!: ApiSessionAgentController
@@ -170,6 +187,8 @@ export class SessionController extends TypertRemoteService {
   private readonly revealPath: (path: string, signal: AbortSignal) => Promise<void>
   private readonly canOpenPath: () => boolean
   private readonly listWorkSliceMs: number
+  private readonly artifactTextMaxBytes: number
+  private readonly projectHistoryMaxBytes: number
   private readonly promotions = new Set<Promise<void>>()
 
   /**
@@ -179,7 +198,10 @@ export class SessionController extends TypertRemoteService {
    */
   constructor(ctx: Context, config: Config, internals: SessionControllerInternals = {}) {
     super(ctx, 'sessionController', { namespace: 'session' })
-    this.listWorkSliceMs = SessionController.Config(config).listWorkSliceMs
+    const policy = SessionController.Config(config)
+    this.listWorkSliceMs = policy.listWorkSliceMs
+    this.artifactTextMaxBytes = policy.artifactTextMaxBytes
+    this.projectHistoryMaxBytes = policy.projectHistoryMaxBytes
     this.fileApplications = internals.fileApplications ?? nativeFileApplications
     this.openFileApplication = internals.openFileApplication ?? openNativeFileApplication
     this.openPath = internals.openPath ?? openNativeAssociatedPath
@@ -200,6 +222,7 @@ export class SessionController extends TypertRemoteService {
       return result.agent
     }), 'session-controller: file-upload Agent resolver')
     this.commands.router.install()
+    installProjectModels(ctx)
     this.controlState = new SessionControlController(ctx)
     // Registered before history so reverse-order teardown closes every
     // follower before waiting for already-admitted promotions.
@@ -212,19 +235,23 @@ export class SessionController extends TypertRemoteService {
     ctx.plugin(SessionFileReferences)
     ctx.plugin(SessionMediaReferences)
     ctx.plugin(SessionSkillCatalog)
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Partial compositions may omit projects or side threads.
+    if (ctx.get('workspaceRegistry')?.projects?.side?.enabled) ctx.plugin(ProjectSideController)
+    ctx.plugin(ProjectTransferController, { maxBytes: this.projectHistoryMaxBytes, maxTextBytes: this.artifactTextMaxBytes })
     // An archived Session, or a subagent descendant of one, runs no model step
     // until it is restored; what it still runs is stopped by the owners that
     // answer the Workspace registry's archive-admission events.
     ctx.plugin(ArchivedSessionGate)
 
+    ctx.on('session/hidden', (id) => { ctx.emit('api-session/removed', id) })
     ctx.on('session/created', (session) => {
-      ctx.emit('api-session/added', this.listState.summaryFor(session))
+      if (!ctx.bail('session/is-hidden', session.id)) ctx.emit('api-session/added', this.listState.summaryFor(session))
     })
     ctx.on('session/disposed', (session) => {
       ctx.emit('api-session/removed', session.id)
     })
     const publishAgentAvailability = ({ agent }: { agent: Agent }): undefined => {
-      if (ctx.sessions.get(agent.id) === agent.session) {
+      if (!ctx.bail('session/is-hidden', agent.id) && ctx.sessions.get(agent.id) === agent.session) {
         ctx.emit('api-session/added', this.listState.summaryFor(agent.session))
       }
     }
@@ -291,14 +318,16 @@ export class SessionController extends TypertRemoteService {
     }
     const members = new Set(record.audit.flatMap(row => row.action === 'team-permission.selected'
       && row.sessionId === record.sessionId && row.target !== record.sessionId ? [row.target] : []))
-    return workbenchRecords(record, {
+    // oxlint-disable-next-line typescript/no-unnecessary-condition -- Partial registries may omit peers.
+    const peers = this.ctx.workspaceRegistry.peers?.read(workspaceId)
+    return { ...peers === undefined ? {} : { peers }, ...workbenchRecords(record, {
       ...localAgents === undefined ? {} : { localAgents },
       defaultPermission: projects.teamPermission(workspaceId),
       memberPermissions: Object.fromEntries([...members].map(member => [
         member, projects.teamPermission(workspaceId, brandString<SessionId>(member)),
       ])),
       limits: identity.limits,
-    })
+    }) }
   }
   /**
    * Apply an owner choice to a routed task. Never approves a tool or changes a preset.
@@ -308,8 +337,7 @@ export class SessionController extends TypertRemoteService {
   @Remote('routerAction')
   async routerAction(request: RouterActionRequest, signal: AbortSignal): Promise<void> {
     signal.throwIfAborted()
-    const principal = principalOf(this.ctx.invocation)
-    if (principal !== undefined && principal.kind !== 'owner') {
+    if (principalOf(this.ctx.invocation) !== undefined) {
       throw new RemoteError('remote-access/denied', 'Only the project owner may decide.', {
         action: 'session/routerAction', reason: 'owner-required',
       })
@@ -331,8 +359,7 @@ export class SessionController extends TypertRemoteService {
   @Remote('setWorkbenchPermission')
   async setWorkbenchPermission(request: SessionWorkbenchPermissionRequest, signal: AbortSignal): Promise<ProjectTeamPermission> {
     signal.throwIfAborted()
-    const principal = principalOf(this.ctx.invocation)
-    if (principal !== undefined && principal.kind !== 'owner') {
+    if (principalOf(this.ctx.invocation) !== undefined) {
       throw new RemoteError('remote-access/denied', 'Only the project owner can select member permissions', {
         action: 'session/setWorkbenchPermission', reason: 'owner-required',
       })
@@ -398,7 +425,7 @@ export class SessionController extends TypertRemoteService {
   @Remote('list')
   async list(_request: SessionListRequest, signal: AbortSignal): Promise<SessionListValue> {
     const items = await this.listState.list(signal)
-    return { items: items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })) }
+    return { items: items.filter(item => this.canRead(item.sessionId)) }
   }
 
   /**
@@ -412,7 +439,11 @@ export class SessionController extends TypertRemoteService {
   @Remote('search')
   async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue> {
     const result = await this.listState.search(request.query, signal)
-    return { ...result, items: result.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })) }
+    return { ...result, items: result.items.filter(item => this.canRead(item.sessionId)) }
+  }
+
+  private canRead(id: SessionId): boolean {
+    return !this.ctx.bail('session/is-hidden', id) && this.ctx.remoteAccess.allows({ kind: 'session', id })
   }
 
   /**
@@ -564,6 +595,9 @@ export class SessionController extends TypertRemoteService {
    */
   @Remote('fork')
   async fork(request: SessionForkRequest): Promise<SessionForkValue> {
+    if (this.ctx.bail('session/is-hidden', request.sessionId)) {
+      throw new RemoteError('session/not-found', 'Session not found', { sessionId: request.sessionId })
+    }
     if (request.allowMigration === false && this.ctx.sessions.get(request.sessionId) === undefined) {
       const stored = await this.ctx.get('sessionPersistence')?.stat(request.sessionId)
       if (stored?.formatStatus === 'migration-required' && this.ctx.sessions.get(request.sessionId) === undefined) {
@@ -639,6 +673,33 @@ export class SessionController extends TypertRemoteService {
   }
 
   /**
+   * Read a recorded text write for a local owner's project without resuming the Session.
+   * @param request - Workspace and artifact version to check.
+   * @param signal - Cancel the lookup when its view closes.
+   * @returns Verified text, or the same unavailable result for all inaccessible versions.
+   */
+  @Remote('projectArtifact')
+  async projectArtifact(request: ProjectArtifactRequest, signal: AbortSignal): Promise<ProjectArtifactValue> {
+    signal.throwIfAborted()
+    if (principalOf(this.ctx.invocation) !== undefined) return { kind: 'unavailable' }
+    return this.history.projectArtifact(request, signal, this.artifactTextMaxBytes)
+  }
+
+  /**
+   * Check a saved report and a later complete file read under the same Session observation.
+   * @param request - Exact project version.
+   * @param receipt - Inspection chosen by the task verification in this project.
+   * @param signal - Owner request lifetime.
+   * @returns Whether both receipts resolve to the same text.
+   */
+  async checkProjectReport(request: ProjectArtifactRequest, receipt: { seq: number; sha256: string },
+    signal: AbortSignal): Promise<boolean> {
+    if (principalOf(this.ctx.invocation) !== undefined) return false
+    const version = await this.history.projectArtifact(request, signal, this.artifactTextMaxBytes, receipt)
+    return version.kind === 'ready'
+  }
+
+  /**
    * Read one cold-safe, message-aligned Session history page.
    * @param request - durable address, backward cursor, and page budget.
    * @param signal - cancellation for persistence reads.
@@ -675,10 +736,12 @@ export class SessionController extends TypertRemoteService {
     }
     try {
       signal.throwIfAborted()
+      if (this.ctx.bail('session/is-hidden', sessionId)) return null
       const live = this.liveProjections(sessionId)
       if (live !== undefined) return live
       const stored = await this.ctx.get('sessionPersistence')?.stat(sessionId, { signal })
       signal.throwIfAborted()
+      if (this.ctx.bail('session/is-hidden', sessionId)) return null
       const attached = this.liveProjections(sessionId)
       if (attached !== undefined) return attached
       if (stored === undefined) return null
@@ -687,6 +750,7 @@ export class SessionController extends TypertRemoteService {
         return { kind: 'migration-required', values: { ...cached?.values } as SessionProjectionValues }
       }
       using observation = await this.ctx.sessionQuery.observeSession(sessionId, { signal })
+      if (this.ctx.bail('session/is-hidden', sessionId)) return null
       const projections = observation.projections
       if (projections === undefined) {
         throw new RemoteError('session/projections-unavailable', 'Session projections are unavailable', {})
@@ -694,7 +758,7 @@ export class SessionController extends TypertRemoteService {
       return { kind: 'sequenced', asOfSeq: projections.asOfSeq, values: projections.values as SessionProjectionValues }
     } catch (error: unknown) {
       if (error instanceof SessionQueryError && error.code === 'SESSION_QUERY_SESSION_NOT_FOUND') {
-        return this.liveProjections(sessionId) ?? null
+        return this.ctx.bail('session/is-hidden', sessionId) ? null : this.liveProjections(sessionId) ?? null
       }
       if (signal.aborted || (error instanceof SessionQueryError && error.code === 'SESSION_QUERY_ABORTED')) {
         throw new RemoteError('gateway/cancelled', 'Session projection read was cancelled', {}, { cause: error })
@@ -724,12 +788,12 @@ export class SessionController extends TypertRemoteService {
       switch (frame.type) {
         case 'baseline': {
           const projections = Object.fromEntries(Object.entries(frame.value.projections)
-            .filter(([sessionId]) => this.ctx.remoteAccess.allows({ kind: 'session', id: sessionId as SessionId })))
+            .filter(([sessionId]) => this.canRead(sessionId as SessionId)))
           yield { type: 'baseline', value: { ...frame.value, projections } }
           break
         }
         case 'projection':
-          if (this.ctx.remoteAccess.allows({ kind: 'session', id: frame.sessionId })) yield frame
+          if (this.canRead(frame.sessionId)) yield frame
           break
         /* v8 ignore next -- closed control-frame union. */
         default:

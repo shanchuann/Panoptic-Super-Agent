@@ -102,3 +102,11 @@ L0 内核     Agent 循环 ， 会话事件 ， 工具执行契约 ， 组装钩
 - 内核冻结与 DSH 插件体系（[06-repo-seams](../research/06-repo-seams.md)）一致；
 - 升级证据与 ADR-0006 D9、metrics §8 一致；
 - 任务：[X-001](../tasks/X-001.md) 承接本文件。
+## 8. X-001 演练落地
+
+- 演练脚本：`scripts/x-001-evolvability-drill.ts`；seam 演练实现：`scripts/x-001-seam-drills.ts`；演练夹具：`scripts/drill/providers/`（模型、工具、沙箱 provider 与沙箱 runner）；复跑测试：`scripts/x-001-evolvability-drill.spec.ts`；JSON 报告：`scripts/evidence/x-001-report.json`（`--at` 固定 `generatedAt`，`--out` 指定输出路径）。运行方式与字段说明见 [cookbook](../../docs/cookbook/evolvability-drill.md)。
+- 已覆盖：模型 provider 脚本替换（仅改配置字段 `modelProvider.script`，真实 `@deepseek-ai/dsh-llm` 运行时与路由不变）；工具 provider 替换（两个 Cordis 插件先后挂载到未改动的 `@deepseek-ai/dsh-tools` 注册表，覆盖目录、`ctx.tools.execute` 执行与 `tools/pre-execute` 拒绝路径，注册表源码 SHA-256 不变）；沙箱 provider 替换（真实 `LocalSandboxProvider` 与替换 `SandboxProvider` 分别挂载在未改动的 `SandboxPwshExecutor` 消费者下，真实 pwsh 子进程执行并回传 provider 声明的 enforcement，沙箱服务与消费者源码 SHA-256 不变）；记忆后端替换（同一批十三条事实在 JSON 后端写入、`exportFacts` 导出后重建到 SQLite 后端，Recall@8 掉点 ≤5pp，固定状态往返一致，内存服务源码 SHA-256 不变，默认配置自动注入保持关闭）；项目/记忆旧数据回读、升级写入与备份恢复回退（裸 v1 项目记录且无操作账本、仅含必填字段的旧记忆事实、缺少后续字段的 workspace 全局状态）；旧版导出包接受与拒绝（当前 v1 元数据归档与最小旧版 v1 归档均被导入；`pcs.project-history` v1 可导出、解码并导入；`version: 2` 信封与旧格式名均以 `ProjectCommandError` 原因 `invalid-history` 明确拒绝，且被拒目标保持为空）。
+- 升级流程：先补 seam 契约与测试；快照持久数据到实时根目录之外；运行演练与 seam 测试；开关后应用 provider 或数据变更并观察；验证升级后回读；将本次 JSON 报告与快照校验值留档。
+- 回滚步骤：关闭开关、停止进程、用升级前快照覆盖实时根目录、重新运行旧数据回读检查。禁止原地混合新旧代数据。
+- 未覆盖 seam（报告 `uncoveredSeams` 同步列出）：coordination strategy（产品尚无 strategy provider/mode registry seam）；新 MCP server 演练（工具 provider 替换已覆盖，但演练未接入离线 MCP client/transport 夹具）；远程控制配对与审计（尚无已鉴权配对 Host 服务作为产品 seam）；录制会话回放与 pass^k A/B（快照回放属于独立 `vitest.snapshot.config.ts` 配置，尚无可重复 pass^k/A/B runner，确定性回放不构成真实 pass^k 证据，故不伪造）；已发布代的 schema 版本升级迁移（已覆盖旧 v1 数据回读，但当前没有已发布代或 schema 版本升级可迁移）。
+- 迁移报告：每次升级将对应 `x-001-report.json` 或 seam 报告与数据快照校验值保存到证据目录。

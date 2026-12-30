@@ -4,7 +4,7 @@ import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/t
 import { errorChain, type GenerateOptions } from '@deepseek-ai/dsh-llm'
 import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { SubprocessHandle } from '@deepseek-ai/dsh-subprocess'
@@ -288,6 +288,77 @@ it('loads the roster on entry, reveals the room once and expands the sidebar on 
   await capture('room-exit-zh')
 }, 90_000)
 
+it('discards a delayed roster when the owner promptly exits and reopens the room', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const registry = host.ctx.workspaceRegistry
+  const workspace = await registry.create(host.workspaceCwd, '交接记录')
+  await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const folder = join(host.harnessHome, 'peers')
+  await mkdir(folder, { recursive: true })
+  const register = (name: string) => writeFile(join(folder, 'mcp.json'), JSON.stringify([{
+    id: 'mcp-reference', name, url: 'http://127.0.0.1:8131/query', tool: 'search', argument: 'text',
+  }]))
+  await register('上次登记')
+  const read = registry.roomAgents.bind(registry)
+  const release = Promise.withResolvers<undefined>()
+  let pending: AbortSignal | undefined
+  const records = vi.spyOn(host.ctx.sessionController, 'workbenchRecords')
+  const agents = vi.spyOn(registry, 'roomAgents').mockImplementationOnce(async (id, signal) => {
+    const roster = await read(id, signal)
+    pending = signal
+    await release.promise
+    return roster
+  })
+  onTestFinished(async () => {
+    release.resolve(undefined)
+    await Promise.allSettled(agents.mock.results.flatMap(result => result.type === 'return' ? [result.value] : []))
+    agents.mockRestore()
+    records.mockRestore()
+  })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1024, height: 860 }, reducedMotion: 'reduce' })
+  page.setDefaultTimeout(12_000)
+  const issues: string[] = []
+  page.on('pageerror', error => issues.push(error.message))
+  page.on('console', (message) => { if (['warning', 'error'].includes(message.type())) issues.push(message.text()) })
+  await page.goto(host.authenticatedUrl)
+  const open = page.getByRole('button', { name: '协作工作台', exact: true })
+  const exit = page.getByRole('button', { name: '退出', exact: true })
+  const folded = page.locator('[data-pcs-frame][data-sidebar-collapsed]')
+  await open.waitFor()
+  expect(agents).not.toHaveBeenCalled()
+  await open.press('Enter')
+  await folded.waitFor()
+  await expect.poll(() => pending?.aborted).toBe(false)
+  await exit.press('Enter')
+  await open.waitFor()
+  await folded.waitFor({ state: 'detached' })
+  await expect.poll(() => pending?.aborted).toBe(true)
+  await register('本次登记')
+  await open.press('Enter')
+  const active = page.getByText('本次登记', { exact: true })
+  await active.waitFor()
+  await folded.waitFor()
+  const count = records.mock.calls.length
+  release.resolve(undefined)
+  await expect(agents.mock.results[0]?.value).resolves.toMatchObject([{ name: '上次登记' }])
+  await expect.poll(() => records.mock.calls.length, { timeout: 8_000 }).toBeGreaterThan(count)
+  expect(agents).toHaveBeenCalledTimes(2)
+  expect(await active.isVisible()).toBe(true)
+  expect(await page.getByText('上次登记', { exact: true }).count()).toBe(0)
+  const evidence = process.env.PCS_ROOM_EVIDENCE
+  if (evidence) {
+    await mkdir(evidence, { recursive: true })
+    await page.screenshot({ path: join(evidence, 'room-reopened-zh-1024.png') })
+  }
+  await exit.press('Enter')
+  await open.waitFor()
+  await folded.waitFor({ state: 'detached' })
+  expect(issues).toEqual([])
+}, 60_000)
+
 it('keeps room replies, mentions, filters and local membership separate from project delivery', async () => {
   const host = await launchWebScaffold({ ...workbenchOptions, extraOverlayPath: [...workbenchOptions.extraOverlayPath,
     fileURLToPath(new URL('../../../packages/bundle/web-app/pcs-team.patch.yml', import.meta.url)),
@@ -359,6 +430,18 @@ it('keeps room replies, mentions, filters and local membership separate from pro
     const box = element.getBoundingClientRect()
     return box.top >= field.top && box.bottom <= field.bottom
   })).toBe(true)
+  const mentionPicker = dialog.getByRole('combobox', { name: 'Mention a member', exact: true })
+  await mentionPicker.press('ArrowDown')
+  const memberOptions = dialog.getByRole('listbox', { name: 'Mention a member', exact: true })
+  await expect.poll(() => mentionPicker.getAttribute('aria-expanded')).toBe('true')
+  expect(await dialog.getByRole('listbox').ariaSnapshot()).toContain('listbox "Mention a member"')
+  await memberOptions.waitFor()
+  expect(await memberOptions.getAttribute('data-menu-material')).toBe('translucent')
+  await expect.poll(() => memberOptions.evaluate(list => list.contains(document.activeElement))).toBe(true)
+  await page.keyboard.press('Escape')
+  await memberOptions.waitFor({ state: 'hidden' })
+  expect(await mentionPicker.evaluate(element => element === document.activeElement)).toBe(true)
+  expect(await replyBox.inputValue()).toBe(note)
   await chooseOption(dialog, 'Mention a member', 'writer')
   await dialog.getByRole('button', { name: 'Post reply' }).press('Enter')
   await dialog.getByRole('listitem').getByText(note, { exact: true }).waitFor()
@@ -719,11 +802,8 @@ it('lets a project owner create native members and assign a mapped task from the
   await composer.pressSequentially('Verify the appendices too.')
   await composer.press('Enter')
   await vi.waitFor(() => {
-    expect(lead.session.snapshotEvents()).toContainEqual(expect.objectContaining({
-      type: 'team/message/queued', data: expect.objectContaining({
-        message: expect.objectContaining({ targetId: reviewerSession }),
-      }),
-    }))
+    expect(lead.session.snapshotEvents().some(event =>
+      event.type === 'team/message/queued' && event.data.message.targetId === reviewerSession)).toBe(true)
   })
   await workbench.getByRole('tab', { name: 'Tasks and activity', exact: true }).click()
   const feed = workbench.getByRole('region', { name: 'Collaboration feed' })
@@ -761,9 +841,9 @@ it('lets a project owner create native members and assign a mapped task from the
     await chat.getByRole('heading', { name: 'Team chat' }).scrollIntoViewIfNeeded()
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.screenshot({ animations: 'disabled', path: join(evidence, 'workbench-team-chat.png') })
-    await page.evaluate(() => document.body.setAttribute('data-ds-dark-theme', ''))
+    await page.evaluate(() => { document.body.setAttribute('data-ds-dark-theme', '') })
     await page.screenshot({ animations: 'disabled', path: join(evidence, 'workbench-team-chat-dark.png') })
-    await page.evaluate(() => document.body.removeAttribute('data-ds-dark-theme'))
+    await page.evaluate(() => { document.body.removeAttribute('data-ds-dark-theme') })
   }
   await workbench.getByRole('tab', { name: 'Tasks and activity' }).click()
   await expect.poll(async () => {
@@ -907,9 +987,8 @@ it('shows a project task from the enabled Host team projection', async () => {
   }, new AbortController().signal)
   await lead.whenIdle()
   expect(projects.listTasks(workspace.id).find(task => task.id === parent.id)?.status).toBe('cancelled')
-  expect(lead.session.snapshotEvents()).toContainEqual(expect.objectContaining({
-    type: 'approval/decided', data: expect.objectContaining({ outcome: 'allowed-once' }),
-  }))
+  expect(lead.session.snapshotEvents().some(event =>
+    event.type === 'approval/decided' && event.data.outcome === 'allowed-once')).toBe(true)
   expect(host.ctx.agents.get(member.id)).toBeUndefined()
   expect(projects.readProject(workspace.id)?.runs).toMatchObject([{ id: child?.runId, status: 'cancelled', reason: 'cancelled' }])
   expect(projects.listTasks(workspace.id).find(task => task.id === child?.id)?.teamTask?.closeReason).toBe('cancelled')
@@ -1072,7 +1151,82 @@ it('applies confirmed member permissions while preserving Run attribution', asyn
   }
 })
 
-it('records a member write under the assigned Run and reconciles the Run after restart', async () => {
+async function assignLedgerReview(first: Awaited<ReturnType<typeof launchWebScaffold>>, adapter: MockAdapter,
+  provider: string, signal: AbortSignal) {
+  first.ctx.effect(() => first.ctx.llm.registerAdapter([provider], adapter))
+  await first.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
+  const workspace = await first.ctx.workspaceRegistry.create(first.workspaceCwd, 'Recover team review')
+  const { sessionId } = await first.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const lead = first.ctx.agents.get(sessionId)
+  if (lead === undefined) throw new Error('The project conversation did not start its Lead.')
+  const leadReplies = new MockAdapter([textResponse('I will wait for the review.')])
+  const memberStream = adapter.stream.bind(adapter)
+  vi.spyOn(adapter, 'stream').mockImplementation(options => options.sessionId === lead.id
+    ? leadReplies.stream(options) : memberStream(options))
+  const { projects } = first.ctx.workspaceRegistry
+  await projects.plan(workspace.id, {
+    goal: 'Record the review', constraints: [], steps: [
+      { title: 'Review the ledger', acceptance: 'Save the review file' },
+      { title: 'Publish the review', acceptance: 'Include a source reference' },
+    ],
+  }, 1, { commandId: 'workbench-recovery-plan', actor: sessionId, correlationId: sessionId })
+  const parent = projects.listTasks(workspace.id)[0]
+  if (parent === undefined) throw new Error('The plan has no parent task.')
+  const task = await first.ctx.agentTeams.createTask(lead, {
+    subject: 'Save the ledger review', description: 'Write review.txt in the project.', parentTaskId: parent.id,
+  })
+  const initial = first.whenTurnSettled()
+  const { member } = await first.ctx.agentTeams.spawnTeammate(lead, {
+    name: 'reviewer', description: 'Review the project ledger', prompt: [{ type: 'text', text: 'Wait for assignment.' }],
+    context: 'fresh', provider: 'spawn', signal,
+  })
+  expect(await initial).toBe(member.id)
+  await first.ctx.agentTeams.updateTask(lead, {
+    taskId: task.id, action: 'reassign', expectedRevision: task.revision, owner: member.name,
+  })
+  return { workspace, sessionId, lead, projects, member }
+}
+
+it('continues two granted writes and asks once for a different member file', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const signal = new AbortController().signal
+  const adapter = new MockAdapter([
+    textResponse('Ready for an assignment.'),
+    toolCallResponse('review-draft', 'write', { file_path: 'review.txt', content: 'draft' }),
+    toolCallResponse('review-final', 'write', { file_path: './review.txt', content: 'final' }),
+    toolCallResponse('other-file', 'write', { file_path: 'unapproved.txt', content: 'blocked' }),
+    textResponse('Saved the review only.'),
+  ])
+  const { projects, workspace, lead, member } = await assignLedgerReview(host, adapter, 'member-grant-scope', signal)
+  const run = projects.readProject(workspace.id)?.runs.find(item => item.sessionId === member.id)
+  if (!run) throw new Error('Expected the assigned Run')
+  const file = 'review.txt'
+  await host.ctx.sessionController.grantWorkbenchWrite({ workspaceId: workspace.id, runId: run.id, path: file }, signal)
+  const requests: string[] = []
+  host.ctx.effect(() => host.ctx.on('approval/request', (request, next) => {
+    if (request.agent.id !== member.id) return next()
+    requests.push(request.callId ?? '')
+    return Promise.resolve('rejected' as const)
+  }, { prepend: true }))
+  const done = host.whenTurnSettled(undefined, member.id)
+  await host.ctx.agentTeams.sendMessage(lead, {
+    target: member.name, content: [{ type: 'text', text: 'Save the draft and its revision.' }], signal,
+  })
+  expect(await done).toBe(member.id)
+  expect(requests).toEqual(['other-file'])
+  expect(await readFile(join(host.workspaceCwd, file), 'utf8')).toBe('final')
+  await expect(stat(join(host.workspaceCwd, 'unapproved.txt'))).rejects.toMatchObject({ code: 'ENOENT' })
+  const state = projects.readProject(workspace.id)
+  expect(state?.operations).toMatchObject(['review-draft', 'review-final'].map(callId => ({
+    callId, tool: 'write', state: 'committed', runId: run.id, teamActor: { sessionId: member.id, role: 'member' },
+  })))
+  expect(state?.audit.filter(row => row.action === 'team-write.granted')).toHaveLength(1)
+  expect(state?.audit).toContainEqual(expect.objectContaining({ action: 'approval.decided', to: 'rejected', target: run.id }))
+  expect(projects.pending(workspace.id)).toEqual([])
+}, 90_000)
+
+it.each(['en', 'zh'])('records a member write under the assigned Run and reconciles the Run after restart (%s)', async (locale) => {
   const root = await mkdtemp(join(tmpdir(), 'pcs-team-recovery-'))
   const world = { workspaceCwd: join(root, 'workspace'), persistenceRoot: join(root, 'sessions') }
   let host: Awaited<ReturnType<typeof launchWebScaffold>> | undefined
@@ -1095,51 +1249,29 @@ it('records a member write under the assigned Run and reconciles the Run after r
     host = await launchWebScaffold({ ...workbenchOptions, world,
       extraOverlayPath: [...workbenchOptions.extraOverlayPath, approvalOverlay] })
     const first = host
-    first.ctx.effect(() => first.ctx.llm.registerAdapter([provider], adapter))
-    await first.ctx.agentDefaultModel.saveSelection({ provider, model: 'scripted' })
-    const workspace = await first.ctx.workspaceRegistry.create(world.workspaceCwd, 'Recover team review')
-    const { sessionId } = await first.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
-    const lead = first.ctx.agents.get(sessionId)
-    if (lead === undefined) throw new Error('The project conversation did not start its Lead.')
-    const leadReplies = new MockAdapter([textResponse('I will wait for the review.')])
-    const memberStream = adapter.stream.bind(adapter)
-    vi.spyOn(adapter, 'stream').mockImplementation(options => options.sessionId === lead.id
-      ? leadReplies.stream(options) : memberStream(options))
-    const { projects } = first.ctx.workspaceRegistry
-    await projects.plan(workspace.id, {
-      goal: 'Record the review', constraints: [], steps: [
-        { title: 'Review the ledger', acceptance: 'Save the review file' },
-        { title: 'Publish the review', acceptance: 'Include a source reference' },
-      ],
-    }, 1, { commandId: 'workbench-recovery-plan', actor: sessionId, correlationId: sessionId })
-    const parent = projects.listTasks(workspace.id)[0]
-    if (parent === undefined) throw new Error('The plan has no parent task.')
-    const task = await first.ctx.agentTeams.createTask(lead, {
-      subject: 'Save the ledger review', description: 'Write review.txt in the project.', parentTaskId: parent.id,
-    })
-    const initial = first.whenTurnSettled()
-    const { member } = await first.ctx.agentTeams.spawnTeammate(lead, {
-      name: 'reviewer', description: 'Review the project ledger', prompt: [{ type: 'text', text: 'Wait for assignment.' }],
-      context: 'fresh', provider: 'spawn', signal: controller.signal,
-    })
-    expect(await initial).toBe(member.id)
-    await first.ctx.agentTeams.updateTask(lead, {
-      taskId: task.id, action: 'reassign', expectedRevision: task.revision, owner: member.name,
-    })
+    const { workspace, sessionId, lead, projects, member } = await assignLedgerReview(first, adapter, provider, controller.signal)
     const ownerBrowser = await chromium.launch()
     try {
-      const page = await newEnglishPage(ownerBrowser, 1260)
+      const zh = locale === 'zh'
+      const page = await ownerBrowser.newPage({
+        viewport: { width: 1440, height: 960 }, locale: zh ? 'zh-CN' : 'en-US', reducedMotion: 'reduce',
+      })
+      page.setDefaultTimeout(10_000)
+      const issues: string[] = []
+      page.on('pageerror', (error) => { issues.push(error.name) })
+      page.on('console', (message) => { if (message.type() === 'error' || message.type() === 'warning') issues.push(message.type()) })
       await page.goto(first.authenticatedUrl)
-      await page.getByRole('button', { name: 'Workbench', exact: true }).click()
-      const members = page.getByRole('region', { name: 'Members', exact: true })
+      await page.getByRole('button', { name: zh ? '协作工作台' : 'Workbench', exact: true }).click()
+      const members = page.getByRole('region', { name: zh ? '团队成员' : 'Members', exact: true })
       await members.getByRole('button', { name: 'reviewer', exact: true }).waitFor()
       await first.ctx.agentTeams.sendMessage(lead, {
         target: member.name, content: [{ type: 'text', text: 'Write the approved review.' }], signal: controller.signal,
       })
-      await page.getByRole('tab', { name: 'Team chat', selected: true }).waitFor()
-      const reject = page.getByRole('button', { name: 'Reject', exact: true })
+      await page.getByRole('tab', { name: zh ? '团队群聊' : 'Team chat', selected: true }).waitFor()
+      const reject = page.getByRole('button', { name: zh ? '拒绝' : 'Reject', exact: true })
       await reject.waitFor({ timeout: 10_000 })
-      await reject.click()
+      expect(await page.locator('[data-approval-scroll]:visible').innerText()).toContain('declined.txt')
+      await reject.press('Enter')
       const runId = projects.readProject(workspace.id)?.runs.find(run => run.executor === member.id)?.id
       expect(runId).toBeDefined()
       const expectDecision = (outcome: string, timeout = 5_000) => expect.poll(
@@ -1150,20 +1282,37 @@ it('records a member write under the assigned Run and reconciles the Run after r
       }))
       await expectDecision('rejected')
       await expect(readFile(join(world.workspaceCwd, 'declined.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
-      const allow = page.getByRole('button', { name: 'Allow once', exact: true })
+      const allow = page.getByRole('button', { name: zh ? '允许一次' : 'Allow once', exact: true })
       await allow.waitFor({ timeout: 10_000 })
+      const detail = page.locator('[data-approval-scroll]:visible')
+      const summary = await detail.innerText()
+      expect(summary).toContain(zh ? '写入“review.txt”一次' : 'Write “review.txt” once')
+      expect(summary).not.toContain(world.workspaceCwd)
+      expect(summary).not.toContain('reviewed ledger')
       expect(await page.locator('[data-composer-seat]:visible').count()).toBe(1)
       await expect(readFile(join(world.workspaceCwd, 'review.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
       expect(projects.readProject(workspace.id)?.operations).toEqual([])
       const evidence = process.env.PCS_WORKBENCH_EVIDENCE_PATH
-      if (evidence !== undefined) {
-        await mkdir(evidence, { recursive: true })
-        await page.screenshot({ animations: 'disabled', path: join(evidence, 'owner-approval.png') })
+      if (evidence !== undefined) await mkdir(evidence, { recursive: true })
+      for (const width of [1440, 1024, 390]) {
+        await page.setViewportSize({ width, height: width === 390 ? 844 : 960 })
+        await allow.focus()
+        expect(await detail.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+        expect(await allow.evaluate((el) => {
+          const rect = el.getBoundingClientRect()
+          return el === document.activeElement && rect.left >= 0 && rect.right <= window.innerWidth
+            && rect.bottom <= window.innerHeight
+            && el.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+        })).toBe(true)
+        if (evidence !== undefined) {
+          await page.screenshot({ animations: 'disabled', path: join(evidence, 'owner-approval-' + locale + '-' + String(width) + '.png') })
+        }
       }
-      await allow.click()
+      await page.keyboard.press('Enter')
       await expectDecision('allowed-once')
       await expectDecision('timed-out', 15_000)
       await allow.waitFor({ state: 'hidden' })
+      expect(issues).toEqual([])
       await expect(readFile(join(world.workspaceCwd, 'expired.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
     } finally {
       await ownerBrowser.close()
@@ -1177,9 +1326,17 @@ it('records a member write under the assigned Run and reconciles the Run after r
         .toEqual(['deny-write', 'own-write', 'expire-write'])
     }
     await expect.poll(() => projects.readProject(workspace.id)?.operations).toMatchObject([
-      { state: 'committed', tool: 'write', approver: 'local-owner', authorization: expect.any(String),
-        teamActor: { sessionId: member.id, teamId: lead.id, role: 'member' }, runId: expect.any(String) },
+      { state: 'committed', tool: 'write', approver: 'local-owner',
+        teamActor: { sessionId: member.id, teamId: lead.id, role: 'member' } },
     ])
+    const committed = projects.readProject(workspace.id)?.operations[0]
+    expect(committed?.authorization).toBeTypeOf('string')
+    expect(committed?.runId).toBeTypeOf('string')
+    {
+      using saved = await first.ctx.sessionQuery.observeSession(member.id)
+      expect(saved.events.some(event => event.type === 'approval/asked' && event.data.callId === 'own-write'
+        && event.data.id === committed?.authorization && event.data.reason === 'Project operation requires explicit approval')).toBe(true)
+    }
     await expect.poll(() => projects.readProject(workspace.id)?.artifacts.map(artifact => artifact.path)).toEqual(['review.txt'])
     expect(projects.readProject(workspace.id)?.audit).toContainEqual(expect.objectContaining({ reason: 'member-write-outside-workspace' }))
     await expect(readFile(join(root, 'outside.txt'), 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
@@ -1390,9 +1547,186 @@ it('stops a member Run and its promoted Node process tree', async () => {
   } finally {
     controller.abort()
     try {
-      try { await host?.close() } finally { await fixtureProcess?.terminate() }
+      try { await host?.close() } finally {
+        if (fixtureProcess !== undefined) {
+          fixtureProcess.terminate()
+          expect(await fixtureProcess.waitForExit(AbortSignal.timeout(5_000))).toBe(true)
+        }
+      }
     } finally {
       await rm(root, { recursive: true, force: true })
     }
   }
 }, 120_000)
+
+it('shares and unshares a pinned project artifact through the room command', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Room file')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const owner = { actor: sessionId, commandId: 'room-file-plan', correlationId: sessionId }
+  await projects.plan(workspace.id, { goal: 'Share the report', constraints: [], steps: [
+    { title: 'Write the report', acceptance: 'Keep the source intact' },
+    { title: 'Share the report', acceptance: 'Keep the pinned version visible' },
+  ] }, 1, owner)
+  const task = projects.listTasks(workspace.id)[0]!
+  const source = { ...owner, sessionId, turn: 3, step: 1 }
+  await projects.startRun(workspace.id, task.id, { executor: sessionId }, source)
+  const artifact = await projects.registerFileArtifact(workspace.id, { path: 'out/report.md', sha256: 'a'.repeat(64), bytes: 12, seq: 5 }, source)
+  const post = (kind: 'share-file' | 'unshare-file') =>
+    host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: { kind, artifactId: artifact.id } },
+      AbortSignal.timeout(10_000))
+  await expect(post('share-file')).resolves.toEqual({ kind: 'room-updated' })
+  expect(projects.roomView(workspace.id).sharedFiles).toMatchObject([{
+    artifactId: artifact.id, path: 'out/report.md', version: 1, bytes: 12, status: 'draft',
+  }])
+  await expect(post('share-file')).resolves.toEqual({ kind: 'rejected', reason: 'file-already-shared' })
+  await expect(post('unshare-file')).resolves.toEqual({ kind: 'room-updated' })
+  expect(projects.roomView(workspace.id).sharedFiles).toEqual([])
+  await expect(post('unshare-file')).resolves.toEqual({ kind: 'rejected', reason: 'room-item-unavailable' })
+})
+it('delivers a local peer task through the shared composer without creating a member', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Local peers')
+  await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const local = host.ctx.workspaceRegistry.peers
+  let connected = false
+  let sent = ''
+  vi.spyOn(local, 'read').mockImplementation(() => ({
+    agents: [{ id: 'codex', name: 'Codex', status: connected ? 'idle' : 'available' }],
+    messages: !sent ? [] : [
+      { id: 'one', from: 'owner', to: 'codex', type: 'task', text: sent, at: 1, correlationId: 'request' },
+      { id: 'two', from: 'codex', to: 'owner', type: 'result', text: 'Local answer', at: 2, correlationId: 'request' },
+    ],
+  }))
+  const execute = vi.spyOn(local, 'execute').mockImplementation(async (_, _cwd, command) => {
+    if (command.kind === 'register-peer') connected = true
+    if (command.kind === 'message-peer') sent = command.text
+    if (command.kind === 'disconnect-peer') connected = false
+    return { kind: 'message-accepted' }
+  })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1260)
+  await page.goto(host.authenticatedUrl)
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+  const row = page.locator('[data-peer="codex"]')
+  await row.getByRole('button', { name: 'Register', exact: true }).click()
+  await row.getByRole('button', { name: 'One-time task' }).click()
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await composer.pressSequentially('Read the plan')
+  await composer.press('Enter')
+  await page.getByText('Local answer', { exact: true }).waitFor()
+  expect(execute).toHaveBeenLastCalledWith(workspace.id, workspace.path, {
+    kind: 'message-peer', peer: 'codex', persistent: false, text: 'Read the plan',
+  }, expect.any(AbortSignal))
+  if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
+    await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-peers.png'), animations: 'disabled' })
+  }
+  await composer.pressSequentially('@cod')
+  await page.getByText('peer:codex', { exact: false }).last().click()
+  await composer.pressSequentially('Continue the review')
+  await composer.press('Enter')
+  await expect.poll(() => sent).toBe('Continue the review')
+  expect(execute).toHaveBeenLastCalledWith(workspace.id, workspace.path, {
+    kind: 'message-peer', peer: 'codex', persistent: true, text: 'Continue the review',
+  }, expect.any(AbortSignal))
+  await row.getByRole('button', { name: 'Codex', exact: true }).click()
+  await page.getByRole('heading', { name: 'Conversation history with Codex' }).waitFor()
+  await page.getByText('Continue the review', { exact: true }).waitFor()
+  await page.getByRole('tab', { name: 'Team chat' }).click()
+  await page.getByRole('tab', { name: 'Tasks and activity' }).click()
+  const tasks = page.getByRole('region', { name: 'Team tasks' })
+  await tasks.getByText('Codex · Done').waitFor()
+  await tasks.getByRole('button', { name: 'Continue the review' }).click()
+  await page.getByRole('heading', { name: 'Conversation history with Codex' }).waitFor()
+  await row.getByRole('button', { name: 'Disconnect' }).click()
+  await row.getByRole('button', { name: 'Register', exact: true }).waitFor()
+}, 90000)
+
+it('completes an authorized peer review through the shared composer and two separate CLI processes', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pcs-review-'))
+  onTestFinished(async () => {
+    vi.unstubAllEnvs()
+    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 })
+  })
+  const author = join(root, 'node_modules/@openai/codex/bin')
+  const reviewer = join(root, 'node_modules/@anthropic-ai/claude-code')
+  await mkdir(author, { recursive: true })
+  await mkdir(reviewer, { recursive: true })
+  await writeFile(join(author, 'codex.js'), [
+    "let input = ''",
+    "process.stdin.setEncoding('utf8').on('data', s => { input += s }).on('end', () => {",
+    "  console.log(JSON.stringify({thread_id:'author-session'}))",
+    "  const text = input.endsWith('Check the plan') ? 'PCS_REVIEW\\nReview the draft'",
+    "    : input.endsWith('Add tests') && process.argv.includes('author-session') ? 'Plan with tests' : 'Unexpected input'",
+    "  console.log(JSON.stringify({item:{type:'agent_message',text}}))",
+    '})',
+  ].join('\n'))
+  await writeFile(join(reviewer, 'cli.js'), [
+    "let input = ''",
+    "process.stdin.setEncoding('utf8').on('data', s => { input += s }).on('end', () => {",
+    "  const text = input.endsWith('Review the draft') ? 'Add tests' : input.endsWith('Plan with tests') ? 'Checked final' : 'Unexpected input'",
+    "  console.log(JSON.stringify({session_id:'review-session',result:text}))",
+    '})',
+  ].join('\n'))
+  vi.stubEnv('PCS_HOME', root)
+  vi.stubEnv('PCS_COLLABORATION', '1')
+  vi.stubEnv('PATH', [root, process.env.PATH].join(delimiter))
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Review')
+  onTestFinished(() => host.ctx.workspaceRegistry.peers.revoke(workspace.id))
+  await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await newEnglishPage(browser, 1260)
+  await page.goto(host.authenticatedUrl)
+  await page.getByRole('button', { name: 'Workbench', exact: true }).click()
+  const codex = page.locator('[data-peer="codex"]')
+  const claude = page.locator('[data-peer="claude"]')
+  for (const row of [codex, claude]) {
+    await row.getByRole('button', { name: 'Register', exact: true }).click()
+    await row.getByRole('button', { name: 'Disconnect' }).waitFor()
+  }
+  await codex.getByRole('button', { name: 'Collaborate' }).click()
+  await codex.getByRole('button', { name: 'Allow review by Claude Code' }).click()
+  await page.getByText('Codex can share one draft', { exact: false }).waitFor()
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await composer.pressSequentially('Check the plan')
+  await composer.press('Enter')
+  for (const text of ['Review the draft', 'Add tests', 'Plan with tests']) {
+    await page.getByText(text, { exact: true }).waitFor()
+  }
+  expect(host.ctx.workspaceRegistry.peers.read(workspace.id)?.messages.map(item => item.type))
+    .toEqual(['task', 'query', 'result', 'result'])
+  const read = () => host.ctx.workspaceRegistry.projects.readProject(workspace.id)
+  await expect.poll(() => read()?.runs[0]?.status, { timeout: 15000 }).toBe('succeeded')
+  const project = read()!
+  const group = host.ctx.workspaceRegistry.peers.read(workspace.id)?.messages[0]?.correlationId
+  expect(project.tasks).toMatchObject([{ projectId: workspace.id, correlationId: group, status: 'verifying' }])
+  expect(project.runs).toMatchObject([{ taskId: project.tasks[0]!.id, executor: 'peer:codex', correlationId: group }])
+  expect(project.audit.filter(entry => entry.action.startsWith('peer.')).map(entry => entry.actor))
+    .toEqual(['local-owner', 'peer:claude', 'peer:codex'])
+  expect(project.operations).toEqual([])
+  if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
+    await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-review.png'), animations: 'disabled' })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByText('Plan with tests', { exact: true }).waitFor()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+  if (process.env.PCS_WORKBENCH_EVIDENCE_PATH) {
+    await page.screenshot({ path: join(process.env.PCS_WORKBENCH_EVIDENCE_PATH, 'pcs-review-mobile.png'), animations: 'disabled' })
+  }
+  const final = host.ctx.workspaceRegistry.peers.read(workspace.id)!.messages.at(-1)!
+  await expect(host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: {
+    kind: 'forward-peer', peer: 'claude', messageId: final.id,
+  } }, AbortSignal.timeout(5000))).resolves.toEqual({ kind: 'message-accepted' })
+  await expect.poll(() => read()?.runs[1]?.status, { timeout: 15000 }).toBe('succeeded')
+  expect(read()?.runs[1]?.executor).toBe('peer:claude')
+  expect(read()?.tasks).toHaveLength(2)
+  expect(read()?.audit.filter(entry => entry.action === 'peer.review_received')).toHaveLength(2)
+  await page.getByText('Checked final', { exact: true }).waitFor()
+}, 90000)

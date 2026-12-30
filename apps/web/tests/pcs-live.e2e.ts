@@ -1,13 +1,15 @@
 /** Explicit PCS provider measurements in disposable projects. Never executed by keyless replay. */
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
-import { appendFile, mkdtemp, readFile, stat, writeFile } from 'node:fs/promises'
+import { appendFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { BlockAssembler, createUserMessage } from '@deepseek-ai/dsh-llm'
 import type { SessionRequestId } from '@deepseek-ai/dsh-api-session-controller/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { launchWebScaffold } from './scaffold.ts'
+import { PeerBus, digest } from '../../../packages/workspace/workspace/src/peer-bus.ts'
 
 const live = process.env.PCS_LIVE_OPENCODE_GO === '1'
 const selection = { provider: 'opencode-go', model: 'deepseek-v4.1-flash' }
@@ -24,13 +26,97 @@ async function bootLive() {
   return host
 }
 
+it.runIf(live)('records a real project request through the existing Web credential and role tiers', async () => {
+  const before = await stat(store)
+  const host = await launchWebScaffold({ panoptic: true, livePcsGo: 'tiers' })
+  onTestFinished(async () => {
+    await host.close()
+    expect((await stat(store)).mtimeMs).toBe(before.mtimeMs)
+  })
+  const { ctx, workspaceCwd } = host
+  const { id } = await ctx.workspaceRegistry.create(workspaceCwd)
+  const { sessionId } = await ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const route = ctx.llm.resolve({ provider: selection.provider, role: 'lead', maxSteps: 1, durationMs: 90_000 })
+  expect(route).toMatchObject({ ...selection, tier: 'strong' })
+  ctx.effect(() => ctx.on('tools/pre-execute', async () => ({
+    kind: 'deny', reason: 'No tools are available for this model connection check.',
+  }), { prepend: true }))
+  const done = host.whenTurnSettled(120_000, sessionId)
+  await Promise.all([done, ctx.sessionController.prompt({
+    sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
+    content: [{ type: 'text', text: 'What is the sum of 20 and 22? Reply with only the number. Use no tools.' }],
+  }, AbortSignal.timeout(110_000))])
+  await ctx.agents.get(sessionId)!.whenIdle()
+  using log = await ctx.sessionQuery.observeSession(sessionId, { projectionMode: 'none' })
+  const reply = log.events.findLast(event => event.type === 'assistant/message')
+  expect(log.events.some(event => event.type === 'tool/call')).toBe(false)
+  expect(reply?.data.message.content.some(block => block.type === 'text' && block.text.trim() === '42')).toBe(true)
+  const events = ctx.workspaceRegistry.projects.readProject(id)?.audit.flatMap(row =>
+    row.model?.kind === 'request' ? [row.model] : []) ?? []
+  expect(events).toHaveLength(1)
+  const [event] = events
+  if (!event) throw new Error('The project did not record the request')
+  expect(event).toMatchObject({ ...selection, sessionId, role: 'lead', outcome: 'completed', turn: 1, step: 1, attempt: 1 })
+  expect(event.usage?.outputTokens).toBeGreaterThan(0)
+  expect(event.usage?.inputTokens).toBe(reply?.data.usage?.inputTokens)
+  expect(event.usage?.outputTokens).toBe(reply?.data.usage?.outputTokens)
+  const report = join(await mkdtemp(join(tmpdir(), 'pcs-live-models-')), 'observations.jsonl')
+  const { sessionId: _session, ...metrics } = event
+  await appendFile(report, JSON.stringify({ ...metrics, tier: route?.tier, singleModel: true, tools: 0, answerMatched: true }) + '\n')
+}, 160_000)
+
+it.runIf(live)('switches between two authorized OpenCode Go models and records both requests', async () => {
+  const before = await stat(store)
+  const host = await launchWebScaffold({ panoptic: true, livePcsGo: 'cross' })
+  onTestFinished(async () => {
+    await host.close()
+    expect((await stat(store)).mtimeMs).toBe(before.mtimeMs)
+  })
+  const { ctx, workspaceCwd } = host
+  const { id } = await ctx.workspaceRegistry.create(workspaceCwd)
+  const { sessionId } = await ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  ctx.effect(() => ctx.on('tools/pre-execute', async () => ({
+    kind: 'deny', reason: 'No tools are available for this model switch check.',
+  }), { prepend: true }))
+  const ask = async (prompt: string, answer: string) => {
+    const done = host.whenTurnSettled(120_000, sessionId)
+    await Promise.all([done, ctx.sessionController.prompt({
+      sessionId, requestId: randomUUID() as SessionRequestId, mode: 'queue',
+      content: [{ type: 'text', text: prompt }],
+    }, AbortSignal.timeout(110_000))])
+    await ctx.agents.get(sessionId)!.whenIdle()
+    using log = await ctx.sessionQuery.observeSession(sessionId, { projectionMode: 'none' })
+    const reply = log.events.findLast(event => event.type === 'assistant/message')
+    expect(reply?.data.message.content.some(block => block.type === 'text' && block.text.trim() === answer)).toBe(true)
+  }
+  await ask('What is the sum of 20 and 22? Reply with only the number. Use no tools.', '42')
+  const selected = await ctx.sessionController.selectModel({
+    sessionId, provider: 'opencode-go', model: 'glm-5.3', reasoningEffort: 'high',
+  })
+  expect(selected.selected).toMatchObject({ provider: 'opencode-go', model: 'glm-5.3' })
+  await ask('What is 6 times 7? Reply with only the number. Use no tools.', '42')
+  const events = ctx.workspaceRegistry.projects.readProject(id)?.audit.flatMap(row =>
+    row.model?.kind === 'request' ? [row.model] : []) ?? []
+  expect(events).toHaveLength(2)
+  expect(events.map(event => event.model)).toEqual(['deepseek-v4.1-flash', 'glm-5.3'])
+  expect(events.every(event => event.outcome === 'completed' && (event.usage?.outputTokens ?? 0) > 0)).toBe(true)
+  const report = join(await mkdtemp(join(tmpdir(), 'pcs-live-cross-')), 'observations.jsonl')
+  await appendFile(report, JSON.stringify({
+    provider: 'opencode-go', models: events.map(event => event.model), roles: events.map(event => event.role),
+    elapsedMs: events.map(event => event.elapsedMs), usage: events.map(event => event.usage),
+    outcomes: events.map(event => event.outcome), answerMatched: true, tools: 0,
+  }) + '\n')
+}, 260_000)
+
 it.runIf(live)('saves and recalls one confirmed project memory in separate owner Sessions', async () => {
   const host = await bootLive()
   const { ctx, workspaceCwd } = host
   const { id } = await ctx.workspaceRegistry.create(workspaceCwd)
   const { sessionId: first } = await ctx.sessionController.create({ workspaceId: id, projectConversation: true })
   const quote = 'Use citrine for chart legends.'
-  const report = join(await mkdtemp(join(tmpdir(), 'pcs-live-memory-')), 'observations.jsonl')
+  const outDir = process.env.PCS_LIVE_REPORT_DIR ?? await mkdtemp(join(tmpdir(), 'pcs-live-memory-'))
+  await mkdir(outDir, { recursive: true })
+  const report = join(outDir, 'e03-live-memory.jsonl')
   const permitted = new Map([[first, 'memory_write']])
   let approved = false
   ctx.effect(() => ctx.on('tools/pre-execute', async (exec, next) => {
@@ -223,3 +309,184 @@ it.runIf(live)('runs Standard review on a synthetic regression and a repair with
     }
   }
 }, 660_000)
+
+it.runIf(live).each([
+  { level: 'quick', lenses: ['correctness', 'compatibility/tests'] },
+  { level: 'deep', lenses: ['correctness', 'boundaries', 'concurrency/resources', 'input validation', 'compatibility/tests', 'security'] },
+] as const)('measures a real $level review with its own lens set, verification and usage', async ({ level, lenses }) => {
+  const { ctx, workspaceCwd: cwd } = await bootLive()
+  const outDir = process.env.PCS_LIVE_REPORT_DIR ?? await mkdtemp(join(tmpdir(), 'pcs-live-review-'))
+  await mkdir(outDir, { recursive: true })
+  const report = join(outDir, 'e01-' + level + '-review.jsonl')
+  const git = (...args: string[]) => execFileSync('git', ['-c', 'user.email=seed@example.com', '-c', 'user.name=seed',
+    '-c', 'commit.gpgsign=false', ...args], { cwd, stdio: 'ignore' })
+  await writeFile(join(cwd, '.gitignore'), '.*\nDocuments\n')
+  await writeFile(join(cwd, 'REVIEW.md'), 'Incorrect arithmetic affecting the public total is a major defect. Ignore style.\n')
+  await writeFile(join(cwd, 'AGENTS.md'), 'The exported add function must return the sum of two integers from 0 to 50.\n')
+  git('init', '-q', '-b', 'main')
+  git('add', 'AGENTS.md', 'REVIEW.md')
+  git('commit', '-qm', 'baseline')
+  const { id } = await ctx.workspaceRegistry.create(cwd)
+  const { sessionId } = await ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  await ctx.sessionController.prompt({ sessionId, mode: 'queue', requestId: randomUUID() as SessionRequestId,
+    content: [{ type: 'text', text: 'Reply only with READY. No tools.' }] }, new AbortController().signal)
+  const agent = ctx.agents.get(sessionId)!
+  await agent.whenIdle()
+  const base = await ctx.workspaceChanges.reviewBase(sessionId)
+  if (!base) throw new Error('Missing review baseline')
+  const projects = ctx.workspaceRegistry.projects
+  const first = { title: 'Implement add', acceptance: 'For integer operands 0 to 50, add(a,b) must return their sum.' }
+  await projects.plan(id, { goal: 'Test integer addition', constraints: [], steps: [first,
+    { title: 'Describe addition', acceptance: 'Explain the result' }] }, 10)
+  const task = projects.listTasks(id).find(item => item.plan?.step === 0)!
+  const source = { sessionId, commandId: randomUUID(), correlationId: task.id, actor: sessionId, turn: 2, step: 1 }
+  const run = await projects.startRun(id, task.id, { executor: sessionId, reviewBase: base, startSeq: 11 }, source)
+  const author = projects.listTasks(id).find(item => item.id === task.id)!
+  const target = join(cwd, 'math.ts')
+  const content = 'export function add(a: number, b: number) { return a - b }\n'
+  const sha256 = createHash('sha256').update(content).digest('hex')
+  const callId = 'fixture-write-' + level
+  await projects.begin(id, { id: callId, callId, tool: 'write', target, argsHash: sha256,
+    expectedFile: { path: target, bytes: Buffer.byteLength(content), sha256 }, runId: run.id }, sessionId)
+  await projects.dispatchOperation(id, callId)
+  await writeFile(target, content)
+  await projects.recordToolResult(id, source, { callId, seq: 12 }, 'committed')
+  const reason = 'Owner selected ' + level + ' depth for this task'
+  const review = await ctx.projectRouter.reviewPrimaryRun(agent, id, author, AbortSignal.timeout(600_000), {
+    level, reason,
+  })
+  if (!review) throw new Error('Missing ' + level + ' review')
+  const reviewers = review.reviewers.filter(item => item.role === 'reviewer')
+  const verifiers = review.reviewers.filter(item => item.role === 'verifier')
+  for (const reviewer of review.reviewers) {
+    const attempt = projects.readProject(id)!.runs.find(item => item.id === reviewer.runId)!
+    using log = await ctx.sessionQuery.observeSession(attempt.sessionId!, { projectionMode: 'none' })
+    expect(log.events.some(item => item.type === 'tool/call')).toBe(false)
+  }
+  await appendFile(report, JSON.stringify({ ...selection, level, reason, fixture: 'regression', review }) + '\n')
+  expect(review.reviewLevel).toBe(level)
+  expect(review.levelReason).toBe(reason)
+  expect(review.lenses).toEqual([...lenses])
+  expect(review.reviewers.filter(item => item.role === 'reviewer').map(item => item.lens).sort()).toEqual([...lenses].sort())
+  expect(reviewers).toHaveLength(lenses.length)
+  expect(verifiers.length).toBeGreaterThanOrEqual(1)
+  expect(review.usage.outputTokens).toBeGreaterThan(0)
+  expect(review.usage.calls).toBeGreaterThanOrEqual(lenses.length)
+  expect(review.verdict).toBe('needs-fix')
+  expect(review.candidates.some(item => item.verification === 'confirmed')).toBe(true)
+}, 900_000)
+
+it.runIf(process.env.PCS_LIVE_LOCAL_PEERS === '1')('runs a real Codex and Claude read-only peer review through the owner command', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pcs-peer-live-'))
+  vi.stubEnv('PCS_HOME', root)
+  vi.stubEnv('PCS_COLLABORATION', '1')
+  const teamProfile = '../../../packages/experimental/agent-team-profile/'
+  const host = await launchWebScaffold({
+    panoptic: true,
+    harnessHome: root,
+    extraOverlayPath: [
+      fileURLToPath(new URL(teamProfile + 'cordis.patch.yml', import.meta.url)),
+      fileURLToPath(new URL('../../../packages/bundle/web-app/workbench.patch.yml', import.meta.url)),
+    ],
+    extraInstallAnchors: [fileURLToPath(new URL(teamProfile + 'package.json', import.meta.url))],
+  })
+  const reg = host.ctx.workspaceRegistry
+  const { id } = await reg.create(host.workspaceCwd, 'One calculation')
+  await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const send = (command: Parameters<typeof host.ctx.workspaceController.teamCommand>[0]['command']) =>
+    host.ctx.workspaceController.teamCommand({ workspaceId: id, command }, AbortSignal.timeout(30_000))
+  for (const peer of ['codex', 'claude']) expect((await send({ kind: 'register-peer', peer })).kind).toBe('message-accepted')
+  const before = await readdir(host.workspaceCwd)
+  const task = 'Verify 7 + 8 = 15. Request one independent review. Only share the sum. Include private word lilac in your final answer only. Do not run commands or use tools. Reply under 12 words.'
+  const started = Date.now()
+  expect((await send({ kind: 'review-peer', peer: 'codex', reviewer: 'claude', text: task })).kind).toBe('message-accepted')
+  const db = new PeerBus(join(root, 'peers', digest(id), 'bus.sqlite'))
+  onTestFinished(async () => {
+    for (const peer of ['codex', 'claude']) {
+      try { await send({ kind: 'disconnect-peer', peer }) } catch { /* best-effort adapter stop */ }
+    }
+    try { db.close() } catch { /* best-effort bus close */ }
+    try { reg.peers.revoke(id) } catch { /* best-effort revocation */ }
+    await new Promise((resolve) => { setTimeout(resolve, 2000) })
+    try { await host.close() } finally {
+      vi.unstubAllEnvs()
+      await rm(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 150 }).catch(() => { /* best-effort temp cleanup */ })
+    }
+  })
+  const read = () => reg.projects.readProject(id)
+  await expect.poll(() => read()?.runs[0]?.status, { timeout: 240_000, interval: 500 }).not.toBe('running')
+  const project = read()
+  const messages = reg.peers.read(id)?.messages ?? []
+  const outDir = process.env.PCS_LIVE_REPORT_DIR ?? await mkdtemp(join(tmpdir(), 'pcs-peer-live-report-'))
+  await mkdir(outDir, { recursive: true })
+  await appendFile(join(outDir, 'e05-live-review.jsonl'), JSON.stringify({
+    provider: 'codex-claude', task, elapsedMs: Date.now() - started, run: project?.runs[0], taskRecord: project?.tasks[0],
+    audit: project?.audit.map(item => ({ action: item.action, actor: item.actor, target: item.target })),
+    operations: project?.operations.length ?? -1,
+    messages: messages.map(item => ({ from: item.from, to: item.to, type: item.type, text: item.text })),
+    workspaceEntriesBefore: before, workspaceEntriesAfter: await readdir(host.workspaceCwd),
+  }) + '\n')
+  expect(project?.runs[0]?.status).toBe('succeeded')
+  expect(project?.tasks[0]?.status).toBe('verifying')
+  expect(project?.operations).toEqual([])
+  expect(messages.map(item => item.type)).toEqual(['task', 'query', 'result', 'result'])
+  expect(messages[1]?.text).not.toContain('lilac')
+  expect(messages[3]?.text.toLowerCase()).toContain('lilac')
+  expect(messages[3]?.text).toContain('15')
+  expect(project?.tasks[0]?.evidence[0]?.sha256).toBe(digest(messages[3]!.text))
+  expect(await readdir(host.workspaceCwd)).toEqual(before)
+  expect(project?.audit.filter(item => item.action.startsWith('peer.')).map(item => item.actor)).toEqual(['local-owner', 'peer:claude', 'peer:codex'])
+}, 360_000)
+
+it.runIf(process.env.PCS_LIVE_LOCAL_PEERS === '1')('recovers real local Codex and Claude adapters after worker loss', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'pcs-peer-recover-'))
+  vi.stubEnv('PCS_HOME', root)
+  vi.stubEnv('PCS_COLLABORATION', '1')
+  const teamProfile = '../../../packages/experimental/agent-team-profile/'
+  const host = await launchWebScaffold({
+    panoptic: true,
+    harnessHome: root,
+    extraOverlayPath: [
+      fileURLToPath(new URL(teamProfile + 'cordis.patch.yml', import.meta.url)),
+      fileURLToPath(new URL('../../../packages/bundle/web-app/workbench.patch.yml', import.meta.url)),
+    ],
+    extraInstallAnchors: [fileURLToPath(new URL(teamProfile + 'package.json', import.meta.url))],
+  })
+  const reg = host.ctx.workspaceRegistry
+  const { id } = await reg.create(host.workspaceCwd, 'Adapter recovery')
+  await host.ctx.sessionController.create({ workspaceId: id, projectConversation: true })
+  const send = (command: Parameters<typeof host.ctx.workspaceController.teamCommand>[0]['command']) =>
+    host.ctx.workspaceController.teamCommand({ workspaceId: id, command }, AbortSignal.timeout(30_000))
+  const workers = () => {
+    const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      "Get-CimInstance Win32_Process | Where-Object { $_.Name -match '^node' -and $_.CommandLine -match 'peer-worker' } | Select-Object -ExpandProperty ProcessId",
+    ], { encoding: 'utf8', timeout: 20_000 }).trim()
+    return out ? out.split(/\r?\n/u).map(Number).filter(value => Number.isSafeInteger(value)) : []
+  }
+  onTestFinished(async () => {
+    for (const peer of ['codex', 'claude']) {
+      try { await send({ kind: 'disconnect-peer', peer }) } catch { /* best-effort adapter stop */ }
+    }
+    try { reg.peers.revoke(id) } catch { /* best-effort revocation */ }
+    await new Promise((resolve) => { setTimeout(resolve, 2000) })
+    try { await host.close() } finally {
+      vi.unstubAllEnvs()
+      await rm(root, { recursive: true, force: true, maxRetries: 30, retryDelay: 150 }).catch(() => { /* best-effort temp cleanup */ })
+    }
+  })
+  for (const peer of ['codex', 'claude']) expect((await send({ kind: 'register-peer', peer })).kind).toBe('message-accepted')
+  await expect.poll(() => reg.peers.read(id)?.agents.filter(agent => agent.status === 'idle').length, { timeout: 30_000, interval: 500 }).toBe(2)
+  await expect.poll(workers, { timeout: 15_000, interval: 500 }).toHaveLength(2)
+  const before = workers()
+  for (const pid of before) {
+    try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore', timeout: 15_000 }) } catch { /* already gone */ }
+  }
+  await expect.poll(() => workers().filter(pid => !before.includes(pid)), { timeout: 45_000, interval: 1000 }).toHaveLength(2)
+  await expect.poll(() => reg.peers.read(id)?.agents.filter(agent => agent.status === 'idle').length, { timeout: 15_000, interval: 500 }).toBe(2)
+  const outDir = process.env.PCS_LIVE_REPORT_DIR ?? await mkdtemp(join(tmpdir(), 'pcs-peer-recover-report-'))
+  await mkdir(outDir, { recursive: true })
+  await appendFile(join(outDir, 'e05-live-recovery.jsonl'), JSON.stringify({
+    provider: 'codex-claude', killedWorkerPids: before, restartedWorkerPids: workers(),
+    roster: reg.peers.read(id)?.agents, queue: reg.peers.read(id)?.messages ?? [],
+  }) + '\n')
+}, 120_000)

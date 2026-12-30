@@ -44,6 +44,8 @@
 }
 
 .roster {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
   align-self: start;
   padding: 14px;
   border: 0.5px solid var(--dsw-alias-border-l3);
@@ -161,8 +163,11 @@
 .messageText { line-height: 1.65; font-size: 14px; }
 .records { margin-block-start: 14px; }
 .records .row { position: relative; border: none; border-inline-start: 0.5px solid var(--dsw-alias-border-l3); padding-inline-start: 18px; margin-inline-start: 5px; }
-.records .row::before { content: ""; position: absolute; left: -4px; top: 18px; width: 7px; height: 7px; border-radius: 50%; background: var(--pcs-accent-ink, var(--dsw-alias-brand-primary)); }
-.row button[data-record-link]:hover { text-decoration: underline; }
+.records .row::before { content: ""; position: absolute; left: -4px; top: 18px; width: 7px; height: 7px; border-radius: 50%; corner-shape: round; background: var(--pcs-accent-ink, var(--dsw-alias-brand-primary)); }
+@media (hover: hover) {
+  .row button[data-record-link]:hover, .replyLink:hover { text-decoration: underline; }
+}
+.row button[data-record-link]:focus-visible { text-decoration: underline; }
 @media (min-width: 721px) {
   .roster { position: sticky; top: 0; max-height: calc(100dvh - 410px); min-height: 132px; overflow-y: auto; }
 }
@@ -230,7 +235,7 @@
   border: none;
 }
 .message[data-own] .replyLink { display: block; margin-inline-start: auto; }
-.replyLink:hover, .replyLink:focus-visible { text-decoration: underline; }
+.replyLink:focus-visible { text-decoration: underline; }
 .thread { display: grid; gap: 12px; overflow-wrap: anywhere; font-size: 14px; line-height: 1.6; }
 .thread > * { min-width: 0; }
 .thread blockquote {
@@ -300,4 +305,30 @@
 @keyframes reveal-room {
   from { opacity: 0; transform: translateY(40%); filter: blur(9px); }
   to { opacity: 1; transform: none; filter: none; }
+}
+
+/* Room file sharing sits above the chat timeline with owner controls. */
+.roomFiles {
+  display: grid;
+  gap: 8px;
+  margin-block: 8px 16px;
+  padding: 12px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-bg-layer-3);
+}
+.roomFiles h2 { margin: 0; }
+.roomFileList { display: grid; gap: 6px; }
+.roomFileRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 6px; border-block-end: 0.5px solid var(--dsw-alias-border-l3); }
+.roomFileRow > div { display: grid; gap: 2px; min-width: 0; }
+.roomFileRow strong { overflow-wrap: anywhere; }
+.roomFileRow small { color: var(--dsw-alias-label-secondary); }
+.roomFileShare { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+.roomFileShare label { display: grid; flex: 1 1 220px; gap: 4px; min-width: 0; }
+.roomFileSelect { width: 100%; min-width: 0; height: 34px; padding-inline: 8px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); }
+
+.peerActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
 }

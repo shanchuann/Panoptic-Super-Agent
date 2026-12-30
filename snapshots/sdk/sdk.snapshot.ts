@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os'
 import { basename, delimiter, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
+import { windowsSnapshotPin } from '../../scripts/snapshot-windows-tools.ts'
 import {
   assertPersistedSessionVersion,
   assertSessionFixtureVersion,
@@ -364,6 +365,8 @@ function contextOf(logs: readonly { content: string; header: Record<string, unkn
   return {
     sessionIds: logs.flatMap(log => typeof log.header.id === 'string' ? [log.header.id] : []),
     cwd,
+    // Runtime context quotes its directory as a JSON string inside the message text.
+    cwdAliases: [JSON.stringify(cwd).slice(1, -1)],
   }
 }
 
@@ -384,12 +387,17 @@ async function fixtureFiles(scenario: CorpusScenario): Promise<string[]> {
   }))
 }
 
+function hydrateReplayText(text: string, cwd: string): string {
+  const escaped = JSON.stringify(cwd).slice(1, -1)
+  return text.replaceAll('{{cwd}}', () => escaped)
+}
+
 async function hydrateReplayFixtures(scenario: CorpusScenario, cwd: string): Promise<string[]> {
   const root = join(cwd, '.replay-fixtures')
   await mkdir(root, { recursive: true })
   return Promise.all((await fixtureFiles(scenario)).map(async (source) => {
     const destination = join(root, basename(source))
-    await writeFile(destination, (await readFile(source, 'utf8')).replaceAll('{{cwd}}', cwd))
+    await writeFile(destination, hydrateReplayText(await readFile(source, 'utf8'), cwd))
     return destination
   }))
 }
@@ -520,7 +528,7 @@ function materializeInput(
   const attachments = new Map(scenario.manifest.input?.attachments?.map(attachment => [attachment.id, attachment]))
   const replace = (value: unknown): unknown => {
     if (typeof value === 'string') {
-      let output = value.replaceAll('{{cwd}}', cwd)
+      let output = value.replaceAll('{{cwd}}', () => cwd)
       output = output.replace(/\{\{session:([1-9]\d*)\}\}/g, (_token, ordinal: string) => {
         const live = liveSessions[Number(ordinal) - 1]
         if (live === undefined) throw new Error(`${scenario.name}: session token ${ordinal} has not bound`)
@@ -918,9 +926,11 @@ async function verifyHeaders(
   })
   const promptOwner = sourceScenario(pin, pin.manifest.header.systemPromptSource)
   const schemaOwner = sourceScenario(pin, pin.manifest.header.toolSchemasSource)
-  const prompt = await readFile(join(promptOwner.dir, 'system-prompt.expected.md'), 'utf8')
+  const fixedPrompt = await readFile(join(promptOwner.dir, 'system-prompt.expected.md'), 'utf8')
   const schemas = parseToolSchemasSnapshot(await readFile(join(schemaOwner.dir, 'tool-schemas.expected.json'), 'utf8'))
-  const schemaSets = [schemas.initial, ...schemas.changes]
+  const sets = [schemas.initial, ...schemas.changes]
+  const { prompt, schemaSets } = process.platform === 'win32' && ['text-turn', 'compaction-recovery'].includes(schemaOwner.name)
+    ? await windowsSnapshotPin(fixedPrompt, sets) : { prompt: fixedPrompt, schemaSets: sets }
   const reconstructed = pinned.map((header, index) => restorePinnedToolSchemas(
     header,
     schemaSets[index] as unknown[],
@@ -963,6 +973,13 @@ async function verifyHeaders(
 }
 
 describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
+  it('round trips a Windows working directory through a replay JSON string', () => {
+    const cwd = String.raw`D:\Work Spaces\$&user\task`
+    const input = JSON.stringify({ cwd: '{{cwd}}', note: 'Read {{cwd}}/report.md' })
+    const value: unknown = JSON.parse(hydrateReplayText(input, cwd))
+    expect(value).toEqual({ cwd, note: 'Read ' + cwd + '/report.md' })
+  })
+
   it('restores the retained V3 max-tokens recording after an interrupted next-turn restart', async () => {
     const path = join(corpusRoot, 'sdk/max-tokens-continue/session.v3.jsonl')
     const fixture = await readFile(path, 'utf8')

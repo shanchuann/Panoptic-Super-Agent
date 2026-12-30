@@ -35,9 +35,8 @@ export interface PluginReference {
 const root = resolve(import.meta.dirname, '..')
 // These overlays are consumed by the built dsh app, so their bare specifiers
 // resolve from apps/cli.
-const appOverlayFiles = new Set([
-  ...globSync('apps/cli/config/examples/**/*.yml', { cwd: root }),
-])
+const appOverlayFiles = new Set(globSync('apps/cli/config/examples/**/*.yml', { cwd: root })
+  .map(file => file.replaceAll('\\', '/')))
 const metadataFields = ['id', 'name', 'group', 'inject', 'intercept', 'isolate'] as const
 
 /** The adaptive directory-picker chooser package (mounts a backend row at boot). */
@@ -245,6 +244,23 @@ function recordPlugin(entry: Record<string, unknown>, file: string): void {
   if (typeof entry.name === 'string') pluginReferences.push({ file, name: entry.name })
 }
 
+/**
+ * Check profile fixtures, including the shared ACP patch, against the CLI test dependencies.
+ * @param manifest CLI package manifest.
+ * @param references Plugin names from the discovered Loader inputs.
+ * @returns Missing CLI test dependency diagnostics.
+ */
+export function appTestPluginDependencyErrors(
+  manifest: PackageManifest,
+  references: readonly PluginReference[],
+): string[] {
+  return missingPluginDependencies(
+    references.filter(({ file }) => file.startsWith('apps/cli/tests/') || file === 'snapshots/acp/escalation-approved/cordis.yml'),
+    { ...manifest.dependencies, ...manifest.devDependencies },
+    'apps/cli/package.json dependencies or devDependencies',
+  )
+}
+
 function validateAppResolution(): string[] {
   const violations: string[] = []
   const bundleManifests = bundleManifestPaths()
@@ -267,12 +283,7 @@ function validateAppResolution(): string[] {
     appDependencies,
     'apps/cli/package.json dependencies or a bundle manifest',
   ))
-  const appTestReferences = pluginReferences.filter(reference => reference.file.startsWith('apps/cli/tests/'))
-  violations.push(...missingPluginDependencies(
-    appTestReferences,
-    { ...appManifest.dependencies, ...appManifest.devDependencies },
-    'apps/cli/package.json dependencies or devDependencies',
-  ))
+  violations.push(...appTestPluginDependencyErrors(appManifest, pluginReferences))
   // Each bundle's patch rows must resolve from that bundle's own dependencies:
   // per-layer resolution anchors on the bundle package directory.
   for (const manifestPath of bundleManifests) {

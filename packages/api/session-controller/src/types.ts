@@ -12,7 +12,180 @@ import type { SessionId, SessionSeqCursor } from '@deepseek-ai/dsh-session/types
 import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@deepseek-ai/dsh-session-projection/types'
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
-import type { LocalRoomAgent, ProjectRunId, ProjectTaskId, ProjectTeamPermission, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
+import type {
+  LocalRoomAgent, PeerSnapshot, ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId,
+  ProjectTaskStatus, ProjectTeamPermission, SideEdit, SidePreviewId, SideTarget, SideThreadId, SideThreadView, WorkspaceId,
+} from '@deepseek-ai/dsh-workspace/types'
+
+/** Local side questions always target the displayed project and its primary Session together. */
+export interface ProjectSideRequest extends SideTarget {
+  readonly action: SideEdit
+    | { readonly kind: 'list' | 'create' }
+    | { readonly kind: 'stop'; readonly threadId: SideThreadId }
+    | { readonly kind: 'ask'; readonly threadId: SideThreadId; readonly after: number; readonly question: string }
+    | { readonly kind: 'confirm'; readonly threadId: SideThreadId; readonly previewId: SidePreviewId }
+}
+
+/** Failures are content-free. Unknown outcomes must be read back before another attempt. */
+export type ProjectSideResult =
+  | { readonly kind: 'ready'; readonly threads: readonly SideThreadView[] }
+  | { readonly kind: 'unavailable' | 'denied' | 'busy' | 'limit' | 'unknown' }
+
+/** An owner-selected project on the local Host. */
+export interface ProjectHistoryRequest {
+  readonly workspaceId: WorkspaceId
+}
+
+/** Failures are content-free. An unknown write outcome requires an explicit read before further action. */
+export type ProjectTransferIssue = {
+  kind: 'unavailable' | 'changed' | 'busy' | 'sensitive' | 'too-large' | 'denied' | 'invalid' | 'occupied' | 'unknown'
+}
+
+/** Public counters only. A route choice never counts as a successful request. */
+export type ProjectUsageEvent = {
+  at: number
+  provider?: string
+  model?: string
+  role: 'lead' | 'verifier' | 'reviewer' | 'builder' | 'worker' | 'researcher' | 'writer'
+  turn: number
+  step: number
+  attempt: number
+} & ({
+  kind: 'request'
+  outcome: 'completed' | 'truncated' | 'failed' | 'cancelled' | 'refused'
+  elapsedMs: number
+  usage?: { inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number }
+} | {
+  kind: 'fallback'
+  nextModel?: string
+  cause: 'timeout' | 'rate-limit' | 'transient' | 'escalation'
+})
+
+/** Owner-only project request page, newest first. Missing counters are reported separately. */
+export type ProjectUsageRead = { kind: 'denied' | 'unavailable' } | {
+  kind: 'usage'
+  requests: number
+  unmetered: number
+  inputTokens: number
+  outputTokens: number
+  cacheTokens: number
+  next?: number
+  events: readonly ProjectUsageEvent[]
+}
+
+/** A bounded page of current facts. Each quote is the owner's saved excerpt, never a whole Session. */
+export type ProjectMemoryRead =
+  | { kind: 'denied' | 'disabled' | 'busy' | 'unavailable' | 'changed' }
+  | {
+    kind: 'memory'
+    revision: string
+    paused: boolean
+    inject: boolean
+    start: number
+    total: number
+    previous?: number
+    next?: number
+    items: readonly ({
+      hidden: false
+      id: Branded<'MemoryId'>
+      summary: string
+      pinned: boolean
+      quote: string
+      sessionId: SessionId
+      seq: number
+    } | { hidden: true; id: Branded<'MemoryId'>; at: number })[]
+  }
+
+/** A deliberate local-owner edit, bound to a previous page and its content revision. */
+export type ProjectMemoryEdit = ProjectHistoryRequest & { revision: string; start: number } & (
+  | { action: 'pause' | 'resume' }
+  | { action: 'forget' | 'pin' | 'unpin'; id: Branded<'MemoryId'> }
+)
+
+/** Unknown edits must be reconciled by reading again. */
+export type ProjectMemoryResult = { kind: 'updated' | 'denied' | 'disabled' | 'busy' | 'unavailable' | 'changed' | 'unknown' }
+
+/** A verified download contains the original compact bytes, without any live Session log. */
+export type ProjectHistoryDownload = ProjectTransferIssue | { kind: 'file'; text: string; sha256: string }
+
+/** Plain text and counts for an explicit, owner-only inspection of an imported file. */
+export interface ProjectHistoryView {
+  readonly kind: 'history'
+  readonly name: string
+  readonly goal?: string
+  readonly sha256: string
+  readonly counts: { plans: number; decisions: number; tasks: number; runs: number; audit: number }
+  readonly sourceSession: string
+  readonly plans: readonly {
+    revision: number
+    goal: string
+    constraints: readonly string[]
+    fromSeq: number
+    steps: readonly { title: string; acceptance: string }[]
+  }[]
+  readonly decisions: readonly { key: string; value: string | null; seq: number; at: number }[]
+  readonly tasks: readonly {
+    id: string
+    title: string
+    status: ProjectTaskStatus
+    acceptance: readonly string[]
+    runId?: string
+    evidence: readonly { tool: string; sessionId: string; seq: number; sha256: string }[]
+  }[]
+  readonly runs: readonly { id: string; taskId: string; executor: string; status: ProjectRunStatus; startedAt: number }[]
+  readonly reviews: readonly {
+    taskId: string
+    round: number
+    diffHash: string
+    verdict: 'pass' | 'needs-fix' | 'uncertain'
+    findings: readonly { title: string; file: string; evidence: string; suggestion: string }[]
+  }[]
+  readonly audit: readonly { at: number; actor: string; action: string; target: string }[]
+  readonly versions: readonly {
+    path: string
+    runId: string
+    status: ProjectArtifactStatus
+    version: number
+    sha256: string
+    bytes: number
+    text: string
+    sessionId: string
+    seq: number
+  }[]
+  readonly memories: readonly { summary: string; quote: string; sessionId: string; seq: number; pinned: boolean }[]
+}
+
+/** An absent history is distinct from an unreadable record. */
+export type ProjectHistoryRead = ProjectTransferIssue | ((ProjectHistoryView | { kind: 'empty'; unclaimed?: true }) & {
+  /** Only present on a destination read that requested the owner's outstanding receipt. */
+  receipt?: { id: string; action: 'import' | 'remove'; at: number }
+})
+
+/** A write receipt never returns stored content. */
+export type ProjectHistoryChange = ProjectTransferIssue | { kind: 'saved'; sha256: string } | { kind: 'removed' } | { kind: 'checked' }
+
+/** Local owner lookup of one version by project and artifact identity. */
+export interface ProjectArtifactRequest {
+  readonly workspaceId: WorkspaceId
+  readonly artifactId: ProjectArtifactId
+}
+
+/** Owner action on one immutable report version. No destination path is accepted. */
+export type ProjectReportRequest = ProjectArtifactRequest & {
+  readonly sha256: string
+  readonly to: 'candidate' | 'verified' | 'delivered' | 'rejected' | 'checked'
+}
+
+/** A new state version or acknowledgement of a previously recorded result. */
+export type ProjectReportResult = ProjectTransferIssue | { kind: 'checked' } | {
+  kind: 'recorded'
+  version: number
+  artifactId: ProjectArtifactId
+  status: ProjectArtifactStatus
+}
+
+/** Only verified text from a committed write may cross the Session history boundary. */
+export type ProjectArtifactValue = { kind: 'ready'; text: string } | { kind: 'unavailable' }
 
 declare module '@deepseek-ai/dsh-session-projection/types' {
   interface SessionProjectionMap {
@@ -59,6 +232,7 @@ export interface SessionWorkbenchWriteGrantRequest {
 export interface SessionWorkbenchRecords {
   /** Present on entry only. Null indicates an unreadable local registration. */
   readonly localAgents?: readonly LocalRoomAgent[] | null
+  readonly peers?: PeerSnapshot
   readonly limits: { readonly maxMembers: number; readonly maxTasks: number }
   readonly lead: SessionId
   readonly defaultPermission: ProjectTeamPermission
@@ -437,6 +611,14 @@ export type SessionRequestId = Branded<'session-request-id'>
 
 declare module '@deepseek-ai/dsh-llm' {
   interface MessageSourceMap {
+    /** Single note promoted by the local owner. It carries no execution authority. */
+    'project-side-note': {
+      kind: 'project-side-note'
+      version: string
+      threadId: SideThreadId
+      seq: number
+      confirmedBy: 'local-owner'
+    }
     /**
      * Browser prompt correlation, optional Host-validated time zone, and the
      * caller that submitted the prompt. `principal` is written only for a

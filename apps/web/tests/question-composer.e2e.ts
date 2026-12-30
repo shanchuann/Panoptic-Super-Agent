@@ -25,7 +25,10 @@ import {
 } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/question-composer', import.meta.url))
-const FIXTURE = join(SNAPSHOT_DIR, 'session.v3.jsonl')
+const WINDOWS_DIR = fileURLToPath(new URL('../../../snapshots/web/question-composer-pwsh', import.meta.url))
+// The settlement variants edit legacy result blocks before the v3 reader migrates them.
+const LEGACY_FIXTURE = join(SNAPSHOT_DIR, 'session.v3.jsonl')
+const FIXTURE = process.platform === 'win32' ? join(WINDOWS_DIR, 'session.v4.jsonl') : LEGACY_FIXTURE
 const UI_EXPECTED = join(SNAPSHOT_DIR, 'ui.expected.md')
 const SIDEBAR_EXPECTED = join(SNAPSHOT_DIR, 'sidebar.expected.md')
 const COMPOSED_EXPECTED = join(SNAPSHOT_DIR, 'composed.expected.md')
@@ -1075,7 +1078,7 @@ describe.skipIf(MODE === 'record')('web e2e: cancelled question transcript', () 
 
   beforeAll(async () => {
     seeded = await openSeededTranscript(
-      resettledFixture(await readFile(FIXTURE, 'utf8'), 'cancelled'),
+      resettledFixture(await readFile(LEGACY_FIXTURE, 'utf8'), 'cancelled'),
       CANCELLED_SEED_ID,
     )
   }, 120_000)
@@ -1117,7 +1120,7 @@ describe.skipIf(MODE === 'record')('web e2e: queued question reply', () => {
 
   beforeAll(async () => {
     seeded = await openSeededTranscript(
-      resettledFixture(await readFile(FIXTURE, 'utf8'), 'queued'),
+      resettledFixture(await readFile(LEGACY_FIXTURE, 'utf8'), 'queued'),
       QUEUED_SEED_ID,
     )
   }, 120_000)
@@ -1161,7 +1164,7 @@ describe.skipIf(MODE === 'record')('web e2e: late-answered question transcript',
 
   beforeAll(async () => {
     seeded = await openSeededTranscript(
-      resettledFixture(await readFile(FIXTURE, 'utf8'), 'late-answered'),
+      resettledFixture(await readFile(LEGACY_FIXTURE, 'utf8'), 'late-answered'),
       LATE_ANSWERED_SEED_ID,
     )
   }, 120_000)
@@ -1221,6 +1224,7 @@ describe.skipIf(MODE === 'record')('web e2e: late-answered question transcript',
   }, 60_000)
 
   it('keeps the fixture inventory closed', async () => {
+    await assertFixtureInventory(WINDOWS_DIR, ['session.v4.jsonl'])
     await assertFixtureInventory(SNAPSHOT_DIR, [
       'session.v3.jsonl',
       'ui.expected.md',

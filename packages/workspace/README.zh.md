@@ -25,6 +25,7 @@ workspace 家族让宿主产品持久保存命名且有序的项目列表，并�
 | 包 | 职责 | ctx 键 |
 |---|---|---|
 | [`memory`](memory/README.zh.md) | 按项目保存明确确认的事实、来源和删除回执 | `ctx.memory` |
+| [`project-observability`](project-observability/README.zh.md) | 为项目、Run、工具与验证活动导出默认关闭且脱敏的 OpenTelemetry span | `ctx.projectObservability` |
 | [`workspace`](workspace/README.zh.md) | 提供命名且有序的项目，并按目录归组在其中运行的会话 | `ctx.workspaceRegistry` |
 
 -----

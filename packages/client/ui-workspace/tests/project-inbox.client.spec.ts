@@ -14,6 +14,22 @@ function task(title: string, status: NonNullable<Task['status']>, updatedAt: num
   return { id: taskId(title), title, status, acceptance: 'Check the result', updatedAt }
 }
 
+it('links an unacknowledged local delivery to the task without reopening the completed work', () => {
+  type Artifact = NonNullable<WorkspaceProjectGraph['artifacts']>[number]
+  const id = taskId('Owner report')
+  const file: Artifact = {
+    id: 'v5' as Artifact['id'], taskId: id, runId: runId('writing'), status: 'delivered',
+    path: 'report.md', version: 5, sha256: 'a'.repeat(64),
+  }
+  const snapshot = { ...empty, tasks: [task('Owner report', 'done', 10)] }
+  const inbox = build({ ...snapshot, artifacts: [{ ...file, deliveryPending: true }] })
+  expect(inbox.items).toMatchObject([{
+    category: 'review', title: 'report.md', reason: { key: 'inboxReason.delivery', version: 5, status: 'delivered' },
+    action: 'inboxOpenTask', taskId: id,
+  }])
+  expect(build({ ...snapshot, artifacts: [file] }).items).toEqual([])
+})
+
 it.each([
   ['backlog', undefined], ['ready', undefined], ['assigned', undefined], ['running', undefined],
   ['waiting_input', 'waiting'], ['verifying', 'verifying'], ['done', undefined],

@@ -401,11 +401,11 @@ type PreStepDecision =
   }
 ```
 
-`agent/request-error` runs after a failed model step closes and before its turn closes. Listeners can repair durable state or await policy work while the failed turn's signal is still live. A handling listener returns `{ kind: 'retry' }` without calling `next()`; the default `undefined` leaves the failure terminal.
+The `agent/request-error` event runs after a failed model step closes and before its turn closes. A listener can repair durable state or wait for policy work while the turn signal is live. Return `{ kind: 'retry' }` to reuse the step snapshot or `{ kind: 'reselect', selection }` to start a fresh step with that selection. Call `next()` to delegate. An unhandled failure ends the turn.
 
 ```ts type-equiv
 /** Action returned by a listener that owns model-request recovery. */
-type RequestErrorAction = { kind: 'retry' } | undefined
+type RequestErrorAction = { kind: 'retry' } | { kind: 'reselect'; selection: Readonly<ModelSelection> } | undefined
 ```
 
 `agent/pre-step` is the only waterfall listener chain before request derivation. `agent/turn-stopping` runs when a turn has no tool or steering continuation, before one final steering drain.
@@ -1065,14 +1065,14 @@ Source: [`packages/core/agent/src/runtime-types.ts`](../../packages/core/agent/s
 
 #### `agent/request-error` — waterfall
 
-Handle one failed model-request attempt before the loop retries or closes its step. A listener returns `{ kind: 'retry' }` without calling `next()` when it owns recovery, or calls `next()` to delegate. The default `undefined` leaves the failure terminal.
+Handle one failed model-request attempt before the loop retries or closes its step. Return `retry` to keep the step snapshot, or `reselect` to close this failed step and assemble a fresh one with the supplied selection. Call `next()` to delegate. The default leaves the failure terminal.
 
 ```ts cordis-catalog
 /**
  * Handle one failed model-request attempt before the loop retries or closes
- * its step. A listener returns `{ kind: 'retry' }` without calling `next()`
- * when it owns recovery, or calls `next()` to delegate. The default
- * `undefined` leaves the failure terminal.
+ * its step. Return `retry` to keep the step snapshot, or `reselect` to close
+ * this failed step and assemble a fresh one with the supplied selection.
+ * Call `next()` to delegate. The default leaves the failure terminal.
  * @param payload.agent - the agent whose request failed.
  * @param payload.turn - the turn containing the failed request.
  * @param payload.step - the step containing the failed request attempt.

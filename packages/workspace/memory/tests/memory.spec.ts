@@ -75,6 +75,59 @@ function fact(session: MemoryInput['session'], summary: string, seq = 17): Memor
   return { session, seq, summary, quote: 'Please remember ' + summary, kind: 'preference' }
 }
 
+it('exports the complete confirmed memory set independently of search limits and never exports forgotten excerpts', async () => {
+  const { boot } = await fixture()
+  const { registry, memory, project, second, session, close } = await boot({ enabled: true, maxHits: 1 })
+  const foreign = await registry.projects.reserve(second)
+  const a = await memory.remember(project, fact(session, 'include one', 11))
+  const b = await memory.remember(project, fact(session, 'include two', 18))
+  const c = await memory.remember(project, fact(session, 'remove this', 21))
+  await memory.remember(second, fact(foreign, 'other project'))
+  await memory.forget(project, session, c.id)
+  await memory.pin(project, session, b.id, true)
+  expect(memory.recall(project, '')).toHaveLength(1)
+  const rows = memory.exportFacts(project, session)
+  expect(rows).toHaveLength(2)
+  expect(rows.map(row => row.id)).toEqual([a.id, b.id].sort())
+  expect(rows.find(row => row.id === b.id)).toMatchObject({
+    pinned: true, project, summary: 'include two', source: 'user_explicit', kind: 'preference', at: b.at,
+    evidence: { evidence_id: b.evidence_id, session, seq: 18, quote: 'Please remember include two' },
+  })
+  expect(JSON.stringify(rows)).not.toContain('other project')
+  expect(JSON.stringify(rows)).not.toContain('remove this')
+  expect(JSON.stringify(rows)).not.toContain(c.id)
+  expect(() => memory.exportFacts(second, session)).toThrow(/project-unavailable/u)
+  expect(() => memory.exportFacts(project, foreign)).toThrow(/project-unavailable/u)
+  const detached = structuredClone(rows)
+  rows[0]!.evidence.quote = 'edited copy'
+  expect(memory.exportFacts(project, session)).toEqual(detached)
+  await close()
+  expect(() => memory.exportFacts(project, session)).toThrow(/closed/u)
+  const silent = await boot({ enabled: false })
+  expect(() => silent.memory.exportFacts(project, session)).toThrow(/disabled/u)
+  await silent.close()
+  const restarted = await boot()
+  expect(restarted.memory.exportFacts(project, session)).toEqual(detached)
+  await restarted.registry.projects.deleteProject(project)
+  expect(() => restarted.memory.exportFacts(project, session)).toThrow(/project-unavailable/u)
+})
+
+it('refuses to export an earlier snapshot while saving, pinning or forgetting', async () => {
+  const { boot } = await fixture()
+  const { memory, project, session } = await boot()
+  const saving = memory.remember(project, fact(session, 'private fixture'))
+  expect(() => memory.exportFacts(project, session)).toThrow(/busy/u)
+  const entry = await saving
+  const pinning = memory.pin(project, session, entry.id, true)
+  expect(() => memory.exportFacts(project, session)).toThrow(/busy/u)
+  await pinning
+  expect(memory.exportFacts(project, session)[0]?.pinned).toBe(true)
+  const forgetting = memory.forget(project, session, entry.id)
+  expect(() => memory.exportFacts(project, session)).toThrow(/busy/u)
+  await forgetting
+  expect(memory.exportFacts(project, session)).toEqual([])
+})
+
 it('restores five references with source positions and isolates identical project queries', async () => {
   const { boot, inspect } = await fixture()
   const { memory, project, second, session, close } = await boot()
@@ -251,6 +304,26 @@ it('reconciles an interrupted cleanup from the durable deletion receipt even whe
   expect(inspect().join('')).toContain('retain this')
 })
 
+it('refuses the complete export if a persisted excerpt belongs to another primary Session', async () => {
+  const { path, boot } = await fixture()
+  const first = await boot()
+  const other = await first.registry.projects.reserve(first.second)
+  await first.memory.remember(first.project, fact(first.session, 'first source'))
+  await first.memory.remember(first.project, fact(first.session, 'second source'))
+  await first.close()
+  const db = new DatabaseSync(path)
+  try {
+    const result = db.prepare("UPDATE u_memory_facts SET value=json_set(value,'$.evidence.session',?) WHERE json_extract(value,'$.summary')=?")
+      .run(other, 'second source')
+    expect(result.changes).toBe(1)
+  } finally {
+    db.close()
+  }
+  const reopened = await boot()
+  expect(() => reopened.memory.exportFacts(reopened.project, reopened.session)).toThrow(/invalid-record/u)
+  expect(reopened.memory.exportFacts(reopened.second, other)).toEqual([])
+})
+
 it('rejects a malformed stored source before serving its summary', async () => {
   const { path, boot } = await fixture()
   const first = await boot()
@@ -263,4 +336,82 @@ it('rejects a malformed stored source before serving its summary', async () => {
     db.close()
   }
   await expect(boot()).rejects.toThrow()
+})
+
+it('pauses one project across a cold restart and does not reuse the previous access revision', async () => {
+  const { boot } = await fixture()
+  const config = { enabled: true, inject: true, maxHits: 1 }
+  const { registry, memory, project, second, session, close } = await boot(config)
+  const foreign = await registry.projects.reserve(second)
+  const one = await memory.remember(project, fact(session, 'first source', 8))
+  const prior = memory.inspect(project, session, 0)
+  const saving = memory.remember(project, fact(session, 'another source', 9))
+  await expect(memory.setPaused(project, session, prior.mode.revision, true)).rejects.toMatchObject({ reason: 'busy' })
+  const two = await saving
+  await memory.remember(second, fact(foreign, 'second project'))
+  const page = memory.inspect(project, session, 0)
+  expect(page).toMatchObject({ next: 1, total: 2, mode: { paused: false } })
+  expect(page.revision).toHaveLength(64)
+  const next = memory.inspect(project, session, page.next!)
+  expect(next).toMatchObject({ previous: 0, total: 2, next: undefined })
+  expect([...page.page, ...next.page].map(item => item.id)).toEqual([one.id, two.id].sort())
+  expect(() => memory.inspect(project, foreign, 0)).toThrow(/project-unavailable/u)
+  await expect(memory.setPaused(project, foreign, page.mode.revision, true)).rejects.toMatchObject({ reason: 'project-unavailable' })
+  const changing = memory.setPaused(project, session, page.mode.revision, true)
+  expect(memory.activeRevision(project)).toBeUndefined()
+  expect(memory.recall(project, '')).toEqual([])
+  await expect(memory.pin(project, session, one.id, true)).rejects.toMatchObject({ reason: 'busy' })
+  await changing
+  expect(memory.context(project, 'source', 8000)).toBe('')
+  expect(memory.receipts(project)).toEqual([])
+  expect(memory.get(project, one.id)).toBeUndefined()
+  expect(memory.evidence(project, one.evidence_id)).toBeUndefined()
+  expect(() => memory.exportFacts(project, session)).toThrow(/disabled/u)
+  expect(memory.recall(second, '')).toHaveLength(1)
+  await close()
+  const fresh = await boot(config)
+  expect(fresh.session).toBe(session)
+  const paused = fresh.memory.inspect(project, session, 0)
+  expect(paused).toMatchObject({ mode: { paused: true }, total: 0, page: [] })
+  expect(paused.revision).not.toBe(page.revision)
+  await expect(fresh.memory.forget(project, session, one.id)).rejects.toMatchObject({ reason: 'disabled' })
+  await expect(fresh.memory.setPaused(project, session, page.mode.revision, false)).rejects.toMatchObject({ reason: 'memory-changed' })
+  await fresh.memory.setPaused(project, session, paused.mode.revision, false)
+  expect(fresh.memory.activeRevision(project)).not.toBe(page.mode.revision)
+  expect(fresh.memory.exportFacts(project, session)).toHaveLength(2)
+  expect(fresh.registry.projects.readProject(project)?.audit.slice(-2).map(entry => entry.action))
+    .toEqual(['memory.paused', 'memory.resumed'])
+  await fresh.memory.setPaused(project, session, fresh.memory.activeRevision(project)!, true)
+  await fresh.registry.projects.deleteProject(project)
+  expect(fresh.memory.recall(second, '')).toHaveLength(1)
+  await fresh.close()
+})
+
+it('withholds a legacy private excerpt from reads and exports while allowing explicit removal', async () => {
+  const { boot, path } = await fixture()
+  const { memory, project, session, close } = await boot({ enabled: true, inject: true })
+  const original = await memory.remember(project, fact(session, 'safe text'))
+  const [row] = memory.exportFacts(project, session)
+  await close()
+  const db = new DatabaseSync(path)
+  const privateText = 'Document in C:\\sample-personal\\temporary'
+  try {
+    db.prepare('UPDATE u_memory_facts SET value = ? WHERE key = ?').run(
+      JSON.stringify({ ...row, evidence: { ...row!.evidence, quote: privateText } }), original.id)
+  } finally {
+    db.close()
+  }
+  const current = await boot({ enabled: true, inject: true })
+  const view = current.memory.inspect(project, session, 0)
+  expect(view.page).toEqual([{ hidden: true, id: original.id, at: original.at }])
+  expect(current.memory.recall(project, '')).toEqual([])
+  expect(current.memory.recall(project, 'safe text')).toEqual([])
+  expect(current.memory.context(project, 'safe text', 4096)).toBe('')
+  expect(current.memory.get(project, original.id)).toBeUndefined()
+  expect(current.memory.evidence(project, original.evidence_id)).toBeUndefined()
+  expect(() => current.memory.exportFacts(project, session)).toThrow(/sensitive/u)
+  await expect(current.memory.pin(project, session, original.id, true)).rejects.toMatchObject({ reason: 'sensitive' })
+  await current.memory.forget(project, session, original.id)
+  expect(current.memory.exportFacts(project, session)).toEqual([])
+  expect(current.memory.receipts(project)).toHaveLength(1)
 })

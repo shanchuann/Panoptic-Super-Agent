@@ -59,6 +59,7 @@ interface PluginInvocation {
 
 /** The resolved `pcs` invocation. Help, version, and errors exit inside {@link parseDshArgs}. */
 export type DshInvocation = ProfileInvocation | DumpConfigInvocation | DumpConfigSchemaInvocation | PluginInvocation
+  | { mode: 'local-data'; args: string[] }
 
 /** Launcher flags for profile boot and configuration dumps. */
 interface BootOptions {
@@ -147,6 +148,7 @@ function resolveBoot(program: Command, profile: string, options: BootOptions, ar
  */
 export function parseDshArgs(argv: readonly string[], version: string, manageDesktopProfile = false, standalone = false): DshInvocation {
   const first = argv[0]
+  if (standalone && first === '--data') return { mode: 'local-data', args: argv.slice(1) }
   let resolved: DshInvocation | undefined
   // Annotated, not inferred: the actions below call back into `program`, and an
   // inferred type would be circular through its own chain.
@@ -156,7 +158,17 @@ export function parseDshArgs(argv: readonly string[], version: string, manageDes
     .version(version, '-V, --version', 'output the version number')
     .usage('[--profile] <name> [options] [app-args...]\n       pcs plugin --profile <name> <pnpm-args...>')
     .description('PCS launches a Panoptic Super profile with your plugin and configuration settings.')
-    .addHelpText('after', HELP_EXAMPLES)
+    .addHelpText('after', standalone ? HELP_EXAMPLES + `  pcs --data inspect                        inventory a stopped PCS home
+  pcs --data check-install                  check a local Windows Web package against its manifest
+  pcs --data example <new-directory>        create a project with two sample CSV tables
+  pcs --data check-example <directory>      reconcile the two sample inputs without running project code
+  pcs --data backup <new-directory>         copy local records without settings or credentials
+  pcs --data verify <snapshot>              check a local backup against its manifest
+  pcs --data preflight <snapshot>           check project records and Session upgrades for default Web storage
+    [--session-compression none|zstd]       require the encoding selected for the target Web profile
+  pcs --data restore <snapshot> <new-home>  restore to a new directory with the same version
+  pcs --data diagnose <new-file>            write counts and versions without content or paths
+` : HELP_EXAMPLES)
     .exitOverride()
     // The launcher's flags come first and end at the first token it does not
     // know; everything from there on belongs to the booted app, including

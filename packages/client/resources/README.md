@@ -76,6 +76,8 @@ One record per address holds a snapshot store, a holder count (hook subscribers 
 <a id="failures"></a>
 ### Failures
 
+After a failed initial read, `ctx.resources.retryRead(address)` stops the old stream and reopens the same address while a subscriber or pin holds it. Repeated requests during loading, released addresses and resources with content stay unchanged. Late values and failures from the old stream are discarded.
+
 A failure is a frame, not a throw: a provider yields `{ ok: false, error }` and the resource turns `failed` with that error beside the last value; the next `ok` frame clears it. A stream that ends on its own keeps its last state. Frames that arrive after the release that aborted the stream are dropped, and the iterator is returned. A throw inside a provider's stream is a programming error and is not caught.
 
 <a id="model-experience"></a>

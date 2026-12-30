@@ -8,13 +8,13 @@
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
   ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId, ProjectTaskStatus, SessionActivity, WorkspaceId,
-  ProjectRoomView, ProjectTeamCommand, WorkspaceProjectRecovery,
+  ProjectRoomView, PeerCommand, ProjectTeamCommand, WorkspaceProjectRecovery,
 } from '@deepseek-ai/dsh-workspace/types'
 
 /** Wire request for a collaboration command in one project. */
 export interface WorkspaceTeamCommandRequest {
   readonly workspaceId: WorkspaceId
-  readonly command: ProjectTeamCommand
+  readonly command: ProjectTeamCommand | PeerCommand
 }
 
 export type { ProjectTeamCommand, ProjectTeamCommandResult, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
@@ -32,6 +32,8 @@ export interface WorkspaceView {
   readonly title: string
   /** Sessions accounted to this Workspace in manual order. */
   readonly sessionIds: readonly SessionId[]
+  /** Local primary eligible for the optional read-only question drawer, omitted for all other callers. */
+  readonly sideQuestionSessionId?: SessionId
   /** ISO-8601 creation instant. */
   readonly createdAt: string
   /** ISO-8601 last-mutation instant. */
@@ -202,16 +204,16 @@ export interface WorkspaceProjectGraphTask {
   /** Recorded checks addressable in the current primary conversation. */
   readonly evidenceItems?: readonly { readonly seq: number; readonly tool: string }[]
   readonly evidence?: { readonly seq: number; readonly tool: string }
-  /** Most recent Standard automatic review for this task, when one exists. */
+  /** Most recent automatic review for this task, when one exists. */
   readonly review?: WorkspaceProjectGraphReview
 }
 
-/** Read-only projection of one persisted Standard automatic review. */
+/** Read-only projection of one persisted automatic review. */
 export interface WorkspaceProjectGraphReview {
   readonly id: string
   readonly taskId: ProjectTaskId
   readonly round: number
-  readonly reviewLevel: 'standard'
+  readonly reviewLevel: 'quick' | 'standard' | 'deep'
   readonly rulesVersion?: string
   readonly inspected?: readonly string[]
   readonly rejectedCount?: number
@@ -261,6 +263,8 @@ export interface WorkspaceProjectGraphPending {
 
 /** Project state projected onto the workspace graph. */
 export interface WorkspaceProjectGraph {
+  /** The owner's latest refusal still blocks this project's plan. No proposal text or approval is carried. */
+  readonly planDeclined?: true
   /** Present only on the local owner's connection when collaboration is enabled. */
   readonly room?: ProjectRoomView
   readonly revision?: number
@@ -293,10 +297,16 @@ export interface WorkspaceProjectGraph {
     readonly sha256: string
     readonly bytes?: number
     readonly status: ProjectArtifactStatus
+    /** Primary Session result that checked the latest report after its write. */
+    readonly deliveryReadSeq?: number
+    /** An owner decision still to be acknowledged after reconnecting. */
+    readonly deliveryPending?: true
   }[]
   /** Standard automatic review rounds, newest first. */
   readonly reviews?: readonly WorkspaceProjectGraphReview[]
   readonly decisions: readonly { readonly key: string; readonly value: string; readonly sourceSeq: number }[]
   readonly pending: readonly WorkspaceProjectGraphPending[]
   readonly recovery?: WorkspaceProjectRecovery
+  /** A local transfer whose result still needs owner review. Never includes imported text or an authorization. */
+  readonly historyReview?: { readonly action: 'import' | 'remove'; readonly at: number }
 }

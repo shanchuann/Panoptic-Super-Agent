@@ -1,0 +1,40 @@
+# Bilingual-pair consistency record for ADR-0004-model-gateway.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0004-model-gateway.md
+/adr-0004-model-gateway-and-tiered-routing:
+  en: 3baf0e422083959b
+  zh: b8cd4f447bdbd516
+/adr-0004-model-gateway-and-tiered-routing/background:
+  en: 070604b26e3eb5e0
+  zh: 8a59c790c173b739
+/adr-0004-model-gateway-and-tiered-routing/decisions:
+  en: a69ccdf682630a3a
+  zh: 63bcc2ef60c2f344
+/adr-0004-model-gateway-and-tiered-routing/decisions/d1-one-gateway-entry-point:
+  en: 38a60944286c22ab
+  zh: d71002a69e61c131
+/adr-0004-model-gateway-and-tiered-routing/decisions/d2-route-by-role:
+  en: f20fac8db4284a60
+  zh: 467bd2a1cac178c5
+/adr-0004-model-gateway-and-tiered-routing/decisions/d3-escalation-and-fallback:
+  en: cc6a2d6d4442bda1
+  zh: bcbe23611e9b40e0
+/adr-0004-model-gateway-and-tiered-routing/decisions/d4-usage-records-and-resource-limits:
+  en: cbdb510e58e2a70e
+  zh: b24bf26773aba35a
+/adr-0004-model-gateway-and-tiered-routing/decisions/d5-multimodal-capabilities:
+  en: ca9cc2b87a15e6a3
+  zh: 41937a11894e67a8
+/adr-0004-model-gateway-and-tiered-routing/decisions/d6-bring-your-own-key-in-the-first-release:
+  en: 3f5d2f487ee238a9
+  zh: e498c80d736fc684
+/adr-0004-model-gateway-and-tiered-routing/alternatives-considered:
+  en: f6683d1e7551d5be
+  zh: 4189d4cbf30ace77
+/adr-0004-model-gateway-and-tiered-routing/consequences-and-risks:
+  en: 7f2152fa34ab2dc5
+  zh: 6fbb071f1eecd29d
+/adr-0004-model-gateway-and-tiered-routing/revisit-conditions:
+  en: c53b445b417dd625
+  zh: 433231a7ca43b6db

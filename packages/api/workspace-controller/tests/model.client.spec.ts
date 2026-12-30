@@ -225,6 +225,28 @@ describe('ClientWorkspaceModel', () => {
     expect(model.getSnapshot()).toMatchObject({ phase: 'ready', state: 'idle', error: null })
   })
 
+  it('keeps refused rows, pins and archives hidden across retry and late command replies', async () => {
+    const remote = new FakeWorkspaceRemote()
+    const model = modelFor(remote)
+    baseline(model, [workspace('former')])
+    model.replaceArchived([sid('earlier')])
+    model.replacePinned([sid('pin')])
+    const previous = deferred<RemoteResult<WorkspaceValue>>()
+    remote.onRename = () => previous.promise
+    const rename = model.rename(wid('former'), 'Changed')
+    model.handleStreamFailure(new RemoteError('remote-access/denied', 'Fixture refusal', {
+      action: 'workspace/follow', reason: 'no-allow',
+    }))
+    expect(model.getSnapshot()).toMatchObject({ state: 'error', items: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    model.handleCarrierFailure()
+    await model.initializeDefault()
+    expect(model.getSnapshot()).toMatchObject({ state: 'loading', items: [], archivedSessionIds: [], pinnedSessionIds: [] })
+    baseline(model, [workspace('current')])
+    previous.resolve(remoteOk({ workspace: workspace('former') }))
+    await rename
+    expect(model.getSnapshot().items.map(item => item.workspaceId)).toEqual(['current'])
+  })
+
   it('creates by path and prepends the returned row', async () => {
     const remote = new FakeWorkspaceRemote()
     const model = modelFor(remote)

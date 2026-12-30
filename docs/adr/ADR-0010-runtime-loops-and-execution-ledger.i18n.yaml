@@ -1,0 +1,49 @@
+# Bilingual-pair consistency record for ADR-0010-runtime-loops-and-execution-ledger.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0010-runtime-loops-and-execution-ledger.md
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants:
+  en: 79aa23648119575b
+  zh: 930af13a09993a11
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/background:
+  en: a46a22daf26e0760
+  zh: 5d4fe3a40af28661
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision:
+  en: a15c7c13f167e5ac
+  zh: 63bcc2ef60c2f344
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d1-three-independent-loops-share-project-state:
+  en: 509cd27bb29ebd5a
+  zh: e801119fcf0392a6
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d2-interaction-router:
+  en: fcb72b4f0ce89915
+  zh: 02fbf953e43f7d1a
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d3-execution-ledger-and-idempotency:
+  en: a8dd2974710feff5
+  zh: 3d43388b8ef43a46
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d4-checkpoints-and-recovery:
+  en: 298c3d5fb3dc9d81
+  zh: f69c85ce97be4f51
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d5-capability-grants:
+  en: a22aaa2396df1756
+  zh: 78b5a585a6a9eed4
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d6-observability:
+  en: 51dc872ba4505c3b
+  zh: 963510036bc20ef4
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d7-storage-strategy:
+  en: 80009a620920e6e1
+  zh: 13ff69166d813590
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d8-deferred-work:
+  en: 9448b60e63fcc019
+  zh: 8ad6db406538add5
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/decision/d9-phase-i-release-requirements:
+  en: 5896fa9b3b5f6087
+  zh: 3c2445c389ea12d0
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/alternatives-considered:
+  en: 8419bb05dbef633a
+  zh: fe0d320e0d35d5e0
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/consequences-and-risks:
+  en: 2b1ce9000227baf4
+  zh: bfb68f9a14a86ea3
+/adr-0010-runtime-loops-execution-ledger-and-capability-grants/when-to-reconsider:
+  en: a4d943004675a5bd
+  zh: efa77a876643f966

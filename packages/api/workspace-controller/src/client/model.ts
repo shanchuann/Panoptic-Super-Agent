@@ -2,6 +2,7 @@
 
 import { notifySubscribers } from '@deepseek-ai/dsh-client-store'
 import type {} from '@deepseek-ai/dsh-api-workspace-controller/remote'
+import type {} from '@deepseek-ai/dsh-api-remote-access/types'
 import { isRemoteFailure } from '@deepseek-ai/dsh-api-gateway/client'
 import type { RemoteFailure, RemoteResult, TypertClientRemote } from '@deepseek-ai/dsh-typert-protocol'
 import type {
@@ -66,6 +67,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
   private state: WorkspaceSnapshot['state'] = 'loading'
   private phase: WorkspaceListPhase = 'pending'
   private error: RemoteFailure | null = null
+  /** A list refusal invalidates row echoes already in flight. A fresh baseline permits new ones. */
+  private accessGeneration: symbol | undefined = Symbol()
   /** Latest local reorder request; only its unary echo may install order. */
   private orderRequestGeneration = 0
   /** Increments on stream orders so a later remote commit outranks an older unary echo. */
@@ -96,8 +99,9 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    * @returns generated Remote result.
    */
   async create(input: WorkspaceCreateRequest): Promise<RemoteResult<WorkspaceCreateValue>> {
+    const access = this.accessGeneration
     const result = await this.remote.create(input)
-    if (result.ok) this.upsert(result.value.workspace)
+    if (result.ok) this.upsert(result.value.workspace, access)
     return result
   }
 
@@ -107,8 +111,9 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    * @returns generated Remote result.
    */
   async initializeDefault(signal?: AbortSignal): Promise<RemoteResult<WorkspaceValue | undefined>> {
+    const access = this.accessGeneration
     const result = await this.remote.initializeDefault(signal)
-    if (result.ok && result.value !== undefined) this.upsert(result.value.workspace)
+    if (result.ok && result.value !== undefined) this.upsert(result.value.workspace, access)
     return result
   }
 
@@ -119,8 +124,9 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    * @returns generated Remote result.
    */
   async rename(workspaceId: WorkspaceId, title: string): Promise<RemoteResult<WorkspaceValue>> {
+    const access = this.accessGeneration
     const result = await this.remote.rename({ workspaceId, title })
-    if (result.ok) this.upsert(result.value.workspace)
+    if (result.ok) this.upsert(result.value.workspace, access)
     return result
   }
 
@@ -172,12 +178,13 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     sessionId: WorkspaceInsertSessionBeforeRequest['sessionId'],
     beforeSessionId?: WorkspaceInsertSessionBeforeRequest['beforeSessionId'],
   ): Promise<RemoteResult<WorkspaceValue>> {
+    const access = this.accessGeneration
     const result = await this.remote.insertSessionBefore({
       workspaceId,
       sessionId,
       ...beforeSessionId === undefined ? {} : { beforeSessionId },
     })
-    if (result.ok) this.upsert(result.value.workspace)
+    if (result.ok) this.upsert(result.value.workspace, access)
     return result
   }
 
@@ -265,6 +272,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.orderFrameGeneration++
     this.archiveRequestSeq++
     this.pinRequestSeq++
+    this.accessGeneration ??= Symbol()
     this.installViews(baseline.items)
     this.installArchived(baseline.archivedSessionIds)
     this.installPinned(baseline.pinnedSessionIds)
@@ -276,7 +284,7 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
 
   /** Merge one decoded Workspace upsert from the current follow generation. */
   upsertView(workspace: WorkspaceView): void {
-    this.upsert(workspace)
+    this.upsert(workspace, this.accessGeneration)
   }
 
   /** Apply one decoded Workspace removal from the current follow generation. */
@@ -321,6 +329,15 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
    */
   handleStreamFailure(error: unknown): void {
     if (!isRemoteFailure(error)) throw error
+    if (error.code === 'remote-access/denied') {
+      this.accessGeneration = undefined
+      this.orderFrameGeneration++
+      this.archiveRequestSeq++
+      this.pinRequestSeq++
+      this.installViews([])
+      this.installArchived([])
+      this.installPinned([])
+    }
     this.state = 'error'
     this.error = error
     this.invalidate()
@@ -347,9 +364,9 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
 
   private buildSnapshot(): WorkspaceSnapshot {
     return {
-      items: this.items,
-      archivedSessionIds: this.archivedSessionIds,
-      pinnedSessionIds: this.pinnedSessionIds,
+      items: this.accessGeneration === undefined ? [] : this.items,
+      archivedSessionIds: this.accessGeneration === undefined ? [] : this.archivedSessionIds,
+      pinnedSessionIds: this.accessGeneration === undefined ? [] : this.pinnedSessionIds,
       state: this.state,
       phase: this.phase,
       error: this.error,
@@ -381,8 +398,8 @@ export class ClientWorkspaceModel implements WorkspaceFollowSink {
     this.invalidate()
   }
 
-  private upsert(view: WorkspaceView): void {
-    if (this.removedIds.has(view.workspaceId)) return
+  private upsert(view: WorkspaceView, access: symbol | undefined): void {
+    if (access === undefined || access !== this.accessGeneration || this.removedIds.has(view.workspaceId)) return
     const index = this.items.findIndex(item => item.workspaceId === view.workspaceId)
     const installed = this.items[index]
     // Unary responses and stream increments race on separate requests. Keep

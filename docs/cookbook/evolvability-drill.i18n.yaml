@@ -1,0 +1,19 @@
+# Bilingual-pair consistency record for evolvability-drill.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/cookbook/evolvability-drill.md
+/cookbook-evolvability-drill-x-001:
+  en: 2d5015f4bb19ef1b
+  zh: e1ebbe440afbef1d
+/cookbook-evolvability-drill-x-001/run-it:
+  en: bbd794c6dda39c47
+  zh: 9656d9907a439dd0
+/cookbook-evolvability-drill-x-001/what-each-drill-proves:
+  en: 06a527fe31bac1cb
+  zh: 300b8ac6b06c83fd
+/cookbook-evolvability-drill-x-001/upgrade-and-rollback-procedure:
+  en: 29393a00f31cfec7
+  zh: ab3abb785c90c9d3
+/cookbook-evolvability-drill-x-001/explicit-non-goals:
+  en: 8d6a7759e85c4a3c
+  zh: fd6a2e3483220cc7

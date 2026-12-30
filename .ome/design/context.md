@@ -100,7 +100,7 @@ interface ContextPacket {
   forbidden: string[];               // 禁止事项 / 约束
   upstreamDiffRef?: string;          // 上游改动的 diff 句柄（代码类任务）
   quota: { tokens: number };          // 本包配额
-  provenance: string[];               // 每个片段的来源（可下钻）
+  fragmentSourceIds: string[];               // 每个片段的来源（可下钻）
 }
 ```
 
@@ -139,7 +139,7 @@ Context Broker 是服务而非 Agent：无模型调用、无对话，纯组装�
   "forbidden": ["不采集登录后数据"],
   "recentEvents": [{ "seq": 1201, "summary": "已收集 5 个来源" }],
   "quota": { "tokens": 12000 },
-  "provenance": ["project_7", "mem_88", "art_17"]
+  "fragmentSourceIds": ["project_7", "mem_88", "art_17"]
 }
 ~~~
 

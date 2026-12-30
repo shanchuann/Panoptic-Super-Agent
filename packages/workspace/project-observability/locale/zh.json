@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "项目可观测性",
+    "description": "为项目、Run、工具与验证活动导出脱敏的 OpenTelemetry span。"
+  }
+}

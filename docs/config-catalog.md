@@ -243,7 +243,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-session-controller`
 
 - `inject`: `agentDefaultModel` · `agents` · `attachments` · `fileUploads` · `fs` · `llm` · `remoteAccess` · `sessions` · `sessionProjections` · `sessionQuery` · `typert` · `workspaceRegistry`
-- `source`: [`packages/api/session-controller/src/index.ts:116`](../packages/api/session-controller/src/index.ts)
+- `source`: [`packages/api/session-controller/src/index.ts:123`](../packages/api/session-controller/src/index.ts)
 
 ```ts config-catalog
 /** Session Controller deployment policy. */
@@ -252,6 +252,10 @@ export interface Config {
   readonly nativeOpen?: boolean
   /** Positive integral milliseconds of list work before yielding between complete rows. */
   readonly listWorkSliceMs?: number
+  /** Maximum UTF-8 bytes in one locally retrieved text version. */
+  readonly artifactTextMaxBytes?: number
+  /** Maximum UTF-8 bytes of a complete local project history file. */
+  readonly projectHistoryMaxBytes?: number
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-api-session-controller -->
@@ -324,7 +328,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-api-workspace-controller`
 
 - `inject`: `remoteAccess` · `typert` · `workspaceRegistry`
-- `source`: [`packages/api/workspace-controller/src/index.ts:41`](../packages/api/workspace-controller/src/index.ts)
+- `source`: [`packages/api/workspace-controller/src/index.ts:42`](../packages/api/workspace-controller/src/index.ts)
 
 ```ts config-catalog
 /** First-use directory policy for the Host account. */
@@ -1848,8 +1852,8 @@ export interface Config extends ProtocolConfig, ModelListingConfig {
 ## `@deepseek-ai/dsh-llm-pi-ai`
 
 - `inject`: `llm`
-- `refs`: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`) · `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/llm/llm-pi-ai/src/config.ts:222`](../packages/llm/llm-pi-ai/src/config.ts)
+- `refs`: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`ProjectModelRole`](../packages/llm/llm/src/index.ts) · [`ProjectModelTier`](../packages/llm/llm/src/index.ts) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`) · `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/llm/llm-pi-ai/src/config.ts:243`](../packages/llm/llm-pi-ai/src/config.ts)
 
 ```ts config-catalog
 /** Plugin configuration: the provider routes this instance owns. */
@@ -1882,6 +1886,8 @@ export interface PiAiProviderProfile {
    * unset fields from the installed model of the same id.
    */
   models?: PiAiModelProfile[]
+  /** Role models and alternatives, or false to use manual selection over an inherited mapping. */
+  projectModels?: ProjectModels | false
   /**
    * Installed-catalog customizations by model id: each entry reshapes that
    * one model with the same fields a {@link models} entry takes, while the
@@ -1993,6 +1999,24 @@ export interface PiAiModelProfile {
   reasoningEfforts?: false | PiAiReasoningEfforts
   /** pi-ai wire-compatibility switches for this model, winning over the route's per field; one its protocol does not declare is refused. */
   compat?: PiAiCompatProfile
+}
+
+/** Explicit project tiers on an existing route. No model ids are inferred. */
+export interface ProjectModels {
+  /** Model ID for the Lead, Verifier and escalation. */
+  strong: string
+  /** Default model ID for builders and other workers. */
+  medium: string
+  /** Default model ID for research and writing. */
+  cheap: string
+  /** Ordered alternative model IDs on the same provider. */
+  fallback?: string[]
+  /** Per-role tier overrides. The Lead and Verifier require the strong tier. */
+  roles?: Partial<Record<ProjectModelRole, ProjectModelTier>>
+  /** Whether the route accepts tools. Defaults to true. */
+  tools?: boolean
+  /** Whether the route supports prompt caching. Defaults to the route's cache retention setting. */
+  cache?: boolean
 }
 
 /**
@@ -2340,10 +2364,10 @@ export interface ReconnectConfig {
 
 - `inject`: `storageDomain` · `workspaceRegistry`
 - `refs`: `z` (`zod`)
-- `source`: [`packages/workspace/memory/src/index.ts:31`](../packages/workspace/memory/src/index.ts)
+- `source`: [`packages/workspace/memory/src/index.ts:124`](../packages/workspace/memory/src/index.ts)
 
 ```ts config-catalog
-/** Deployment controls for manual use and independently gated injection. */
+/** Deployment controls for manual use, weight policy and independently gated injection. */
 export type Config = z.input<typeof settings>
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-memory -->
@@ -2610,6 +2634,33 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-plugin-package-inventory-deepseek -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-project-observability -->
+<a id="deepseek-aidsh-project-observability"></a>
+
+## `@deepseek-ai/dsh-project-observability`
+
+- `inject`: `otel` · `workspaceRegistry`
+- `refs`: [`TraceExporterOptions`](../packages/telemetry/otel/src/index.ts) · [`TraceProcessorOptions`](../packages/telemetry/otel/src/index.ts)
+- `source`: [`packages/workspace/project-observability/src/index.ts:30`](../packages/workspace/project-observability/src/index.ts)
+
+```ts config-catalog
+/** Deployment configuration for redacted project tracing. */
+export interface Config {
+  /** Defaults to false: false constructs no tracer, HTTP transport, or listeners. */
+  enabled?: boolean
+  /** Explicit SDK HTTP transport settings; url is required while enabled. No ambient credentials are read. */
+  exporter?: Omit<TraceExporterOptions, 'url'> & {
+    /** Full traces endpoint (for example `https://collector.example.com/v1/traces`). Validated at load when enabled. */
+    url?: string
+  }
+  /** Count-based batching over ended spans. */
+  processor?: TraceProcessorOptions
+  /** Maximum time spent awaiting the trace provider's complete shutdown path. */
+  shutdownTimeoutMillis?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-project-observability -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-ptc-runtime-node -->
 <a id="deepseek-aidsh-ptc-runtime-node"></a>
@@ -2939,7 +2990,7 @@ export type SessionLogCompressionLevel = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
 
 ## `@deepseek-ai/dsh-session-persistence-jsonl`
 
-- `source`: [`packages/session/session-persistence-jsonl/src/index.ts:94`](../packages/session/session-persistence-jsonl/src/index.ts)
+- `source`: [`packages/session/session-persistence-jsonl/src/index.ts:89`](../packages/session/session-persistence-jsonl/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config for the JSONL backend's root, physical encoding, and listing concurrency. */
@@ -3410,7 +3461,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-storage-sqlite`
 
 - `inject`: `storage`
-- `source`: [`packages/storage/storage-sqlite/src/index.ts:24`](../packages/storage/storage-sqlite/src/index.ts)
+- `source`: [`packages/storage/storage-sqlite/src/index.ts:25`](../packages/storage/storage-sqlite/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */
@@ -4459,7 +4510,7 @@ export interface WebRuntimeConfig {
 ## `@deepseek-ai/dsh-web-app`
 
 - `inject`: `webServer`
-- `source`: [`packages/bundle/web-app/src/index.ts:55`](../packages/bundle/web-app/src/index.ts)
+- `source`: [`packages/bundle/web-app/src/index.ts:57`](../packages/bundle/web-app/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: composed deployment settings plus per-invocation command-line values. */
@@ -4687,11 +4738,14 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `source`: [`packages/workspace/workspace/src/index.ts:179`](../packages/workspace/workspace/src/index.ts)
+- `refs`: `z` (`zod`)
+- `source`: [`packages/workspace/workspace/src/index.ts:203`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for project attempts. */
 export interface Config {
+  /** Enable owner-only questions in a separate snapshot. Omission keeps the panel closed. */
+  readonly sideQuestions?: z.input<typeof sidePolicy>
   /** Maximum admitted model steps in one Run. Defaults to 64. */
   readonly maxStepsPerRun?: number
   /** Wall-clock milliseconds from Run start. Defaults to 1,800,000. */
@@ -4706,7 +4760,14 @@ export interface Config {
   readonly maxReviewBytes?: number
   /** Automatically review code writes before task verification. Defaults to true. */
   readonly automaticCodeReview?: boolean
+  /** Review depth used when a verification does not select Quick, Standard or Deep. Defaults to "standard". */
+  readonly defaultReviewLevel?: ReviewLevel
+  /** Scan registered PCS adapters for expired leases every 5 seconds by default. */
+  readonly peerRecoveryIntervalMs?: number
 }
+
+/** Review depth recorded with one automatic code review round. */
+export type ReviewLevel = (typeof REVIEW_LEVELS)[number]
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
 

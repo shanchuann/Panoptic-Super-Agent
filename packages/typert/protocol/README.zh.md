@@ -87,6 +87,8 @@ throw new RemoteError('goal/not-found', `goal "${id}" does not exist`, { goalId:
 
 Host 装配以转发给消费方的 Cordis 事件扩展 `TypertRemoteEventSelection`，从而收窄 `ctx.remote.$on` 的键集。`TypertForwardableEvent` 接受无作用域且返回 `void` 的通知，以及最后一个 `next()` 回调返回事件结果类型的异步作用域 waterfall（瀑布式事件）。`TypertClientEventListener` 从同一条 `Events` 成员派生 Client listener，并保留 signal、可选和只读字段、数组、回调与结果类型。`TypertClientRemote` 只公开 `$mount()` 与 `$on()`；事件传输仍由 Gateway 私有持有。
 
+在客户端监听器中，`remoteEventIdOf(request)` 返回转发请求的事件标识。本地调用没有该标识。不可枚举的元数据不随对象展开或 JSON 编码传递。它仅用于识别仍在等待的同一请求，不能作为授权或回执。
+
 -----
 
 <a id="understand-the-implementation"></a>

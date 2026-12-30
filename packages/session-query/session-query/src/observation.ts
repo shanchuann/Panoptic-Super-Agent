@@ -86,7 +86,9 @@ export class SessionObservationReader {
   constructor(
     private readonly ctx: Context,
     private readonly cacheCapacity: number = SESSION_QUERY_DEFAULT_PREPARED_SESSION_CACHE_SIZE,
-  ) {}
+  ) {
+    ctx.on('session/hidden', (id) => { this.cache.delete(id) }, { global: true })
+  }
 
   /**
    * Observe one live-preferred Session and retain a cold preparation until disposal.
@@ -102,18 +104,21 @@ export class SessionObservationReader {
     const { signal, projectionMode = 'all' } = options
     for (;;) {
       throwIfObservationAborted(signal)
+      if (this.ctx.bail('session/is-hidden', sessionId)) throw notFound(sessionId)
       const live = this.ctx.sessions.get(sessionId)
       if (live !== undefined) return this.live(live, projectionMode)
       const persistence = this.ctx.get('sessionPersistence')
       if (persistence === undefined) throw notFound(sessionId)
 
       const snapshot = await this.statSource(persistence, sessionId, signal)
+      if (this.ctx.bail('session/is-hidden', sessionId)) throw notFound(sessionId)
       const attachedDuringStat = this.ctx.sessions.get(sessionId)
       if (attachedDuringStat !== undefined) return this.live(attachedDuringStat, projectionMode)
       let entry = this.cachedEntry(persistence.identity, sessionId, snapshot.revision)
       if (entry === undefined) {
         const loaded = await this.loadSource(persistence, sessionId, signal)
         throwIfObservationAborted(signal)
+        if (this.ctx.bail('session/is-hidden', sessionId)) throw notFound(sessionId)
         const attached = this.ctx.sessions.get(sessionId)
         if (attached !== undefined) return this.live(attached, projectionMode)
         // The handle marks persisted events as adoptable; synthetic closers

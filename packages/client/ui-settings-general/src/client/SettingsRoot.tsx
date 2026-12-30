@@ -63,8 +63,10 @@ function SettingsPanel({ t, rows, renderSlot, activeId, onSelect, onClose }: Pan
   const home = rows.find(row => row.id === 'pcs-settings-home')
   const legacy = rows.find(row => row.id === 'project-account')
   const accountGroup = rows.find(row => row.id === 'pcs-account-balances')
-  const groups = rows.filter(row => row !== home && (accountGroup === undefined || row !== legacy))
-  const activeGroup = active === home?.id ? null : active === legacy?.id && accountGroup !== undefined ? accountGroup.id : active
+  const direct = rows.filter(row => row === home || row.id === 'pcs-koi-pond')
+  const groups = rows.filter(row => !direct.includes(row) && (accountGroup === undefined || row !== legacy))
+  const activeGroup = direct.some(row => row.id === active) ? null
+    : active === legacy?.id && accountGroup !== undefined ? accountGroup.id : active
   const [expandedGroup, setExpandedGroup] = useState(activeGroup ?? null)
   const titleId = useId()
 
@@ -86,15 +88,17 @@ function SettingsPanel({ t, rows, renderSlot, activeId, onSelect, onClose }: Pan
             navigation and the active section the second. */}
         <div className={css.navTitle} id={titleId} tabIndex={-1}
           data-modal-autofocus={active === undefined ? '' : undefined}>{renderSlot('settings.header', {})}</div>
-        <nav className={css.nav}>
-          <div className={css.navList}>
+        <div className={css.nav}>
+          <nav className={css.navList}>
             {home !== undefined ? <>
-              <button type="button" data-modal-autofocus={active === home.id ? '' : undefined}
-                className={clsx(css.navCell, active === home.id && css.active)}
-                aria-current={active === home.id ? 'page' : undefined}
-                onClick={() => { onSelect(home.id); setExpandedGroup(null) }}>
-                {navIcon(home.id)}<span className={css.navLabel}>{home.label}</span>
-              </button>
+              {direct.map(row => (
+                <button key={row.id} type="button" data-modal-autofocus={active === row.id ? '' : undefined}
+                  className={clsx(css.navCell, active === row.id && css.active)}
+                  aria-current={active === row.id ? 'page' : undefined}
+                  onClick={() => { onSelect(row.id); setExpandedGroup(null) }}>
+                  {navIcon(row.id)}<span className={css.navLabel}>{row.label}</span>
+                </button>
+              ))}
               <BouncyAccordion value={expandedGroup} onValueChange={setExpandedGroup}
                 classNames={{
                   root: css.groups ?? '', item: css.group ?? '', trigger: css.accordionTrigger ?? '',
@@ -125,9 +129,9 @@ function SettingsPanel({ t, rows, renderSlot, activeId, onSelect, onClose }: Pan
                 <span className={css.navLabel}>{row.label}</span>
               </button>
             ))}
-          </div>
+          </nav>
           <div className={css.actions}>{renderSlot('settings.action', {})}</div>
-        </nav>
+        </div>
         <div className={css.header}>
           <button type="button" className={css.close} onClick={onClose}>
             <IconCloseOutlineRegular size={14} />

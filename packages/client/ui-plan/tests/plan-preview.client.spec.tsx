@@ -324,7 +324,8 @@ describe('plan entry points and document', () => {
     expect(screen.getByText('Plan')).toBeTruthy()
   })
   it.each([en, zh])('localizes plan failures and unavailable providers', (dictionary) => {
-    const props = { t: makeTranslate(dictionary, commonEn),
+    const retryRead = vi.fn()
+    const props = { t: makeTranslate(dictionary, commonEn), retryRead,
       useTabInfo: () => ({ tab: { title: 'Plan', navigation: { address: planAddress(target) } } }),
     }
     const view = render(<PlanPreview {...{ ...props, useResource: () => ({ status: 'loading' }) } as unknown as Parameters<typeof PlanPreview>[0]} />)
@@ -335,11 +336,21 @@ describe('plan entry points and document', () => {
       ['plan/invalid-address', dictionary['preview.invalidAddress']],
       ['plan/unavailable', dictionary['preview.historyUnavailable']],
       ['plan/not-found', dictionary['preview.notFound']],
-      ['plan/read-failed', 'connection lost'],
-      ['session/not-found', 'connection lost'],
+      ['plan/read-failed', dictionary['preview.historyUnavailable']],
+      ['session/not-found', dictionary['preview.historyUnavailable']],
+      ['remote-access/denied', dictionary['preview.denied']],
     ] as const) {
       view.rerender(<PlanPreview {...{ ...props, useResource: () => ({ status: 'failed', failure: { code, message: 'connection lost' } }) } as unknown as Parameters<typeof PlanPreview>[0]} />)
       expect(screen.getByRole('status').textContent).toBe(dictionary['preview.failed'] + message)
+      expect(screen.queryByText('connection lost')).toBeNull()
+      const retry = screen.queryByRole('button', { name: commonEn.retry })
+      if (code === 'plan/invalid-address' || code === 'plan/not-found') expect(retry).toBeNull()
+      else {
+        expect(retry).toBeTruthy()
+        fireEvent.click(retry!)
+        expect(retryRead).toHaveBeenCalledExactlyOnceWith(planAddress(target))
+        retryRead.mockClear()
+      }
     }
   })
 })

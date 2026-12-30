@@ -7,6 +7,7 @@
 }
 
 .card {
+  container-type: inline-size;
   display: flex;
   overflow: hidden;
   flex-direction: column;
@@ -42,24 +43,50 @@
 .footer {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
+  flex-wrap: wrap;
   flex-shrink: 0;
   gap: 12px;
   padding: 8px 16px 12px;
 }
 
 .feedback {
-  min-height: 16px;
+  min-width: 0;
+  flex: 1 1 12rem;
+  overflow-wrap: anywhere;
   color: var(--dsw-alias-state-error-primary);
   font-size: 11px;
   line-height: 16px;
 }
 
+.feedback:empty {
+  position: absolute;
+}
+
 .actions {
   display: flex;
   align-items: center;
-  flex-shrink: 0;
+  justify-content: flex-end;
+  min-width: 0;
+  max-width: 100%;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+@container (max-width: 420px) {
+  .actions { width: 100%; }
+
+  .actions > button {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 40px;
+    height: auto;
+    padding: 8px 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .actions > button:nth-child(3) { flex-basis: 100%; }
 }
 
 .summary {
@@ -92,11 +119,7 @@
   gap: 6px;
 }
 
-@media (max-width: 720px) {
-  .card {
-    border-radius: var(--dsw-radius-xl);
-  }
-
+@container (max-width: 420px) {
   .footer {
     align-items: flex-end;
     padding: 8px 12px 10px;

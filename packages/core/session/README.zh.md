@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+Host 展示保留的历史前会查询 `session/is-hidden`。移除决定落盘后发出 `session/hidden`，结束对应订阅。两项通知均不改写日志，也不转移活动会话的所有权。
+
 在必须存在会话的任何地方挂载 `dsh-session`。它在内存中创建并持有事件溯源的 `Session` 实例；持久存储由订阅 `session/event` 流的持久化插件叠加。
 
 ### 创建与检查会话

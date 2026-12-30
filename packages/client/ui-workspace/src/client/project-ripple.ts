@@ -46,14 +46,14 @@ function createRenderer(canvas: HTMLCanvasElement) {
   const vertex = compile(gl, gl.VERTEX_SHADER, vertexSource)
   const fragment = compile(gl, gl.FRAGMENT_SHADER, fragmentSource)
   const program = gl.createProgram()
-  if (program !== null && vertex !== null && fragment !== null) {
+  if (gl.isProgram(program) && vertex !== null && fragment !== null) {
     gl.attachShader(program, vertex)
     gl.attachShader(program, fragment)
     gl.linkProgram(program)
   }
   gl.deleteShader(vertex)
   gl.deleteShader(fragment)
-  if (program === null || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
+  if (!gl.isProgram(program) || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
     gl.deleteProgram(program)
     return undefined
   }
@@ -64,7 +64,7 @@ function createRenderer(canvas: HTMLCanvasElement) {
     gl.deleteBuffer(buffer)
     gl.deleteProgram(program)
   }
-  if (buffer === null || texture === null) {
+  if (gl.isContextLost() || gl.getError() !== gl.NO_ERROR) {
     dispose()
     return undefined
   }
@@ -158,8 +158,8 @@ export function attachProjectRipple(stage: HTMLElement, svg: SVGSVGElement, canv
     delete canvas.dataset.rippleActive
   }
   const capture = (): void => {
-    const width = svg.clientWidth
-    const height = svg.clientHeight
+    const width = canvas.clientWidth
+    const height = canvas.clientHeight
     if (!width || !height || pending !== undefined || renderer === undefined) return
     const dpr = Math.min(devicePixelRatio, 1.5, Math.sqrt(1_100_000 / (width * height)))
     const target = renderer
@@ -195,7 +195,7 @@ export function attachProjectRipple(stage: HTMLElement, svg: SVGSVGElement, canv
     renderer ??= createRenderer(canvas)
     if (renderer === undefined) { unavailable = true; stop(); return }
     if (dirty) capture()
-    if (ready && renderer !== undefined) {
+    if (ready) {
       renderer.draw(x, y, elapsed, strength)
       if (canvas.dataset.rippleActive === undefined) canvas.dataset.rippleActive = 'true'
     }
@@ -204,8 +204,11 @@ export function attachProjectRipple(stage: HTMLElement, svg: SVGSVGElement, canv
   const move = (event: PointerEvent): void => {
     if (!permitted.matches || document.hidden || unavailable) return
     if (event.pointerType === 'touch' || event.buttons !== 0) { stop(); return }
-    const bounds = svg.getBoundingClientRect()
-    if (!bounds.width || !bounds.height) return
+    const bounds = canvas.getBoundingClientRect()
+    if (!bounds.width || !bounds.height || event.clientY > bounds.bottom) {
+      leave()
+      return
+    }
     x = (event.clientX - bounds.left) / bounds.width
     y = 1 - (event.clientY - bounds.top) / bounds.height
     hovered = true
@@ -226,6 +229,7 @@ export function attachProjectRipple(stage: HTMLElement, svg: SVGSVGElement, canv
     if (!stage.clientWidth || !stage.clientHeight) stop()
   })
   geometry.observe(stage)
+  geometry.observe(canvas)
   const changes = new MutationObserver(invalidate)
   changes.observe(svg, { attributes: true, childList: true, characterData: true, subtree: true })
   changes.observe(document.body, { attributes: true, attributeFilter: ['data-ds-dark-theme', 'data-pcs-accent'] })

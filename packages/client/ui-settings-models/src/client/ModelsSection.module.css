@@ -919,3 +919,56 @@ select.input {
   line-height: 20px;
   text-align: center;
 }
+
+.projectModels {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l4);
+  padding-top: 12px;
+}
+
+.projectHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.projectGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+}
+
+.projectGrid .field,
+.projectGrid .input {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.projectGrid .field:has([aria-expanded="true"]) {
+  z-index: 2;
+}
+
+.projectGrid .projectTrigger {
+  height: 34px;
+  padding-inline: 12px;
+  font-size: 13px;
+}
+
+.projectGrid [role="listbox"] {
+  --dsh-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --dsh-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+  max-height: min(30dvh, 250px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.projectGrid [role="option"] {
+  overflow-wrap: anywhere;
+}
+
+.projectGrid [role="option"] > span {
+  white-space: normal;
+}

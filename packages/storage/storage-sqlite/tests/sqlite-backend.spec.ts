@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import Storage, { storageBackendServiceKey } from '@deepseek-ai/dsh-storage'
 import type { KvUnitDescriptor } from '@deepseek-ai/dsh-storage'
@@ -40,6 +40,33 @@ const DESCRIPTOR: KvUnitDescriptor = {
   tables: ['records'],
   hasGlobal: true,
 }
+
+it('previews a closed SQLite unit without adding journals or changing the backup', async () => {
+  const path = await freshDbPath()
+  const backend = backendAt(path)
+  const unit = await backend.kv.open({ ...DESCRIPTOR, hasGlobal: false })
+  await unit.putRecord('records', 'sample', { flag: false })
+  await backend.close()
+  const entries = await readdir(dirname(path))
+  const bytes = await readFile(path)
+  const visit = vi.fn()
+  const request = { name: 'specimen', table: 'records', version: 1 }
+  StorageSqlite.previewSqliteUnit(path, request, visit)
+  expect(visit.mock.calls).toEqual([['sample', { flag: false }]])
+  expect(() => { StorageSqlite.previewSqliteUnit(path, { ...request, version: 2 }, visit) }).toThrow()
+  expect(() => { StorageSqlite.previewSqliteUnit(path, { ...request, table: 'different' }, visit) }).toThrow()
+  expect(visit).toHaveBeenCalledTimes(1)
+  expect(await readdir(dirname(path))).toEqual(entries)
+  expect(await readFile(path)).toEqual(bytes)
+  const changed = new DatabaseSync(path)
+  try {
+    changed.exec('PRAGMA user_version = 999')
+  } finally {
+    changed.close()
+  }
+  expect(() => { StorageSqlite.previewSqliteUnit(path, request, visit) }).toThrow()
+  expect(visit).toHaveBeenCalledTimes(1)
+})
 
 describe('sqlite backend specifics', () => {
   it('opens an in-memory database', async () => {

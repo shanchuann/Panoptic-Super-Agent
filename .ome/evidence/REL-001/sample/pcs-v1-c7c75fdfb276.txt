@@ -1,0 +1,7 @@
+# Intake review
+
+A received 80 and completed 76. B received 40 and completed 38. [counts.csv, rows 2–3]
+
+A has 4 pending and B has 2 pending. None excluded. [queue.csv, rows 2–3]
+
+Both batches reconcile. Total received 120, completed 114, waiting 6. No timing data supplied.

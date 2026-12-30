@@ -19,8 +19,9 @@ import z from '@deepseek-ai/schemastery'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import type { CredentialRef } from '@deepseek-ai/dsh-credentials'
 import { MAX_TIMER_DELAY_MS } from '@deepseek-ai/dsh-timeout'
-import { resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
-import type { ResolvedRetryPolicy, RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
+import { checkModelHeaders, endpointIdentity } from './endpoint.ts'
+import { projectModelRoles, resolveRetryPolicy, RetryPolicySchema } from '@deepseek-ai/dsh-llm'
+import type { ProjectModelRole, ProjectModelTier, ResolvedRetryPolicy, RetryPolicyConfig } from '@deepseek-ai/dsh-llm'
 import { deepEqualJson } from '@deepseek-ai/dsh-util-values'
 import {
   CACHE_CONTROL_FORMATS,
@@ -88,6 +89,24 @@ export type {
   PiAiThinkingFormat,
 } from './catalog.ts'
 
+/** Explicit project tiers on an existing route. No model ids are inferred. */
+export interface ProjectModels {
+  /** Model ID for the Lead, Verifier and escalation. */
+  strong: string
+  /** Default model ID for builders and other workers. */
+  medium: string
+  /** Default model ID for research and writing. */
+  cheap: string
+  /** Ordered alternative model IDs on the same provider. */
+  fallback?: string[]
+  /** Per-role tier overrides. The Lead and Verifier require the strong tier. */
+  roles?: Partial<Record<ProjectModelRole, ProjectModelTier>>
+  /** Whether the route accepts tools. Defaults to true. */
+  tools?: boolean
+  /** Whether the route supports prompt caching. Defaults to the route's cache retention setting. */
+  cache?: boolean
+}
+
 /** Configuration for one pi-ai provider route; the `providers` dict key IS the route. */
 export interface PiAiProviderProfile {
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
@@ -108,6 +127,8 @@ export interface PiAiProviderProfile {
    * unset fields from the installed model of the same id.
    */
   models?: PiAiModelProfile[]
+  /** Role models and alternatives, or false to use manual selection over an inherited mapping. */
+  projectModels?: ProjectModels | false
   /**
    * Installed-catalog customizations by model id: each entry reshapes that
    * one model with the same fields a {@link models} entry takes, while the
@@ -329,6 +350,11 @@ const profile = z.object({
   api: z.union(supportedProtocols()),
   baseURL: z.string(),
   models: z.array(modelProfile),
+  projectModels: z.union([z.const(false), z.object({
+    strong: z.string().required(), medium: z.string().required(), cheap: z.string().required(),
+    fallback: z.array(z.string()), roles: z.dict(z.union(['strong', 'medium', 'cheap'])),
+    tools: z.boolean(), cache: z.boolean(),
+  })]),
   modelOverrides: z.dict(modelOverride),
   compat: compatProfile,
   defaultContextWindow: z.number().step(1).min(1).default(DEFAULT_CONTEXT_WINDOW),
@@ -365,6 +391,35 @@ export function assertServiceable(config: Options, previous?: Options): void {
   const changed = Object.fromEntries(Object.entries(config.providers ?? {}).filter(([provider, profile]) =>
     !deepEqualJson(profile, previous?.providers?.[provider])))
   resolveProfiles(changed)
+  checkCredentialBindings(changed, previous?.providers)
+  for (const value of Object.values(changed)) checkModelHeaders(value.headers)
+}
+
+/** An implicit endpoint or protocol belongs to its catalog provider. */
+function binding(provider: string, profile: PiAiProviderProfile): string {
+  return JSON.stringify([
+    profile.baseURL === undefined ? undefined : endpointIdentity(profile.baseURL),
+    profile.api,
+    profile.baseURL === undefined || profile.api === undefined ? provider : undefined,
+  ])
+}
+
+function checkCredentialBindings(profiles: Options['providers'], previous?: Options['providers']): void {
+  const destinations = new Map<string, string>()
+  const check = (provider: string, profile: PiAiProviderProfile): void => {
+    const ref = profile.apiKeyEnv
+    if (ref === undefined) return
+    const destination = binding(provider, profile)
+    const stored = destinations.get(ref)
+    if (stored !== undefined && stored !== destination) {
+      throw new Error('Use a new credential reference when changing a model endpoint or protocol.')
+    }
+    destinations.set(ref, destination)
+  }
+  for (const [provider, profile] of Object.entries(profiles ?? {})) check(provider, profile)
+  for (const [provider, profile] of Object.entries(previous ?? {})) {
+    if (profile.apiKeyEnv && destinations.has(profile.apiKeyEnv)) check(provider, profile)
+  }
 }
 
 /** Reject removed pre-release profile fields and name their replacements. */
@@ -426,6 +481,8 @@ export function resolveProfiles(
       throw new Error(`llm-pi-ai: provider "${provider}" has an empty displayName`)
     }
     assertValidHeaders(provider, source.headers)
+    if (source.baseURL) endpointIdentity(source.baseURL)
+    if (source.projectModels) checkModelHeaders(source.headers)
     const streamIdleTimeoutMs = source.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
     if (!Number.isFinite(streamIdleTimeoutMs)
       || streamIdleTimeoutMs <= 0
@@ -487,6 +544,20 @@ export function resolveProfiles(
       if (validation === 'strict' || !(error instanceof PiAiCatalogError)) throw error
       catalogError ??= error.message
     }
+    const tiers = source.projectModels
+    if (tiers) {
+      for (const [role, tier] of Object.entries(tiers.roles ?? {})) {
+        if (!Object.hasOwn(projectModelRoles, role) || !['strong', 'medium', 'cheap'].includes(tier)
+          || ((role === 'lead' || role === 'verifier') && tier !== 'strong')) {
+          throw new Error('Invalid project role selection. Lead and Verifier require the strong tier.')
+        }
+      }
+      for (const model of [tiers.strong, tiers.medium, tiers.cheap, ...tiers.fallback ?? []]) {
+        if (!model || !catalog?.models.some(entry => entry.id === model)) {
+          throw new Error('Every project tier and fallback must name a configured model.')
+        }
+      }
+    }
     const { apiKeyEnv, retryPolicy, models: _models, displayName: _displayName, ...rest } = source
     resolved.set(provider, {
       ...rest,
@@ -499,6 +570,7 @@ export function resolveProfiles(
       requestImageMaxBytes,
       retryPolicy: resolveRetryPolicy(retryPolicy, `llm-pi-ai: provider "${provider}" retryPolicy`),
       ...rest.headers === undefined ? {} : { headers: { ...rest.headers } },
+      ...tiers === undefined ? {} : { projectModels: structuredClone(tiers) },
       ...rest.thinkingBudgets === undefined ? {} : { thinkingBudgets: { ...rest.thinkingBudgets } },
       configuredMaxTokens: catalog?.configuredMaxTokens ?? new Map(),
       modelErrors: catalog?.modelErrors ?? new Map(),
@@ -506,5 +578,6 @@ export function resolveProfiles(
       ...catalogError === undefined ? {} : { catalogError },
     })
   }
+  checkCredentialBindings(providers)
   return resolved
 }

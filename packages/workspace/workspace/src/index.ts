@@ -5,6 +5,7 @@
  * @module @deepseek-ai/dsh-workspace
  */
 
+import { LocalPeers } from './peers.ts'
 import { randomUUID } from 'node:crypto'
 import { mkdir, stat } from 'node:fs/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -19,8 +20,12 @@ export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import { ProjectRegistry } from './projects.ts'
+import { sidePolicy } from './project-side.ts'
+export { sideRows } from './project-side.ts'
+export type { SideInput, SideAnswer, SideAttempt } from './project-side.ts'
+import { REVIEW_LEVELS, type ProjectAudit, type ReviewLevel } from './project-model.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
-import { registeredAgents } from './peer-adapters.ts'
+import { registeredAgents } from './room-agents.ts'
 import type { LocalRoomAgent, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
 
 export type {
@@ -29,11 +34,16 @@ export type {
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 export { realpathNormalize } from './paths.ts'
-export { projectDecisionInput, projectPlanInput } from './projects.ts'
+export { previewProjectRecord, projectDecisionInput, projectPlanInput, projectUnitVersion } from './projects.ts'
 export { routeTask, skills, type Skill } from './roles.ts'
 export { ProjectCommandError } from './project-model.ts'
-export { codeReviewVerdict, rankCodeReviewFindings, STANDARD_REVIEW_LENSES } from './project-model.ts'
-export type { ProjectReviewCandidate, ProjectReviewFinding } from './project-model.ts'
+export { artifactSources, decodeHistory, type ProjectHistory, type ProjectHistoryLimits } from './project-history.ts'
+export { displayableArtifact, sensitiveProjectContent } from './project-content.ts'
+export {
+  codeReviewVerdict, DEEP_REVIEW_LENSES, QUICK_REVIEW_LENSES, rankCodeReviewFindings, REVIEW_LEVEL_LENSES,
+  REVIEW_LEVELS, STANDARD_REVIEW_LENSES,
+} from './project-model.ts'
+export type { ProjectAudit, ProjectReviewCandidate, ProjectReviewFinding, ReviewLevel } from './project-model.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */
 export type WorkspaceId = WorkspaceIdBrand
@@ -64,9 +74,8 @@ export class WorkspaceUnknownSessionError extends Error {
 }
 
 /**
- * An archiveSession request named a session that at least one
- * `workspace/session-activity` listener reported active. Nothing was written;
- * `activity` names what must stop before the session can be archived.
+ * A provider reported activity before archival or project removal.
+ * No mutation has committed. Stop the reported activity before retrying.
  */
 export class WorkspaceActiveSessionError extends Error {
   /**
@@ -74,7 +83,7 @@ export class WorkspaceActiveSessionError extends Error {
    * @param activity - The reported activity, in listener order.
    */
   constructor(readonly sessionId: SessionId, readonly activity: readonly SessionActivity[]) {
-    super(`cannot archive session '${sessionId}': the session is active (${activity.map(entry => entry.kind).join(', ')})`)
+    super(`session '${sessionId}' is active (${activity.map(entry => entry.kind).join(', ')})`)
     this.name = 'WorkspaceActiveSessionError'
   }
 }
@@ -101,6 +110,14 @@ export class WorkspaceOrderInvalidError extends Error {
   }
 }
 
+
+/** One committed project audit entry reported after its durable write. */
+export interface ProjectAuditEvent {
+  /** Project Workspace identity whose audit trail changed. */
+  readonly workspaceId: WorkspaceId
+  /** Committed audit entry, including its command and correlation identifiers. */
+  readonly entry: ProjectAudit
+}
 
 /** The session an archive request is about to write into the archive set. */
 export interface SessionActivityRequest {
@@ -160,6 +177,13 @@ declare module '@deepseek-ai/cordis' {
      * @mode parallel
      */
     'workspace/session-stop'(request: SessionActivityRequest): Promise<void> | void
+    /**
+     * Report one committed project audit entry after its durable write resolves.
+     * Listeners must not mutate project state or echo user content; a listener failure is contained.
+     * @param event - owning Workspace identity and the committed audit entry.
+     * @mode emit
+     */
+    'workspace/project-audit'(event: ProjectAuditEvent): void
   }
 }
 
@@ -177,6 +201,8 @@ const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
 
 /** Deployment defaults for project attempts. */
 export interface Config {
+  /** Enable owner-only questions in a separate snapshot. Omission keeps the panel closed. */
+  readonly sideQuestions?: z.input<typeof sidePolicy>
   /** Maximum admitted model steps in one Run. Defaults to 64. */
   readonly maxStepsPerRun?: number
   /** Wall-clock milliseconds from Run start. Defaults to 1,800,000. */
@@ -191,9 +217,15 @@ export interface Config {
   readonly maxReviewBytes?: number
   /** Automatically review code writes before task verification. Defaults to true. */
   readonly automaticCodeReview?: boolean
+  /** Review depth used when a verification does not select Quick, Standard or Deep. Defaults to "standard". */
+  readonly defaultReviewLevel?: ReviewLevel
+  /** Scan registered PCS adapters for expired leases every 5 seconds by default. */
+  readonly peerRecoveryIntervalMs?: number
 }
 
 const projectLimits = z.object({
+  sideQuestions: sidePolicy,
+  peerRecoveryIntervalMs: z.int().min(1000).max(3600000).default(5000).describe('Milliseconds between PCS adapter health scans.'),
   maxStepsPerRun: z.int().positive().default(64).describe('Model steps admitted for one project Run.'),
   maxRunDurationMs: z.int().positive().default(30 * 60_000).describe('Wall-clock milliseconds from the start of a project Run.'),
   maxRoutingAdviceMs: z.int().positive().max(2_147_483_647).default(30_000).describe('Maximum milliseconds for one routing suggestion within the project time limit.'),
@@ -201,6 +233,7 @@ const projectLimits = z.object({
   maxReviewRounds: z.int().positive().default(3).describe('Automatic review rounds per task, including repairs.'),
   maxReviewBytes: z.int().positive().default(131072).describe('Maximum bytes of frozen evidence per review request.'),
   automaticCodeReview: z.boolean().default(true).describe('Review code writes before task verification.'),
+  defaultReviewLevel: z.enum(REVIEW_LEVELS).default('standard').describe('Review depth used when a verification does not select a level.'),
 }).prefault({})
 
 /**
@@ -216,6 +249,9 @@ export class WorkspaceRegistry extends Service {
 
   /** Durable project conversations attached to Workspace identities. */
   readonly projects: ProjectRegistry
+  /** Local-only independent adapters. No child Sessions or project execution rights. */
+  readonly peers: LocalPeers
+  private readonly peerRecoveryIntervalMs: number
 
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
@@ -229,7 +265,8 @@ export class WorkspaceRegistry extends Service {
 
   private readonly host: WorkspaceEntityHost = {
     table: () => this.requireTable(),
-    candidateMatches: (id, path) => this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id),
+    candidateMatches: (id, path) => !this.ctx.bail('session/is-hidden', id)
+      && (this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id)),
     readSessionHeader: id => this.readSessionHeader(id),
     rememberSessionPath: (id, path) => {
       this.sessionPaths.set(id, path)
@@ -245,7 +282,10 @@ export class WorkspaceRegistry extends Service {
    */
   constructor(ctx: Context, config: Config = {}, now: () => number = Date.now) {
     super(ctx, 'workspaceRegistry')
-    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), projectLimits.parse(config), now)
+    const { peerRecoveryIntervalMs, sideQuestions, ...limits } = projectLimits.parse(config)
+    this.peerRecoveryIntervalMs = peerRecoveryIntervalMs
+    this.projects = new ProjectRegistry(ctx, id => this.entities.get(id), limits, now, sideQuestions)
+    this.peers = new LocalPeers(undefined, this.projects)
   }
 
   /**
@@ -268,6 +308,7 @@ export class WorkspaceRegistry extends Service {
 
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
   protected async [Service.init](): Promise<void> {
+    this.ctx.effect(() => () => { this.peers.close() }, 'workspace.closePeerReaders')
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
     this.ctx.effect(() => () => domain.close(), 'workspace.domainClose')
     this.table = domain.table('workspaces')
@@ -289,6 +330,9 @@ export class WorkspaceRegistry extends Service {
     this.validateStoredState(this.requireState())
     this.rebuildEntities()
     this.reportFilteredCandidates()
+    this.ctx.effect(() => this.peers.supervise(() => this.entities, this.peerRecoveryIntervalMs, (error) => {
+      this.ctx.logger.warn('Local adapter recovery failed: ' + String(error))
+    }), 'workspace.supervisePeers')
   }
 
   /**
@@ -414,7 +458,7 @@ export class WorkspaceRegistry extends Service {
    * @returns the archived session ids in archive order.
    */
   get archivedSessionIds(): readonly SessionId[] {
-    return this.requireState().archivedSessionIds
+    return this.requireState().archivedSessionIds.filter(id => !this.ctx.bail('session/is-hidden', id))
   }
 
   /**
@@ -487,7 +531,7 @@ export class WorkspaceRegistry extends Service {
    * @returns Session ids in pin order (most recently pinned first).
    */
   get pinnedSessionIds(): readonly SessionId[] {
-    return this.requireState().pinnedSessionIds
+    return this.requireState().pinnedSessionIds.filter(id => !this.ctx.bail('session/is-hidden', id))
   }
 
   /**
@@ -544,6 +588,7 @@ export class WorkspaceRegistry extends Service {
    * masquerade as an unknown session.
    */
   private async sessionKnown(id: SessionId): Promise<boolean> {
+    if (this.ctx.bail('session/is-hidden', id)) return false
     if (this.ctx.get('sessions')?.get(id) !== undefined) return true
     if (this.headers.has(id)) return true
     await this.indexHeaders(await this.listStoredHeaders())
@@ -657,6 +702,15 @@ export class WorkspaceRegistry extends Service {
   private async deleteKnown(id: WorkspaceId): Promise<boolean> {
     const entity = this.entities.get(id)
     if (entity === undefined) return false
+    const primary = this.projects.readProject(id)?.sessionId
+    if (primary !== undefined) {
+      for (const sessionId of await this.projects.removalSessions(primary)) {
+        const activity = await this.ctx.waterfall(
+          'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+        )
+        if (activity.length > 0) throw new WorkspaceActiveSessionError(sessionId, activity)
+      }
+    }
     const state = this.requireState()
     const nextState = {
       ...state,
@@ -689,6 +743,7 @@ export class WorkspaceRegistry extends Service {
     }
     // The Workspace row is gone. Retain the durable delete marker until the project is gone too.
     try {
+      this.peers.revoke(id)
       await this.projects.deleteProject(id)
     } catch (error) {
       throw new Error(`workspace '${id}' deletion is pending project cleanup`, { cause: error })
@@ -722,7 +777,10 @@ export class WorkspaceRegistry extends Service {
       )
     }
     await this.requireTable().delete(pending.workspaceId)
-    if (pending.operation === 'delete') await this.projects.deleteProject(pending.workspaceId)
+    if (pending.operation === 'delete') {
+      this.peers.revoke(pending.workspaceId)
+      await this.projects.deleteProject(pending.workspaceId)
+    }
     await this.setState({ ...state, pendingMutation: undefined })
   }
 

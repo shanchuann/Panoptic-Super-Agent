@@ -25,6 +25,8 @@ This package provides the in-app directory-browsing surface for the Web GUI: a S
 <a id="use-this-package"></a>
 ## Use this package
 
+Breadcrumb controls highlight on pointer hover only when the primary input supports it. Keyboard navigation retains its focus indicator.
+
 In PCS, use Home or the drive menu in the BeUI breadcrumb. Back, Forward, Up and Refresh control the folder list. Search filters the current folder.
 
 The beUI breadcrumb in PCS highlights the current folder. Paths with more than four segments keep the first and last two visible, with the middle folders available from the overflow menu.

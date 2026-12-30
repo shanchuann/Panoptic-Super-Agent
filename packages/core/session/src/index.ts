@@ -42,6 +42,19 @@ declare module '@deepseek-ai/cordis' {
 
   interface Events {
     /**
+     * Veto user-facing history, activation and export for a retained Session.
+     * @param sessionId - Identity under consideration.
+     * @returns True to hide the Session, otherwise no decision.
+     * @mode bail
+     */
+    'session/is-hidden'(sessionId: SessionId): true | undefined
+    /**
+     * Withdraw cached history and active subscriptions after durable removal.
+     * @param sessionId - Identity no longer available to users.
+     * @mode emit
+     */
+    'session/hidden'(sessionId: SessionId): void
+    /**
      * Read-only creation announcement after store entry.
      * New events reject until every synchronous listener has returned successfully.
      * A synchronous throw vetoes creation and rolls back with a paired disposal;

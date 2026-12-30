@@ -56,6 +56,8 @@ kind: "package-reference"
 
 缺失的目录与数据库文件会以仅所有者可访问的权限创建（`0o700`／`0o600`）；已有数据库保持其既有模式。已存格式版本与描述符不同的单元拒绝 `version-mismatch`，盖有非当前物理布局版本的数据库会直接拒绝——不做迁移，预发布立场。失败携带稳定的 `StorageError` 代码（`version-mismatch`、`malformed-medium`、`unknown-state`、`closed`）；单记录写入与已提交批次一旦 resolve 即已持久。无法开启或回滚事务的批量删除以 `unknown-state` 拒绝，之后除 `close()` 外对该 unit 的所有操作都会拒绝；关闭后的调用以 `closed` 拒绝。
 
+`previewSqliteUnit` 只接受已核对且无日志文件的单表单元备份，来源数据库须已关闭。它检查物理版本、表布局、单元版本和数据库完整性，再将记录交给领域读取端。禁止用于运行中的数据库。
+
 -----
 
 <a id="understand-the-implementation"></a>

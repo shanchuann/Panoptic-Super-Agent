@@ -237,7 +237,9 @@ describe('web e2e: settings modal and General preferences', () => {
     await openSettings(overflowPage, 'zh')
     const dialog = overflowPage.getByRole('dialog', { name: '设置', exact: true })
     const navigation = dialog.getByRole('navigation')
-    const list = navigation.locator('[class*="_navList"]')
+    // The navigation element itself is the CSS-Module list that scrolls; a
+    // descendant with that class does not exist.
+    const list = navigation
     const title = dialog.getByText('设置', { exact: true })
     const options = dialog.locator('[class*="_options"]')
     const last = navigation.getByRole('button').last()
@@ -288,7 +290,9 @@ describe('web e2e: settings modal and General preferences', () => {
 
     // The rail reads left to right on one line instead of stacking.
     const navigation = dialog.getByRole('navigation')
-    const list = navigation.locator('[class*="_navList"]')
+    // The navigation element itself is the CSS-Module list that scrolls; a
+    // descendant with that class does not exist.
+    const list = navigation
     const cells = navigation.getByRole('button')
     const first = await cells.first().boundingBox()
     const second = await cells.nth(1).boundingBox()
@@ -477,7 +481,9 @@ describe('web e2e: settings modal and General preferences', () => {
       })
       expect(state).toEqual({
         attr: true,
-        background: 'rgb(21, 21, 23)',
+        // PCS dark base (design-platform.css --dsw-alias-bg-base), not the
+        // neutral upstream dark surface.
+        background: 'rgb(17, 30, 50)',
         colorScheme: 'dark',
       })
     } finally {

@@ -3,16 +3,17 @@ import { ProjectSelect } from './ProjectSelect.tsx'
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { SessionTarget } from '@deepseek-ai/dsh-api-session-controller/client'
 import type { SessionWorkbenchPermissionRequest, SessionWorkbenchRecord, SessionWorkbenchRecords, SessionWorkbenchWriteGrantRequest } from '@deepseek-ai/dsh-api-session-controller/types'
-import type { ProjectTeamCommand, ProjectTeamCommandResult, WorkspaceProjectGraph } from '@deepseek-ai/dsh-api-workspace-controller/types'
+import type { ProjectTeamCommandResult, WorkspaceProjectGraph, WorkspaceTeamCommandRequest } from '@deepseek-ai/dsh-api-workspace-controller/types'
 import type { WorkspaceSnapshot } from '@deepseek-ai/dsh-api-workspace-controller/client'
 import type { PropsLocale, PropsRuntime, SnapshotSelectorHook } from '@deepseek-ai/dsh-client-ui-slots'
 import {
   Button, IconBranchOutlineRegular, IconClockOutlineRegular, IconWarningOutlineRegular,
-  Input, RiskConfirmation, SegmentedTabs, StateDot, Tag, Tooltip,
+  Input, RiskConfirmation, SegmentedTabs, StateDot, Tag, Tooltip, UserMessageBubble,
 } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ArtifactList, TaskDetailDialog } from './ProjectTaskDetails.tsx'
 import type { BoardCard } from './project-board.ts'
 import { ProjectRoomMessages } from './ProjectRoomMessages.tsx'
+import { ProjectRoomFiles } from './ProjectRoomFiles.tsx'
 import { ProjectTeamCommands } from './ProjectTeamCommands.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import type { ProjectView, WorkbenchTab } from './stores.ts'
@@ -181,7 +182,7 @@ export function ProjectWorkbench({
   room?: WorkspaceProjectGraph['room']
   setPermission?: (selection: PermissionSelection, signal: AbortSignal) => Promise<void>
   grantWrite?: (request: WriteGrant, signal: AbortSignal) => Promise<void>
-  execute?: (request: ProjectTeamCommand, signal: AbortSignal) => Promise<ProjectTeamCommandResult>
+  execute?: (request: WorkspaceTeamCommandRequest['command'], signal: AbortSignal) => Promise<ProjectTeamCommandResult>
   transcript: ReactNode
   memberApproval?: PropsRuntime<'conversation.projectGraph'>['memberApproval']
   view: WorkbenchTab
@@ -196,6 +197,31 @@ export function ProjectWorkbench({
   openRecord: (position: number, seq?: number) => void
   retry: () => void
 } & PropsLocale<'projectGraph'>) {
+  const peers = projectRecords?.peers
+  const [detailId, setDetailId] = useState<string>()
+  const [choosing, setChoosing] = useState<string>()
+  const grant = /^@review:([a-z0-9-]+):([a-z0-9-]+)$/.exec(draftTarget ?? '')
+  const reviewers = peers?.agents.filter(agent => agent.canReview) ?? []
+  const [peerFailed, setPeerFailed] = useState(false)
+  const [pending, setPending] = useState(false)
+  const registering = useRef<AbortController | undefined>(undefined)
+  useEffect(() => () => registering.current?.abort(), [])
+  const sendControl = async (command: WorkspaceTeamCommandRequest['command']) => {
+    if (!execute || registering.current) return
+    const controller = new AbortController()
+    registering.current = controller
+    setPending(true)
+    setPeerFailed(false)
+    try {
+      const result = await execute(command, controller.signal)
+      setPeerFailed(result.kind !== 'message-accepted')
+    } catch {
+      if (!controller.signal.aborted) setPeerFailed(true)
+    } finally {
+      registering.current = undefined
+      setPending(false)
+    }
+  }
   const [showMembers, setShowMembers] = useState(false)
   const showActivity = view === 'activity' && history === undefined
   const [addressFailed, setAddressFailed] = useState(false)
@@ -207,6 +233,8 @@ export function ProjectWorkbench({
     address.current = controller
     setAddressFailed(false)
     setView('team')
+    setChoosing(undefined)
+    setShowMembers(false)
     try {
       if (!await addressMember(name, controller.signal) && !controller.signal.aborted) setAddressFailed(true)
     } catch (error: unknown) {
@@ -272,7 +300,20 @@ export function ProjectWorkbench({
   })
   const eventTarget = (sessionId: SessionWorkbenchRecords['lead']): SessionTarget | undefined =>
     sessionId === projectRecords?.lead ? sessionId : projection.members.find(member => member.id === sessionId)?.session
+  const handoffs = new Set(peers?.messages.filter(msg => msg.type === 'query').map(msg => msg.correlationId + '/' + msg.to))
+  const peerResults = new Map(peers?.messages.filter(msg => msg.type === 'result' && msg.to === 'owner').map(msg => [msg.id, msg]))
+  const localTasks = (peers?.messages ?? []).filter(item => item.type === 'task' || item.type === 'query').reverse()
+  const replies = new Map(peers?.messages.filter(item => item.type === 'result' || item.type === 'error')
+    .map(item => [item.correlationId + '/' + item.from + '/' + item.to, item]))
+  const reviewErrors = new Set(peers?.messages.filter(item => item.reviewer && item.type === 'error').map(item => item.correlationId))
+  const peerMessages: WorkbenchEvent[] = (peers?.messages ?? []).map(message => ({
+    ...message, kind: 'message', recordedAt: message.at, title: message.from,
+    summary: message.type === 'error' && message.text === 'interrupted' ? t('peerInterrupted')
+      : message.type === 'error' && message.text === 'review-unavailable' ? t('peerUnavailable')
+        : message.type === 'error' ? t('peerFailed') : message.text,
+  }))
   const feed = workbenchFeed({ ...projection, projectEvents: [
+    ...peerMessages,
     ...projection.projectEvents,
     ...(projectRecords?.events.map((entry): WorkbenchEvent => {
       const task = teamTasks.find(task => task.projectTaskId === entry.taskId && entry.taskId !== undefined)
@@ -294,9 +335,15 @@ export function ProjectWorkbench({
   const members = useMemo(() => {
     const identities = new Map(Object.entries(room?.formerNames ?? {}))
     for (const item of projection.members) identities.set(item.id, item.name)
+    for (const item of peers?.agents ?? []) identities.set(item.id, item.name)
     return identities
-  }, [projection.members, room?.formerNames])
+  }, [projection.members, peers, room?.formerNames])
   const tasks = useMemo(() => new Map(projection.tasks.map(item => [item.id, item.title])), [projection.tasks])
+  const roomArtifacts = useMemo(() => {
+    const unique = new Map<string, NonNullable<WorkspaceProjectGraph['artifacts']>[number]>()
+    for (const card of projectCards.values()) for (const artifact of card.artifacts) unique.set(artifact.id, artifact)
+    return [...unique.values()]
+  }, [projectCards])
   const activeMember = members.has(member) ? member : ''
   const completedTasks = teamTasks.filter(item => item.status === 'completed').length
   const selectedTask = teamTasks.find(task => task.id === taskId)
@@ -308,6 +355,7 @@ export function ProjectWorkbench({
   const roster = projection.members.filter(item => !room?.removed.some(member => member === item.id))
   const teammates = roster.filter(item => item !== lead)
   const localAgents = projectRecords?.localAgents
+  const showTeamControls = !peers || teammates.length > 0
   const inspected = history === undefined ? undefined : members.get(history.sessionId)
   const selectedView = history === undefined ? view : 'lead'
   const tabs = [
@@ -316,11 +364,14 @@ export function ProjectWorkbench({
     { value: 'activity', label: t('workbenchActivity'), id: `${viewId}-activity`, panelId: `${viewId}-panel` },
   ] as const
   const delivered = new Set(projection.teamEvents.filter(item => item.kind === 'message' && item.title === '').map(item => item.messageId))
-  const messages = projection.teamEvents.filter(item => item.kind === 'message' && item.summary !== undefined
+  const detail = selectedView === 'lead' && !history
+    ? peers?.agents.find(item => item.id === detailId) ?? (detailId === undefined ? peers?.agents[0] : undefined) : undefined
+  const detailMessages = detail ? peerMessages.filter(item => item.from === detail.id || item.to === detail.id) : []
+  const roomMessages = projection.teamEvents.filter(item => item.kind === 'message' && item.summary !== undefined
     && (item.messageId === undefined ? item.from !== undefined && members.has(item.from) : delivered.has(item.messageId)))
   const chatEnd = useRef<HTMLDivElement>(null)
   const follow = useRef(true)
-  const lastMessage = messages.at(-1)?.id
+  const lastMessage = (detail !== undefined ? detailMessages : roomMessages).at(-1)?.id
   useEffect(() => {
     const end = chatEnd.current
     if (selectedView === 'team' && follow.current && end && 'scrollIntoView' in end) end.scrollIntoView({ block: 'nearest' })
@@ -346,6 +397,33 @@ export function ProjectWorkbench({
       case 'unavailable': return
     }
   }
+  const renderPeerMessage = (item: WorkbenchEvent) => {
+    const result = peerResults.get(item.id)
+    const own = item.from === 'owner' || lead !== undefined && item.from === lead.id && item.title === 'project-owner'
+    const name = own ? t('workbenchYou') : item.from === lead?.id ? t('workbenchLead')
+      : item.from === undefined ? item.title : members.get(item.from) ?? item.title
+    const to = item.to === undefined ? undefined : members.get(item.to)
+    const time = new Date(item.at)
+    return <li key={item.id} className={css.message} data-own={own || undefined}>
+      <span className={css.avatar} aria-hidden="true">{Array.from(name)[0]?.toLocaleUpperCase()}</span>
+      <div className={css.messageMain}>
+        <div className={css.messageMeta}>
+          <strong>{name}</strong>
+          {to !== undefined && <span>{t('workbenchTo', { name: item.to === lead?.id ? t('workbenchLead') : to })}</span>}
+          <time dateTime={time.toISOString()}>{time.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' })}</time>
+        </div>
+        {own ? <UserMessageBubble className={css.messageText}>{item.summary}</UserMessageBubble>
+          : <div className={css.messageText}>{item.summary}</div>}
+        {result && peers?.agents.some(peer => peer.id === result.from && peer.status === 'idle')
+          && peers.agents.filter(peer => peer.id !== result.from && peer.canReview && peer.status === 'idle'
+            && !handoffs.has('once-' + result.id + '-' + peer.id + '/' + peer.id)).map(peer =>
+            <Button key={peer.id} variant="ghost" size="sm" disabled={pending}
+              onClick={() => { void sendControl({ kind: 'forward-peer', peer: peer.id, messageId: result.id }) }}>
+              {t('peerForward', { name: peer.name })}
+            </Button>)}
+      </div>
+    </li>
+  }
   const toolbarContent = <ProjectToolbar leading={<>
     <Button variant="outline" className={toolbar.button} onClick={history?.close ?? onBack}>
       {t(history === undefined ? 'workbenchExit' : 'workbenchReturn')}
@@ -369,7 +447,7 @@ export function ProjectWorkbench({
           }} />
         <Button size="sm" variant="outline" className={css.membersToggle} aria-expanded={showMembers}
           aria-controls={`${viewId}-members`} onClick={() => { setShowMembers(value => !value) }}>
-          {t('workbenchMemberCount', { count: teammates.length + 2 + (localAgents?.length ?? 0) })}
+          {t('workbenchMemberCount', { count: teammates.length + 2 + (peers?.agents.length ?? 0) + (localAgents?.filter(agent => !peers?.agents.some(peer => peer.id === agent.id)).length ?? 0) })}
         </Button>
       </div>
     </div>
@@ -391,10 +469,43 @@ export function ProjectWorkbench({
           <ul>
             <li className={css.row}><strong>{t('workbenchYou')}</strong><small>{t('workbenchOwner')}</small></li>
             <li className={css.row}><button type="button" data-record-link="" onClick={() => {
+              setDetailId('')
               setView('lead')
               history?.close()
-            }}>{t('workbenchLead')}</button>
+            }}>{t(peers ? 'peerCoordinator' : 'workbenchLead')}</button>
             <small>{lead === undefined ? t('workbenchLeadRole') : t(`workbench.member.${lead.phase}`)}</small></li>
+            {peers?.agents.map(item => <li className={css.row} key={item.id} data-peer={item.id}>
+              <button type="button" data-record-link="" onClick={() => {
+                setDetailId(item.id)
+                setView('lead')
+                history?.close()
+              }}>{item.name}</button>
+              <small>{t(('peer.' + item.status) as 'peer.available' | 'peer.idle' | 'peer.busy' | 'peer.offline')}</small>
+              <div className={css.peerActions}>
+                {item.status === 'idle' && addressMember !== undefined && <>
+                  {!item.id.startsWith('mcp-') && <Button variant="outline" size="sm"
+                    onClick={() => { void composeTo('peer:' + item.id) }}>{t('peerResume')}</Button>}
+                  <Button variant="outline" size="sm" onClick={() => { void composeTo('once:' + item.id) }}>{t('peerOnce')}</Button>
+                  {item.canReview && reviewers.some(peer => peer.id !== item.id) && <Button variant="outline" size="sm"
+                    aria-expanded={choosing === item.id} onClick={() => { setChoosing(choosing === item.id ? undefined : item.id) }}>
+                    {t('peerCollaboration')}
+                  </Button>}
+                </>}
+                {item.status !== 'busy' && <Button variant="outline" size="sm" disabled={pending || !execute}
+                  onClick={() => { void sendControl({
+                    kind: item.status === 'idle' ? 'disconnect-peer' : 'register-peer', peer: item.id,
+                  }) }}>
+                  {t(item.status === 'idle' ? 'peerDisconnect' : item.status === 'offline' ? 'peerRetry' : 'peerRegister')}
+                </Button>}
+              </div>
+              {item.canReview && choosing === item.id && <div className={css.peerActions}>
+                <small>{t('peerSelect')}</small>
+                {reviewers.filter(peer => peer.id !== item.id).map(peer => <Button key={peer.id} variant="outline" size="sm"
+                  onClick={() => { void composeTo('review:' + item.id + ':' + peer.id) }}>
+                  {t('peerWith', { name: peer.name })}
+                </Button>)}
+              </div>}
+            </li>)}
             {teammates.map((item) => {
               const session = item.session
               const interaction = typeof session === 'object' ? sessionStatuses.get(session.childSessionId)?.pendingInteraction : undefined
@@ -422,15 +533,18 @@ export function ProjectWorkbench({
               </li>
             })}
           </ul>
+          {peers && <small>{t('peerScope')}</small>}
+          {peerFailed && <p role="alert">{t('peerFailed')}</p>}
           {localAgents === null && <div className={css.notice} role="status">
             <span>{t('roomAgentsFailed')}</span>
             <Button size="sm" variant="outline" onClick={retry}>{t('retry')}</Button>
           </div>}
           {localAgents && localAgents.length > 0 && <ul aria-label={t('roomLocalAgents')}>
-            {localAgents.map(agent => <li key={agent.id} className={css.row} data-peer={agent.id}>
-              <strong>{agent.name}</strong>
-              <small>{t(agent.status === 'offline' ? 'roomAgentOffline' : 'roomAgentRegistered')}</small>
-            </li>)}
+            {localAgents.filter(agent => !peers?.agents.some(peer => peer.id === agent.id)).map(agent =>
+              <li key={agent.id} className={css.row} data-peer={agent.id}>
+                <strong>{agent.name}</strong>
+                <small>{t(agent.status === 'offline' ? 'roomAgentOffline' : 'roomAgentRegistered')}</small>
+              </li>)}
           </ul>}
           {projectRecords !== undefined && execute !== undefined && read.status === 'ready' && <ProjectTeamCommands
             execute={execute} t={t} members={roster} showAssignment={showActivity} room={room}
@@ -440,26 +554,40 @@ export function ProjectWorkbench({
         </section>
         {!showActivity && <section className={css.chat} aria-label={t('workbenchChat')} data-project-history={history === undefined ? undefined : ''}>
           <h2>{history !== undefined ? t('workbenchMemberConversation', { name: inspected ?? t('workbenchLead') })
-            : view === 'lead' ? t('workbenchLeadConversation') : t('workbenchChat')}</h2>
+            : detail ? t('workbenchMemberConversation', { name: detail.name })
+              : view === 'lead' ? t(peers ? 'peerCoordinator' : 'workbenchLeadConversation') : t('workbenchChat')}</h2>
           {history === undefined && <p className={css.notice} aria-live="polite">
             {addressMember !== undefined && view === 'team' && teammates.length > 0 && <Button variant="outline" size="sm"
               onClick={() => { void composeTo('auto:team') }}>{t('workbenchRoute')}</Button>}
-            {draftTarget === '@auto:team' ? t('workbenchRouting') : recipient !== undefined
-              ? t('workbenchRecipient', { name: recipient.name })
-              : t(view === 'team' ? 'workbenchTeamRecipient' : 'workbenchDefaultRecipient')}</p>}
+            {grant?.[1] && grant[2] ? t('peerGrant', {
+              author: members.get(grant[1]) ?? grant[1], reviewer: members.get(grant[2]) ?? grant[2],
+            }) : draftTarget?.match(/^@(peer|once):/) ? t('workbenchRecipient', { name: members.get(draftTarget.slice(6)) ?? draftTarget })
+              : peers && !draftTarget ? t('peerHint') : draftTarget === '@auto:team' ? t('workbenchRouting') : recipient !== undefined
+                ? t('workbenchRecipient', { name: recipient.name })
+                : t(view === 'team' ? 'workbenchTeamRecipient' : 'workbenchDefaultRecipient')}</p>}
           {addressFailed && <p className={css.notice} role="alert">{t('workbenchAddressFailed')}</p>}
           {selectedView === 'lead' && <div className={css.details}>
+            {peers?.agents.map(item => <Button key={item.id} variant={item.id === detail?.id ? 'primary' : 'outline'} size="sm"
+              onClick={() => { setDetailId(item.id); history?.close() }}>{item.name}</Button>)}
             {teammates.map(item => <Button key={item.id} variant={item.id === history?.sessionId ? 'primary' : 'outline'} size="sm"
               aria-label={t('workbenchMemberConversation', { name: item.name })} disabled={item.session === undefined} onClick={() => { if (item.session !== undefined) openSession(item.session) }}>
               {item.name}
             </Button>)}
             {permissionFailed && <p role="alert">{t('workbenchPermissionFailed')}</p>}
           </div>}
-          {history !== undefined || view === 'lead' ? transcript : <>
-            <ProjectRoomMessages room={room} messages={messages} roster={roster} t={t} ready={read.status === 'ready'}
-              {...lead && { lead: lead.id }} {...execute && { execute }} />
-            {projection.members.filter(item => item.phase === 'running').map(item =>
-              <div className={css.notice} key={item.id} role="status"><StateDot state="ongoing" />{item.name} · {t('taskStatus.running')}</div>)}
+          {history !== undefined || view === 'lead' && !detail ? transcript : <>
+            {room !== undefined && <ProjectRoomFiles files={room.sharedFiles} artifacts={roomArtifacts}
+              {...execute && { execute }} t={t} />}
+            {detail !== undefined ? <>
+              {detailMessages.length === 0 && read.status === 'ready' && <p className={css.empty}>{t('workbenchEmpty')}</p>}
+              <ol className={css.messages}>{detailMessages.map(renderPeerMessage)}</ol>
+            </> : <>
+              {peers !== undefined && peerMessages.length > 0 && <ol className={css.messages}>{peerMessages.map(renderPeerMessage)}</ol>}
+              <ProjectRoomMessages room={room} messages={roomMessages} roster={roster} t={t} ready={read.status === 'ready'}
+                {...lead && { lead: lead.id }} {...execute && { execute }} />
+              {projection.members.filter(item => item.phase === 'running').map(item =>
+                <div className={css.notice} key={item.id} role="status"><StateDot state="ongoing" />{item.name} · {t('taskStatus.running')}</div>)}
+            </>}
             <div ref={chatEnd} />
           </>}
         </section>}
@@ -467,7 +595,7 @@ export function ProjectWorkbench({
           <h2>{t('workbenchFeed')}</h2>
           <div className={css.filters}>
             <ProjectSelect label={t('workbenchMembers')} value={activeMember} onChange={setMember}
-              options={[{ value: '', label: t('workbenchAll') }, ...projection.members.map(item => ({ value: item.id, label: item.name }))]} />
+              options={[{ value: '', label: t('workbenchAll') }, ...Array.from(members, ([value, label]) => ({ value, label }))]} />
             <ProjectSelect label={t('workbenchType')} value={kind} onChange={setKind}
               options={[{ value: '', label: t('workbenchAll') }, ...workbenchEventKinds.map(item => ({ value: item, label: t(`workbench.event.${item}`) }))]} />
           </div>
@@ -475,7 +603,7 @@ export function ProjectWorkbench({
           <ol className={css.records}>{visible.map((item) => {
             const reference = item.reference
             const title = item.kind !== 'message' ? item.title : item.title === '' ? t('workbenchDelivered')
-              : item.from === lead?.id && item.title === 'project-owner' ? t('workbenchYou') : members.get(item.from ?? '') ?? item.title
+              : (item.from === 'owner' || item.from === lead?.id && item.title === 'project-owner') ? t('workbenchYou') : members.get(item.from ?? '') ?? item.title
             const date = new Date(item.at)
             const from = item.from === undefined ? undefined : members.get(item.from) ?? item.from
             const to = item.to === undefined ? undefined : members.get(item.to) ?? item.to
@@ -496,11 +624,29 @@ export function ProjectWorkbench({
             <small>{t('workbench.task.completed')} · {completedTasks}/{teamTasks.length}</small>
             <progress value={completedTasks} max={teamTasks.length} />
           </label>}
-          {projectRecords !== undefined && <p className={css.notice}>
+          {peers && <ul>{localTasks.map((task) => {
+            const answer = replies.get(task.correlationId + '/' + task.to + '/' + task.from)
+            const target = peers.agents.find(agent => agent.id === task.to)
+            const reviewing = task.reviewer && task.type === 'task' && handoffs.has(task.correlationId + '/' + task.reviewer)
+            const revised = replies.has(task.correlationId + '/' + task.reviewer + '/' + task.to)
+            const state = reviewErrors.has(task.correlationId) ? 'taskStatus.failed'
+              : answer ? answer.type === 'result' ? 'taskStatus.done' : 'taskStatus.failed'
+                : reviewing ? revised ? 'peerRevising' : 'peerReviewing'
+                  : target?.status === 'busy' ? 'taskStatus.running' : 'peerPending'
+            return <li key={task.id} className={css.row}>
+              <small>{target?.name ?? task.to} · {t(state)}</small>
+              <button type="button" data-record-link="" disabled={!target} onClick={() => {
+                setDetailId(task.to)
+                setView('lead')
+              }}>{Array.from(task.text).slice(0, 96).join('')}</button>
+            </li>
+          })}</ul>}
+          {peers && !localTasks.length && !teamTasks.length && <p className={css.notice}>{t('workbenchNoEvents')}</p>}
+          {showTeamControls && projectRecords !== undefined && <p className={css.notice}>
             {t('workbenchCapacity', { members: teammates.length, maxMembers: projectRecords.limits.maxMembers,
               tasks: projection.tasks.length, maxTasks: projectRecords.limits.maxTasks })}
           </p>}
-          {projectRecords !== undefined && setPermission !== undefined && <div className={css.notice}>
+          {showTeamControls && projectRecords !== undefined && setPermission !== undefined && <div className={css.notice}>
             <span>{t('workbenchTeamPermission')}</span>
             {permissionPicker(projectRecords.defaultPermission)}
           </div>}

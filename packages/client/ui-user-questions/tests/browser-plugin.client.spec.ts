@@ -412,6 +412,27 @@ describe('apply', () => {
     expect(b.pending.getSnapshot()).toEqual([])
   })
 
+  it('restores the same blocking request after a reconnect and separates a new request with identical copy', async () => {
+    const b = await bench()
+    const delivery = Symbol.for('dsh.typert.remote-event-id')
+    const receive = async (eventId: string) => {
+      const controller = new AbortController()
+      const request = { questions: QUESTIONS, signal: controller.signal, [delivery]: eventId }
+      const result = b.invoke(b.agent, request, async () => ANSWER)
+      await Promise.resolve()
+      const card = b.pending.getSnapshot()[0]!
+      expect(card.dismissal).toBe('cancel')
+      expect(card.callId).toBeUndefined()
+      controller.abort()
+      await expect(result).rejects.toMatchObject({ code: 'ASK_ABORTED' })
+      expect(b.pending.getSnapshot()).toEqual([])
+      return card.key
+    }
+    const key = await receive('event-1')
+    expect(await receive('event-1')).toBe(key)
+    expect(await receive('event-2')).not.toBe(key)
+  })
+
   it('removes an aborted blocking request while preserving the stable composer', async () => {
     const b = await bench()
     const controller = new AbortController()

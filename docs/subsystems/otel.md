@@ -38,6 +38,14 @@ createEventReporter(options: EventLogOptions): EventLogReporter
  * @returns the caller-owned channel, preserving complete accepted events within the request byte ceiling.
  */
 createSessionLogReporter(options: SessionLogOptions): SessionLogReporter
+
+/**
+ * Create an independent trace channel with real SDK trace and span identifiers.
+ * The consumer selects safe span attributes and owns shutdown; shutdown cancels pending exports on abort.
+ * @param options - transport, scope, resource, queue, and diagnostic settings selected by the consumer.
+ * @returns the caller-owned trace channel; no state is shared with other channels.
+ */
+createTraceReporter(options: TraceOptions): TraceReporter
 ```
 
 Source: [`packages/telemetry/otel/src/index.ts`](../../packages/telemetry/otel/src/index.ts)

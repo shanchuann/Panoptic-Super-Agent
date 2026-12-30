@@ -149,10 +149,36 @@ describe('WorkspaceController commands', () => {
     await expect(controller.teamCommand(request, signal)).resolves.toEqual({ kind: 'rejected', reason: 'workbench-unavailable' })
     const remote = followerContext(ctx, { kind: 'test-guest', guest: 'example' }).workspaceController
     await expect(remote.teamCommand(request, signal)).resolves.toEqual({ kind: 'rejected', reason: 'owner-required' })
+    await expect(remote.teamCommand({
+      workspaceId, command: { kind: 'review-peer', peer: 'codex', reviewer: 'dsh', text: 'Draft' },
+    }, signal)).resolves.toEqual({ kind: 'rejected', reason: 'owner-required' })
     expect(projects.readProject(workspaceId)?.audit).toEqual(expect.arrayContaining([
       expect.objectContaining({ action: 'authority.denied', actor: 'local-owner', reason: 'workbench-unavailable' }),
       expect.objectContaining({ action: 'authority.denied', actor: 'test-guest', reason: 'owner-required' }),
     ]))
+  })
+
+  it('projects only the current plan refusal and drops it on a new approved revision', async () => {
+    const { controller, ctx, root } = await harness()
+    const { workspace: { workspaceId } } = await controller.create({ path: stageDir(root, 'rejected') })
+    const signal = new AbortController().signal
+    const projects = ctx.workspaceRegistry.projects
+    const sessionId = await projects.reserve(workspaceId)
+    const command = { actor: sessionId, sessionId, commandId: 'first', correlationId: sessionId }
+    const draft = { goal: 'Review the report', constraints: [], steps: [
+      { title: 'Read', acceptance: 'Check the draft' }, { title: 'Check', acceptance: 'Compare the sources' },
+    ] }
+    await expect(projects.reviewPlan(workspaceId, draft, 10, command, 0, signal, async () => 'declined'))
+      .rejects.toMatchObject({ reason: 'plan-review.declined' })
+    const graph = () => controller.projectGraph(workspaceId, signal)
+    expect(graph()).toEqual({ constraints: [], tasks: [], decisions: [], pending: [], planDeclined: true })
+    expect(followerContext(ctx, { kind: 'owner' }).workspaceController.projectGraph(workspaceId, signal)).toEqual(graph())
+    expect(() => followerContext(ctx, { kind: 'test-guest', guest: 'restricted' }).workspaceController.projectGraph(workspaceId, signal))
+      .toThrow(expect.objectContaining({ code: 'workspace/not-found' }))
+    await projects.reviewPlan(workspaceId, { ...draft, goal: 'Revised' }, 12,
+      { ...command, commandId: 'second' }, 0, signal, async () => 'approved')
+    expect(graph()).not.toHaveProperty('planDeclined')
+    expect(graph().goal).toBe('Revised')
   })
 
   it('keeps empty graphs unchanged and projects tasks, runs and artifacts read-only', async () => {
@@ -184,10 +210,12 @@ describe('WorkspaceController commands', () => {
     }, command)
     await projects.transitionTask(workspaceId, separate.id, { to: 'blocked', missing: ['Release date'] }, command)
     const state = projects.readProject(workspaceId)
+    const updatedAt = state?.tasks.find(item => item.id === task.id)?.updatedAt
+    expect(updatedAt).toBeTypeOf('number')
     expect(controller.projectGraph(workspaceId, signal)).toMatchObject({
       revision: 1, sourceSeq: 10, goal: 'Release',
       tasks: [{ id: task.id, title: 'Read', acceptance: 'Read the notes', status: 'running', runId: run.id,
-        criteria: ['Read the notes'], updatedAt: expect.any(Number), evidenceCount: 0, blockedBy: [] },
+        criteria: ['Read the notes'], updatedAt, evidenceCount: 0, blockedBy: [] },
       { id: next.id, status: 'backlog', blockedBy: [task.id] },
       { id: separate.id, status: 'blocked', role: 'reviewer', missing: ['Release date'], criteria: ['Review', 'Send'] }],
       runs: [{ id: run.id, taskId: task.id, status: 'running', executor: sessionId, startedAt: run.startedAt }],
@@ -195,9 +223,11 @@ describe('WorkspaceController commands', () => {
     })
     expect(projects.readProject(workspaceId)).toEqual(state)
     await projects.verify(workspaceId, 1, 0, { seq: 19, tool: 'read', sha256: 'c'.repeat(64) }, command)
+    const endedAt = projects.readProject(workspaceId)?.runs.find(item => item.id === run.id)?.endedAt
+    expect(endedAt).toBeTypeOf('number')
     expect(controller.projectGraph(workspaceId, signal)).toMatchObject({
       tasks: [{ evidenceCount: 1, evidenceItems: [{ seq: 19, tool: 'read' }] }, {}, {}],
-      runs: [{ status: 'succeeded', endedAt: expect.any(Number) }],
+      runs: [{ status: 'succeeded', endedAt }],
     })
     expect(() => followerContext(ctx, { kind: 'test-guest', guest: 'untrusted' }).workspaceController
       .projectGraph(workspaceId, signal)).toThrow(expect.objectContaining({ code: 'workspace/not-found' }))
@@ -220,9 +250,11 @@ describe('WorkspaceController commands', () => {
     await projects.begin(workspaceId, { ...details, argsHash: 'new-args', callId: 'effect' })
     expect(pending()).toEqual([details])
     await projects.dispatchOperation(workspaceId, details.id)
-    expect(pending()).toEqual([{ ...details, startedAt: expect.any(Number) }])
+    const startedAt = projects.readProject(workspaceId)?.operations.find(item => item.id === details.id)?.startedAt
+    expect(startedAt).toBeTypeOf('number')
+    expect(pending()).toEqual([{ ...details, startedAt }])
     await projects.reconcileOperation(workspaceId, details.id, 'unknown', 'no receipt')
-    expect(pending()).toEqual([{ ...details, startedAt: expect.any(Number), reason: 'no receipt' }])
+    expect(pending()).toEqual([{ ...details, startedAt, reason: 'no receipt' }])
     await projects.reconcileOperation(workspaceId, details.id, 'committed', 'verified-file')
     expect(pending()).toEqual([])
   })
@@ -365,6 +397,13 @@ describe('WorkspaceController commands', () => {
     const activity = [{ kind: 'probe' as const }, { kind: 'probe-items' as const, items: [{ id: 'item-1', label: 'build' }] }]
     const stopReporting = ctx.on('workspace/session-activity', async ({ sessionId }, next) =>
       sessionId === session.id ? [...activity, ...(await next())] : next())
+    await ctx.workspaceRegistry.projects.reserve(first.workspace.workspaceId, () => Promise.resolve(session.id))
+    await expect(controller.delete({ workspaceId: first.workspace.workspaceId })).rejects.toMatchObject({
+      code: 'workspace/session-active',
+      details: { sessionId: session.id, activity },
+    })
+    expect(ctx.workspaceRegistry.get(first.workspace.workspaceId)).toBe(workspace)
+    expect(ctx.workspaceRegistry.projects.deletionAudit(first.workspace.workspaceId)).toBeUndefined()
     await expect(controller.archiveSession({ sessionId: session.id })).rejects.toMatchObject({
       code: 'workspace/session-active',
       details: { sessionId: session.id, activity },
@@ -537,7 +576,6 @@ describe('WorkspaceController follow', () => {
 
   it('follows only the Workspaces and Sessions a non-owner may follow', async () => {
     const { controller, ctx, root } = await harness()
-    // oxlint-disable-next-line typescript/unbound-method -- the assertion inspects the spy and never calls it.
     expect(ctx.typert.resources.register).toHaveBeenCalledWith('workspace', { field: 'workspaceId' })
     const shown = await controller.create({ path: stageDir(root, 'shown') })
     const hiddenWorkspace = await controller.create({ path: stageDir(root, 'hidden') })

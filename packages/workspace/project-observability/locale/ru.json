@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Project observability",
+    "description": "Export redacted OpenTelemetry spans for project, Run, tool, and verification activity."
+  }
+}

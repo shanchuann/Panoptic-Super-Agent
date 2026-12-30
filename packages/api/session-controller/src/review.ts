@@ -1,4 +1,4 @@
-/** Scoped Standard reviews scheduled by the project Router at the verification boundary. */
+/** Scoped automatic reviews scheduled by the project Router at the verification boundary. */
 import { createHash, randomUUID } from 'node:crypto'
 import { isAbsolute, relative, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -6,12 +6,13 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { SessionEvent, SessionId } from '@deepseek-ai/dsh-session'
 import {
-  codeReviewVerdict, rankCodeReviewFindings, ProjectCommandError, STANDARD_REVIEW_LENSES as LENSES,
-  type ProjectReviewCandidate, type ProjectReviewFinding, type WorkspaceRegistry,
+  codeReviewVerdict, rankCodeReviewFindings, ProjectCommandError, REVIEW_LEVEL_LENSES,
+  type ProjectReviewCandidate, type ProjectReviewFinding, type ReviewLevel, type WorkspaceRegistry,
 } from '@deepseek-ai/dsh-workspace'
 import type { WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { WorkspaceChanges } from '@deepseek-ai/dsh-workspace-changes'
 import { z } from 'zod'
+import { sensitiveProjectContent as sensitive } from './project-content.ts'
 
 type Projects = WorkspaceRegistry['projects']
 type Task = ReturnType<Projects['listTasks']>[number]
@@ -36,10 +37,18 @@ const common = 'You are an independent read-only PCS reviewer. No tools, actions
 const findPrompt = common + 'Find at most two distinct, reproducible defects through your assigned lens. Cite the exact path and new line number in the supplied patch. If clean return {"findings":[]}. Shape: {"findings":[{"file":"...","line":1,"title":"...","severity":"major","confidence":"high","evidence":"...","impact":"...","suggestion":"..."}]}.'
 const verifyPrompt = common + 'Verify one claim independently using the patch and criteria. Reject false positives. Identify whether the changed lines introduce the issue. Supply concrete evidence. For a confirmed defect put the exact faulty expression including its operands from the cited line in cause. Omit return, braces and statement terminators. Omit cause if the bug is an omission. Verdict: confirmed, rejected or uncertain. Origin: introduced or pre-existing. Shape: {"verdict":"confirmed","origin":"introduced","severity":"major","confidence":"high","rationale":"..."}'
 
-function sensitive(text: string): boolean {
-  return /-----BEGIN [A-Z ]*PRIVATE KEY-----|\b(?:sk-|gh[pousr]_|github_pat_)[\w-]{12,}|\bBearer\s+[\w.~+/-]{8,}/iu.test(text)
-    || /(?:api[_-]?key|password|access[_-]?token|client[_-]?secret)["']?\s*[:=]\s*["'](?!\s*["'])[^"'\r\n]+["']/iu.test(text)
+const levelPrompts: Readonly<Record<ReviewLevel, string>> = {
+  quick: 'Quick review: focus only on high-signal defects visible in the supplied patch for this lens.',
+  standard: 'Standard review: inspect the assigned lens across the supplied patch and acceptance criteria.',
+  deep: 'Deep review: read the whole supplied patch and cross-file interactions; check edge cases, omissions and the acceptance criteria thoroughly.',
 }
+
+function levelName(level: ReviewLevel): string {
+  return level === 'quick' ? 'Quick' : level === 'deep' ? 'Deep' : 'Standard'
+}
+
+/** Optional review-depth override and reason recorded with the round. */
+export interface ReviewRequest { readonly level?: ReviewLevel; readonly reason?: string }
 
 function digest(data: object): string {
   return createHash('sha256').update(JSON.stringify(data)).digest('hex')
@@ -101,10 +110,11 @@ function inPatch(files: Frozen['files'], item: z.infer<typeof finding>): boolean
  * @param task - Task awaiting its verification receipt.
  * @param allowed - Router reservations for fresh, one-step children.
  * @param cancellation - Parent verification and Router lifetime.
+ * @param request - Optional review-depth override and recorded reason.
  * @returns The current scoped report or undefined when there is no reviewable write.
  */
 export async function reviewTask(ctx: Context, parent: Agent, id: WorkspaceId, task: Task,
-  allowed: Map<SessionId, SessionId>, cancellation: AbortSignal): Promise<Report | undefined> {
+  allowed: Map<SessionId, SessionId>, cancellation: AbortSignal, request?: ReviewRequest): Promise<Report | undefined> {
   const projects = ctx.workspaceRegistry.projects
   const scope = projects.reviewScope(id, task.id)
   if (!scope) return
@@ -115,6 +125,10 @@ export async function reviewTask(ctx: Context, parent: Agent, id: WorkspaceId, t
   }
   const started = Date.now()
   const limits = projects.routingLimits
+  const level = request?.level ?? projects.defaultReviewLevel
+  const lenses = REVIEW_LEVEL_LENSES[level]
+  const levelReason = request?.reason ?? (request?.level ? 'Owner requested ' + levelName(level) + ' review'
+    : level === 'standard' ? 'Standard project policy' : 'Project default ' + levelName(level) + ' review')
   const remaining = (task.limits?.durationMs ?? limits.maxRunDurationMs) - (started - run.startedAt)
   const timeout = AbortSignal.timeout(Math.min(2_147_483_647, Math.max(1, remaining)))
   const signal = AbortSignal.any([cancellation, timeout])
@@ -150,7 +164,8 @@ export async function reviewTask(ctx: Context, parent: Agent, id: WorkspaceId, t
   cancellation.throwIfAborted()
   const files = snapshot?.files ?? []
   const rulesVersion = digest({
-    rules: RULES, findPrompt, verifyPrompt, instructions: snapshot?.instructions, lenses: LENSES, clarification,
+    rules: RULES, findPrompt, verifyPrompt, instructions: snapshot?.instructions, lenses, clarification, level,
+    levelHint: levelPrompts[level],
   })
   const diffHash = digest({ baseCommit, files, rulesVersion })
   if (snapshot && previous?.runId === run.id && previous.diffHash === diffHash && previous.scopeHash === scopeHash
@@ -160,7 +175,7 @@ export async function reviewTask(ctx: Context, parent: Agent, id: WorkspaceId, t
     && previous.runId === run.id
   const selected = files.filter(file => file.diff.hunks.length && (!incremental
     || !previous.digests?.some(item => item.path === file.path && item.sha256 === file.digest)))
-  const context = { level: 'standard', rulesVersion, rules: RULES, instructions: snapshot?.instructions,
+  const context = { level, levelHint: levelPrompts[level], rulesVersion, rules: RULES, instructions: snapshot?.instructions,
     task: task.title, acceptance: task.acceptance, clarification, patch: selected.map(formatPatch) }
   const agents: Report['reviewers'] = []
   const candidates: ProjectReviewCandidate[] = []
@@ -213,10 +228,10 @@ export async function reviewTask(ctx: Context, parent: Agent, id: WorkspaceId, t
   }
   if (!snapshot) verified.push(problem('Missing baseline, unscoped command, sensitive content or changed file. No patch was submitted.'))
   else if (selected.length) {
-    const results = await Promise.allSettled(LENSES.map(lens => review('reviewer', lens)))
+    const results = await Promise.allSettled(lenses.map(lens => review('reviewer', lens)))
     cancellation.throwIfAborted()
     for (const [index, result] of results.entries()) {
-      const lens = LENSES[index]
+      const lens = lenses[index]
       if (!lens) throw new Error('Missing review perspective')
       if (result.status === 'rejected' || !('findings' in result.value.parsed)) {
         verified.push(problem('Find failed or supplied an invalid location for ' + lens + '.', lens))
@@ -279,7 +294,7 @@ export async function reviewTask(ctx: Context, parent: Agent, id: WorkspaceId, t
   }
   return projects.recordCodeReview(id, {
     taskId: task.id, runId: run.id, baseCommit: baseCommit ?? 'unavailable', scopeHash, diffHash,
-    round: history.length + 1, reviewLevel: 'standard', levelReason: 'Standard project policy', rulesVersion,
+    round: history.length + 1, reviewLevel: level, levelReason, lenses: [...lenses], rulesVersion,
     state: verdict === 'pass' ? 'passed' : verdict, verdict, files: files.map(item => item.path),
     digests: files.map(file => ({ path: file.path, sha256: file.digest, changed: file.diff.hunks.length > 0 })),
     inspected: selected.map(file => file.path),

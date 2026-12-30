@@ -13,6 +13,7 @@ import {
   SESSION_FORMAT_VERSION,
   KNOWN_SESSION_EVENT_TYPES,
   SessionLogOffset,
+  SessionId as makeSessionId,
 } from '@deepseek-ai/dsh-session'
 import type {
   SessionEvent,
@@ -41,6 +42,51 @@ export type JsonlCompression = 'zstd' | 'none'
  */
 export function logSuffix(compression: JsonlCompression): '.jsonl.zstd' | '.jsonl' {
   return `.jsonl${compressionSuffix(compression)}`
+}
+
+/**
+ * Refuse a compressed header frame with trailing records or an incomplete line.
+ * @param plaintext - first decoded Zstandard frame.
+ */
+export function assertZstdHeaderFrame(plaintext: Buffer): void {
+  if (plaintext.length === 0 || plaintext.indexOf(0x0A) !== plaintext.length - 1) {
+    throw new Error('corrupt Zstandard session log: first frame is not exactly one header line')
+  }
+}
+
+/**
+ * Convert restored identities into current Session metadata.
+ * @param header - the catalog result after any adjacent migrations.
+ * @returns Current metadata with branded Session identities.
+ */
+export function currentHeader(header: {
+  readonly version: number
+  readonly id: string
+  readonly createdAt: number
+  readonly cwd?: string
+  readonly parentSession?: string
+  readonly isSeeded: boolean
+  readonly origin?: 'subagent'
+  readonly delegationDepth: number
+  readonly agentPreset?: string
+}): SessionHeader {
+  /* v8 ignore next 3 -- readable catalog results are restored to its configured current version. */
+  if (header.version !== SESSION_FORMAT_VERSION) {
+    throw new Error(`format catalog returned non-current logical header v${header.version}`)
+  }
+  return {
+    version: SESSION_FORMAT_VERSION,
+    id: makeSessionId(header.id),
+    createdAt: header.createdAt,
+    ...(header.cwd === undefined ? {} : { cwd: header.cwd }),
+    ...(header.parentSession === undefined
+      ? {}
+      : { parentSession: makeSessionId(header.parentSession) }),
+    isSeeded: header.isSeeded,
+    ...(header.origin === undefined ? {} : { origin: header.origin }),
+    delegationDepth: header.delegationDepth,
+    ...(header.agentPreset === undefined ? {} : { agentPreset: header.agentPreset }),
+  }
 }
 
 function compressionSuffix(compression: JsonlCompression): '.zstd' | '' {

@@ -1627,6 +1627,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.'],
       },
       {
+        signature: 'resolve(request: ProjectModelRequest): ProjectModelSpec | undefined',
+        description: 'Select a model before the project Agent takes its step snapshot.',
+        parameters: [{ name: 'request', description: 'Host-assigned role and active project limits.' }],
+        returns: 'The role policy for this provider, or undefined to keep manual selection.',
+      },
+      {
         signature: 'providerRetryPolicy(provider: string): ResolvedRetryPolicy',
         description: 'Resolve the retry policy captured when one provider route was registered.',
         parameters: [{ name: 'provider', description: 'registered provider route to inspect.' }],
@@ -1786,6 +1792,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Create an independent byte-bounded Session-log channel. Authorization and redaction precede reporting; the consumer owns shutdown and its outer deadline.',
         parameters: [{ name: 'options', description: 'transport, scope, resource, queue, and diagnostic settings selected by the consumer.' }],
         returns: 'the caller-owned channel, preserving complete accepted events within the request byte ceiling.',
+      },
+      {
+        signature: 'createTraceReporter(options: TraceOptions): TraceReporter',
+        description: 'Create an independent trace channel with real SDK trace and span identifiers. The consumer selects safe span attributes and owns shutdown; shutdown cancels pending exports on abort.',
+        parameters: [{ name: 'options', description: 'transport, scope, resource, queue, and diagnostic settings selected by the consumer.' }],
+        returns: 'the caller-owned trace channel; no state is shared with other channels.',
       },
     ],
   },
@@ -2082,6 +2094,32 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'projectObservability',
+    summary: 'Project observability plugin.',
+    description: 'Project observability plugin. When enabled it sends OTLP/JSON spans carrying only opaque identifiers, statuses, tool names, and audit action names. A parent project span groups Run, verification, tool, and audit spans.',
+    methods: [
+      {
+        signature: 'async shutdown(): Promise<void>',
+        description: 'End open spans and flush the trace channel within the configured deadline.',
+        parameters: [],
+        returns: 'completion after delivery settles or the cancellation deadline aborts it.',
+      },
+    ],
+  },
+  {
+    key: 'projectSide',
+    summary: 'Resolves the primary Session from the project on each operation and before any external effect.',
+    description: 'Resolves the primary Session from the project on each operation and before any external effect.',
+    methods: [
+      {
+        signature: '@Remote async request(request: ProjectSideRequest, signal: AbortSignal): Promise<ProjectSideResult>',
+        description: 'List or change questions for the selected primary. Failures never include provider errors or private text.',
+        parameters: [{ name: 'request', description: 'Both owner identities and the exact action observed by the browser.' }, { name: 'signal', description: 'Remote request lifetime. Aborting a question stops its own model stream.' }],
+        returns: 'The refreshed private panel or a reason to read back without replay.',
+      },
+    ],
+  },
+  {
     key: 'projectTeamIdentity',
     summary: 'Host provider for the optional project\'s Team membership.',
     description: 'Host provider for the optional project\'s Team membership.',
@@ -2119,6 +2157,79 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'closeChildren(leadId: SessionId, parentId: ProjectTaskId, reason: \'cancelled\' | \'superseded\'): Promise<void>',
         description: 'Drain active owners and settle the mapped child tasks before parent closure.',
         parameters: [{ name: 'leadId', description: 'Primary Session authorizing child cleanup.' }, { name: 'parentId', description: 'Project task whose child work must close.' }, { name: 'reason', description: 'The owner approved cancellation or a replacement plan.' }],
+      },
+    ],
+  },
+  {
+    key: 'projectTransfer',
+    summary: 'Only the local owner can inspect, transfer and manage private project data.',
+    description: 'Only the local owner can inspect, transfer and manage private project data.',
+    methods: [
+      {
+        signature: '@Remote async reviewArtifact(request: ProjectReportRequest, signal: AbortSignal): Promise<ProjectReportResult>',
+        description: 'Record a local report decision after checking the saved version and the current file.',
+        parameters: [{ name: 'request', description: 'Project, version, digest and one owner action.' }, { name: 'signal', description: 'Request lifetime. A lost reply is reconciled from the board.' }],
+        returns: 'The stored decision or a content-free reason to stop.',
+      },
+      {
+        signature: '@Remote usage(request: ProjectHistoryRequest & { before?: number; limit: number }, signal: AbortSignal): ProjectUsageRead',
+        description: 'Show a page of transport counters from the current project only. Never expose endpoint or request text.',
+        parameters: [{ name: 'request', description: 'Owner workspace, exclusive event cursor and bounded page length.' }, { name: 'signal', description: 'Modal lifetime.' }],
+        returns: 'Detached counters for local requests and route changes, or a refusal.',
+      },
+      {
+        signature: '@Remote memory(request: ProjectHistoryRequest & { start: number }, signal: AbortSignal): ProjectMemoryRead',
+        description: 'Read one page of the selected project\'s confirmed memories and their saved source excerpts.',
+        parameters: [{ name: 'request', description: 'Local project and a nonnegative page offset.' }, { name: 'signal', description: 'Current modal lifetime.' }],
+        returns: 'A bounded view, including the access revision, or a content-free refusal.',
+      },
+      {
+        signature: '@Remote async changeMemory(request: ProjectMemoryEdit, signal: AbortSignal): Promise<ProjectMemoryResult>',
+        description: 'Apply one explicit memory choice after re-reading the project and the displayed page.',
+        parameters: [{ name: 'request', description: 'Action and comparison token from the local owner.' }, { name: 'signal', description: 'Caller lifetime. Cancellation after a commit requires reading the page again.' }],
+        returns: 'A receipt without content, or a refusal.',
+      },
+      {
+        signature: '@Remote maxFileBytes(): number',
+        description: 'Bound the browser read before it decodes an owner-selected file.',
+        parameters: [],
+        returns: 'The Host file limit for a local selection, or zero for any other principal.',
+      },
+      {
+        signature: '@Remote async download(request: ProjectHistoryRequest & { history?: boolean }, signal: AbortSignal): Promise<ProjectHistoryDownload>',
+        description: 'Collect verified versions and confirmed facts, or return the separately stored original.',
+        parameters: [{ name: 'request', description: 'Selected workspace. Set history to true to download the imported copy.' }, { name: 'signal', description: 'Caller lifetime for all Session observations.' }],
+        returns: 'Complete file or a fixed refusal without any partial text.',
+      },
+      {
+        signature: '@Remote inspect(request: { text: string }, signal: AbortSignal): Promise<ProjectHistoryRead>',
+        description: 'Validate a selected file without allocating a workspace or resolving its references on this Host.',
+        parameters: [{ name: 'request', description: 'Compact file bytes decoded as UTF-8.' }, { name: 'signal', description: 'Caller lifetime.' }],
+        returns: 'A plain text preview or a content-free refusal.',
+      },
+      {
+        signature: '@Remote read(request: ProjectHistoryRequest & { receipt?: boolean }, signal: AbortSignal): Promise<ProjectHistoryRead>',
+        description: 'Look up the selected destination after import, restart or a missing reply.',
+        parameters: [{ name: 'request', description: 'Exact local destination.' }, { name: 'signal', description: 'Caller lifetime.' }],
+        returns: 'Only the separate history, never live instructions or Session events.',
+      },
+      {
+        signature: '@Remote async confirm(request: ProjectHistoryRequest & { receipt: string }, signal: AbortSignal): Promise<ProjectHistoryChange>',
+        description: 'Acknowledge the receipt shown to the owner without repeating the underlying operation.',
+        parameters: [{ name: 'request', description: 'Destination and the specific local receipt selected by the owner.' }, { name: 'signal', description: 'Caller lifetime. Read back before acting again after a lost reply.' }],
+        returns: 'A content-free acknowledgement or refusal.',
+      },
+      {
+        signature: '@Remote async restore(request: ProjectHistoryRequest & { text: string; sha256: string }, signal: AbortSignal): Promise<ProjectHistoryChange>',
+        description: 'Import only into an unclaimed workspace, with the exact digest from the preview.',
+        parameters: [{ name: 'request', description: 'File, checksum and selected destination.' }, { name: 'signal', description: 'Caller lifetime. A lost reply must be reconciled by reading the destination.' }],
+        returns: 'The committed checksum or a refusal.',
+      },
+      {
+        signature: '@Remote async forget(request: ProjectHistoryRequest & { sha256: string }, signal: AbortSignal): Promise<ProjectHistoryChange>',
+        description: 'Remove an imported copy without changing current decisions, files or active memory.',
+        parameters: [{ name: 'request', description: 'Exact destination and checksum selected by the owner.' }, { name: 'signal', description: 'Caller lifetime.' }],
+        returns: 'Removal receipt or a refusal. No removal is retried automatically.',
       },
     ],
   },
@@ -2429,6 +2540,18 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Cancel one active Agent turn without dropping its pending inbox.',
         parameters: [{ name: 'request', description: 'Session whose active Agent turn is cancelled.' }],
         returns: 'acknowledgement that cancellation was requested.',
+      },
+      {
+        signature: '@Remote(\'projectArtifact\') async projectArtifact(request: ProjectArtifactRequest, signal: AbortSignal): Promise<ProjectArtifactValue>',
+        description: 'Read a recorded text write for a local owner\'s project without resuming the Session.',
+        parameters: [{ name: 'request', description: 'Workspace and artifact version to check.' }, { name: 'signal', description: 'Cancel the lookup when its view closes.' }],
+        returns: 'Verified text, or the same unavailable result for all inaccessible versions.',
+      },
+      {
+        signature: 'async checkProjectReport(request: ProjectArtifactRequest, receipt: { seq: number; sha256: string }, signal: AbortSignal): Promise<boolean>',
+        description: 'Check a saved report and a later complete file read under the same Session observation.',
+        parameters: [{ name: 'request', description: 'Exact project version.' }, { name: 'receipt', description: 'Inspection chosen by the task verification in this project.' }, { name: 'signal', description: 'Owner request lifetime.' }],
+        returns: 'Whether both receipts resolve to the same text.',
       },
       {
         signature: '@Remote(\'page\') page(request: SessionPageRequest, signal: AbortSignal): Promise<SessionPage>',
@@ -4264,6 +4387,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'readonly peers: LocalPeers',
+        description: 'Local-only independent adapters. No child Sessions or project execution rights.',
+        parameters: [],
+      },
+      {
         signature: 'async roomAgents(workspaceId: WorkspaceId, signal: AbortSignal): Promise<readonly LocalRoomAgent[] | null>',
         description: 'Read the selected room\'s local registrations without opening a Session.',
         parameters: [{ name: 'workspaceId', description: 'Owner-selected project.' }, { name: 'signal', description: 'Current room lifetime.' }],
@@ -4439,7 +4567,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'waterfall',
     signature: '\'agent/request-error\'(this: Scoped<Agent>, payload: { agent: Agent; turn: number; step: number; provider: string; failure: LlmFailure; retryPolicy: ResolvedRetryPolicy | undefined; signal: AbortSignal }, next: () => Promise<RequestErrorAction>): Promise<RequestErrorAction>',
     summary: 'Handle one failed model-request attempt before the loop retries or closes its step.',
-    description: 'Handle one failed model-request attempt before the loop retries or closes its step. A listener returns `{ kind: \'retry\' }` without calling `next()` when it owns recovery, or calls `next()` to delegate. The default `undefined` leaves the failure terminal.',
+    description: 'Handle one failed model-request attempt before the loop retries or closes its step. Return `retry` to keep the step snapshot, or `reselect` to close this failed step and assemble a fresh one with the supplied selection. Call `next()` to delegate. The default leaves the failure terminal.',
     parameters: [{ name: 'payload', description: '.signal - the turn abort signal. Scope-filtered dispatch (`@deepseek-ai/dsh-scope`): agent-scoped listeners receive only that agent.' }],
   },
   {
@@ -4835,6 +4963,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'session', description: 'the session whose buffered events must reach durable storage.' }],
   },
   {
+    name: 'session/hidden',
+    mode: 'emit',
+    signature: '\'session/hidden\'(sessionId: SessionId): void',
+    summary: 'Withdraw cached history and active subscriptions after durable removal.',
+    description: 'Withdraw cached history and active subscriptions after durable removal.',
+    parameters: [{ name: 'sessionId', description: 'Identity no longer available to users.' }],
+  },
+  {
+    name: 'session/is-hidden',
+    mode: 'bail',
+    signature: '\'session/is-hidden\'(sessionId: SessionId): true | undefined',
+    summary: 'Veto user-facing history, activation and export for a retained Session.',
+    description: 'Veto user-facing history, activation and export for a retained Session.',
+    parameters: [{ name: 'sessionId', description: 'Identity under consideration.' }],
+  },
+  {
     name: 'settings/document-updated',
     mode: 'emit',
     signature: '\'settings/document-updated\'(ns: SettingsNamespace, revision: number): void',
@@ -5017,6 +5161,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'A workflow run started — the script\'s meta block validated, the body about to execute.',
     description: 'A workflow run started — the script\'s meta block validated, the body about to execute. Paired with Events[\'workflow/end\'].',
     parameters: [{ name: 'info', description: 'the run\'s identity snapshot (id + meta).' }],
+  },
+  {
+    name: 'workspace/project-audit',
+    mode: 'emit',
+    signature: '\'workspace/project-audit\'(event: ProjectAuditEvent): void',
+    summary: 'Report one committed project audit entry after its durable write resolves.',
+    description: 'Report one committed project audit entry after its durable write resolves. Listeners must not mutate project state or echo user content; a listener failure is contained.',
+    parameters: [{ name: 'event', description: 'owning Workspace identity and the committed audit entry.' }],
   },
   {
     name: 'workspace/project-deleted',
@@ -5252,7 +5404,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AskUserQuestionIntent',
-    declaration: 'export type AskUserQuestionIntent = {\n    kind: \'plan-review\';\n    approve: string;\n    callId?: ToolCallId;\n} | {\n    kind: \'approval\';\n    approve: string;\n    reject: string;\n    always?: string;\n    subject?: {\n        name: string;\n        icon?: string;\n    };\n    display?: {\n        question: {\n            en: string;\n            [locale: string]: string;\n        };\n        detail?: {\n            en: string;\n            [locale: string]: string;\n        };\n        approve?: {\n            en: string;\n            [locale: string]: string;\n        };\n    };\n};',
+    declaration: 'export type AskUserQuestionIntent = {\n    kind: \'plan-review\';\n    approve: string;\n    callId?: ToolCallId;\n    project?: {\n        revision: number;\n        expiresAt: number;\n    };\n} | {\n    kind: \'approval\';\n    approve: string;\n    reject: string;\n    always?: string;\n    subject?: {\n        name: string;\n        icon?: string;\n    };\n    display?: {\n        question: {\n            en: string;\n            [locale: string]: string;\n        };\n        detail?: {\n            en: string;\n            [locale: string]: string;\n        };\n        approve?: {\n            en: string;\n            [locale: string]: string;\n        };\n    };\n};',
   },
   {
     name: 'AskUserQuestionItem',
@@ -6364,7 +6516,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmAdapter',
-    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    projectPolicy(_provider: string): ProjectModelPolicy | undefined;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'LlmAttemptId',
@@ -6408,7 +6560,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmModelDiscoveryRequest',
-    declaration: 'export interface LlmModelDiscoveryRequest {\n    provider?: string;\n    baseURL?: string;\n    api?: string;\n    apiKey?: string;\n}',
+    declaration: 'export interface LlmModelDiscoveryRequest {\n    provider?: string;\n    baseURL?: string;\n    api?: string;\n    testEndpoint?: boolean;\n    apiKey?: string;\n}',
   },
   {
     name: 'LlmModelInfo',
@@ -6436,7 +6588,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmRuntime',
-    declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    fileRequestText(ref: FileAttachmentRef): string;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async resolveCallConfig(config: LlmCallConfig, signal?: AbortSignal): Promise<LlmCallConfig>;\n    async prepareCall(conf /* …truncated — full shape in source */',
+    declaration: 'export class LlmRuntime extends TypertRemoteService {\n    constructor(ctx: Context);\n    registerAdapter(providers: string[], adapter: LlmAdapter): AdapterRegistrationHandle;\n    @Remote\n    listProviders(): LlmProviderInfo[];\n    registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): DirectoryRegistrationHandle;\n    @Remote\n    listConfigurableProviders(): LlmConfigurableProvider[];\n    registerModelDiscovery(settingsNs: string, discover: (request: LlmModelDiscoveryRequest, signal?: AbortSignal) => Promise<readonly LlmDiscoveredModel[]>): () => void;\n    async discoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    @Remote(\'discoverModels\')\n    async remoteDiscoverModels(settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal): Promise<LlmDiscoveredModel[]>;\n    resolve(request: ProjectModelRequest): ProjectModelSpec | undefined;\n    providerRetryPolicy(provider: string): ResolvedRetryPolicy;\n    imageRequestPricing(provider: string, model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    fileRequestText(ref: FileAttachmentRef): string;\n    async listModels(provider: string): Promise<LlmModelInfo[]>;\n    async resolveModelInfo(provider: string, model: string, signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async resolveCallConfig(config: LlmCallConfig,  /* …truncated — full shape in source */',
   },
   {
     name: 'LocalAtInput',
@@ -6445,6 +6597,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LocalizedText',
     declaration: 'export type LocalizedText = string | {\n    readonly en: string;\n    readonly [locale: string]: string;\n};',
+  },
+  {
+    name: 'LocalPeers',
+    declaration: 'export class LocalPeers {\n    constructor(home = process.env.PANOPTIC_STANDALONE === \'1\' && process.env.PCS_COLLABORATION !== \'0\'\n        ? process.env.PCS_HOME : undefined, private readonly projects?: Pick<ProjectRegistry, \'startPeerReview\' | \'finishPeerReview\' | \'pendingPeerReviews\'>);\n    async recover(workspace: string, cwd: string, signal: AbortSignal): Promise<void>;\n    supervise(workspaces: () => Iterable<[\n        string,\n        {\n            path: string;\n        }\n    ]>, interval: number, report: (error: unknown) => void): () => Promise<void>;\n    read(workspace: string): PeerSnapshot | undefined;\n    async execute(workspace: string, cwd: string, command: PeerCommand, signal: AbortSignal): Promise<ProjectTeamCommandResult>;\n    revoke(workspace: string): void;\n    close(): void;\n}',
   },
   {
     name: 'LocalRoomAgent',
@@ -6589,6 +6745,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpResourceRequest',
     declaration: 'export type McpResourceRequest = {\n    method: \'resources/list\' | \'resources/templates/list\';\n    cursor?: string;\n} | {\n    method: \'resources/read\';\n    uri: string;\n};',
+  },
+  {
+    name: 'MemoryId',
+    declaration: 'export type MemoryId = Branded<\'MemoryId\'>;',
   },
   {
     name: 'Message',
@@ -6835,12 +6995,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PeerAdmission = {\n    readonly peer: PeerScope;\n} | {\n    readonly rejection: 401 | 403;\n};',
   },
   {
+    name: 'PeerCommand',
+    declaration: 'export type PeerCommand = {\n    readonly kind: \'review-peer\';\n    readonly peer: string;\n    readonly reviewer: string;\n    readonly text: string;\n} | {\n    readonly kind: \'forward-peer\';\n    readonly peer: string;\n    readonly messageId: string;\n} | {\n    readonly kind: \'register-peer\';\n    readonly peer: string;\n} | {\n    readonly kind: \'disconnect-peer\';\n    readonly peer: string;\n} | {\n    readonly kind: \'message-peer\';\n    readonly peer: string;\n    readonly text: string;\n    readonly persistent: boolean;\n};',
+  },
+  {
     name: 'PeerId',
     declaration: 'export type PeerId = Branded<\'PeerId\'>;',
   },
   {
     name: 'PeerScope',
     declaration: 'export interface PeerScope {\n    readonly id: PeerId;\n    readonly ctx: Context;\n    readonly principal: Principal;\n    readonly signal: AbortSignal;\n    readonly interactions: \'answer\' | \'none\';\n    dispose(): Promise<void>;\n}',
+  },
+  {
+    name: 'PeerSnapshot',
+    declaration: 'export interface PeerSnapshot {\n    readonly agents: readonly {\n        readonly id: string;\n        readonly name: string;\n        readonly canReview?: boolean;\n        readonly status: \'available\' | \'idle\' | \'busy\' | \'offline\';\n    }[];\n    readonly messages: readonly {\n        readonly id: string;\n        readonly from: string;\n        readonly to: string;\n        readonly type: string;\n        readonly at: number;\n        readonly text: string;\n        readonly correlationId: string;\n        readonly reviewer?: string;\n    }[];\n}',
   },
   {
     name: 'PendingModule',
@@ -7031,20 +7199,48 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectArtifactId = Branded<\'ProjectArtifactId\'>;',
   },
   {
+    name: 'ProjectArtifactRequest',
+    declaration: 'export interface ProjectArtifactRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly artifactId: ProjectArtifactId;\n}',
+  },
+  {
     name: 'ProjectArtifactStatus',
     declaration: 'export type ProjectArtifactStatus = \'draft\' | \'candidate\' | \'verified\' | \'delivered\' | \'rejected\';',
   },
   {
-    name: 'ProjectCodeReview',
-    declaration: 'export type ProjectCodeReview = z.infer<typeof codeReview>;',
+    name: 'ProjectArtifactValue',
+    declaration: 'export type ProjectArtifactValue = {\n    kind: \'ready\';\n    text: string;\n} | {\n    kind: \'unavailable\';\n};',
   },
   {
-    name: 'ProjectCodeReviewInput',
-    declaration: 'export type ProjectCodeReviewInput = Omit<ProjectCodeReview, \'id\' | \'projectId\' | \'commandId\' | \'correlationId\' | \'actor\' | \'sessionId\' | \'turn\' | \'step\' | \'createdAt\'>;',
+    name: 'ProjectAudit',
+    declaration: 'export type ProjectAudit = z.infer<typeof auditEntry>;',
+  },
+  {
+    name: 'ProjectAuditEvent',
+    declaration: 'export interface ProjectAuditEvent {\n    readonly workspaceId: WorkspaceId;\n    readonly entry: ProjectAudit;\n}',
   },
   {
     name: 'ProjectCommand',
     declaration: 'export type ProjectCommand = z.infer<typeof command>;',
+  },
+  {
+    name: 'ProjectHistoryChange',
+    declaration: 'export type ProjectHistoryChange = ProjectTransferIssue | {\n    kind: \'saved\';\n    sha256: string;\n} | {\n    kind: \'removed\';\n} | {\n    kind: \'checked\';\n};',
+  },
+  {
+    name: 'ProjectHistoryDownload',
+    declaration: 'export type ProjectHistoryDownload = ProjectTransferIssue | {\n    kind: \'file\';\n    text: string;\n    sha256: string;\n};',
+  },
+  {
+    name: 'ProjectHistoryRead',
+    declaration: 'export type ProjectHistoryRead = ProjectTransferIssue | ((ProjectHistoryView | {\n    kind: \'empty\';\n    unclaimed?: true;\n}) & {\n    receipt?: {\n        id: string;\n        action: \'import\' | \'remove\';\n        at: number;\n    };\n});',
+  },
+  {
+    name: 'ProjectHistoryRequest',
+    declaration: 'export interface ProjectHistoryRequest {\n    readonly workspaceId: WorkspaceId;\n}',
+  },
+  {
+    name: 'ProjectHistoryView',
+    declaration: 'export interface ProjectHistoryView {\n    readonly kind: \'history\';\n    readonly name: string;\n    readonly goal?: string;\n    readonly sha256: string;\n    readonly counts: {\n        plans: number;\n        decisions: number;\n        tasks: number;\n        runs: number;\n        audit: number;\n    };\n    readonly sourceSession: string;\n    readonly plans: readonly {\n        revision: number;\n        goal: string;\n        constraints: readonly string[];\n        fromSeq: number;\n        steps: readonly {\n            title: string;\n            acceptance: string;\n        }[];\n    }[];\n    readonly decisions: readonly {\n        key: string;\n        value: string | null;\n        seq: number;\n        at: number;\n    }[];\n    readonly tasks: readonly {\n        id: string;\n        title: string;\n        status: ProjectTaskStatus;\n        acceptance: readonly string[];\n        runId?: string;\n        evidence: readonly {\n            tool: string;\n            sessionId: string;\n            seq: number;\n            sha256: string;\n        }[];\n    }[];\n    readonly runs: readonly {\n        id: string;\n        taskId: string;\n        executor: string;\n        status: ProjectRunStatus;\n        startedAt: number;\n    }[];\n    readonly reviews: readonly {\n        taskId: string;\n        round: number;\n        diffHash: string;\n        verdict: \'pass\' | \'needs-fix\' | \'uncertain\';\n        findings: readonly {\n            title: string;\n            file: string;\n            evidence: string;\n    /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectionChangeListener',
@@ -7075,12 +7271,60 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ProjectionSnapshot {\n    asOfSeq: SessionSeqCursor;\n    values: Partial<SessionProjectionMap>;\n}',
   },
   {
-    name: 'ProjectOperation',
-    declaration: 'export type ProjectOperation = z.infer<typeof operation>;',
+    name: 'ProjectMemoryEdit',
+    declaration: 'export type ProjectMemoryEdit = ProjectHistoryRequest & {\n    revision: string;\n    start: number;\n} & ({\n    action: \'pause\' | \'resume\';\n} | {\n    action: \'forget\' | \'pin\' | \'unpin\';\n    id: Branded<\'MemoryId\'>;\n});',
+  },
+  {
+    name: 'ProjectMemoryRead',
+    declaration: 'export type ProjectMemoryRead = {\n    kind: \'denied\' | \'disabled\' | \'busy\' | \'unavailable\' | \'changed\';\n} | {\n    kind: \'memory\';\n    revision: string;\n    paused: boolean;\n    inject: boolean;\n    start: number;\n    total: number;\n    previous?: number;\n    next?: number;\n    items: readonly ({\n        hidden: false;\n        id: Branded<\'MemoryId\'>;\n        summary: string;\n        pinned: boolean;\n        quote: string;\n        sessionId: SessionId;\n        seq: number;\n    } | {\n        hidden: true;\n        id: Branded<\'MemoryId\'>;\n        at: number;\n    })[];\n};',
+  },
+  {
+    name: 'ProjectMemoryResult',
+    declaration: 'export type ProjectMemoryResult = {\n    kind: \'updated\' | \'denied\' | \'disabled\' | \'busy\' | \'unavailable\' | \'changed\' | \'unknown\';\n};',
+  },
+  {
+    name: 'ProjectModelCapabilities',
+    declaration: 'export interface ProjectModelCapabilities {\n    readonly text: boolean;\n    readonly image: boolean;\n    readonly audio: boolean;\n    readonly tools: boolean;\n    readonly cache: boolean;\n    readonly contextWindow: number;\n}',
+  },
+  {
+    name: 'ProjectModelPolicy',
+    declaration: 'export interface ProjectModelPolicy {\n    readonly tiers: Readonly<Record<ProjectModelTier, string>>;\n    readonly roles: Readonly<Partial<Record<ProjectModelRole, ProjectModelTier>>>;\n    readonly fallback: readonly string[];\n    readonly timeoutMs: number;\n    readonly capabilities: (model: string) => ProjectModelCapabilities;\n}',
+  },
+  {
+    name: 'ProjectModelRequest',
+    declaration: 'export interface ProjectModelRequest {\n    readonly provider: string;\n    readonly role: ProjectModelRole;\n    readonly maxSteps: number;\n    readonly durationMs: number;\n    readonly requires?: readonly Exclude<keyof ProjectModelCapabilities, \'contextWindow\'>[];\n    readonly minContext?: number;\n}',
+  },
+  {
+    name: 'ProjectModelRole',
+    declaration: 'export type ProjectModelRole = keyof typeof projectModelRoles;',
+  },
+  {
+    name: 'ProjectModelRoute',
+    declaration: 'export interface ProjectModelRoute {\n    readonly provider: string;\n    readonly model: string;\n    readonly capabilities: ProjectModelCapabilities;\n}',
+  },
+  {
+    name: 'ProjectModelSpec',
+    declaration: 'export interface ProjectModelSpec extends ProjectModelRoute {\n    readonly role: ProjectModelRole;\n    readonly tier: ProjectModelTier;\n    readonly maxSteps: number;\n    readonly durationMs: number;\n    readonly timeoutMs: number;\n    readonly maxRetries: number;\n    readonly retryableCodes: readonly string[];\n    readonly fallback: readonly ProjectModelRoute[];\n    readonly strong: ProjectModelRoute;\n}',
+  },
+  {
+    name: 'ProjectModelTier',
+    declaration: 'export type ProjectModelTier = typeof projectModelRoles[ProjectModelRole];',
+  },
+  {
+    name: 'ProjectRecord',
+    declaration: 'export type ProjectRecord = z.infer<typeof project>;',
   },
   {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {\n        scopeHash: string;\n        writes: ProjectOperation[];\n        baseCommit: string | undefined;\n    } | undefined;\n    startReviewRun(id: WorkspaceId, parentRunId: ProjectRunId, child: SessionId, role: \'reviewer\' | \'verifier\', lens: string, diffHash: string): Promise<ProjectRun>;\n    async finishReviewRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, steps: 0 | 1): Promise<void>;\n    recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview>;\n    listCodeReviews(id: WorkspaceId, taskId?: ProjectTaskId, snapshot?: {\n        baseCommit?: string;\n        diffHash?: string;\n    }): readonly ProjectCodeReview[];\n    async recordTeamCommand(id: WorkspaceId, command: ProjectCommand, action: string, target: string): Promise<void>;\n    roomView(id: WorkspaceId): ProjectRoomView;\n    async recordRoomAction(id: WorkspaceId, command: ProjectCommand, action: z.infer<typeof ro /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    readonly side: ProjectSideThreads;\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number, questions = sidePolicy.parse({}));\n    pendingPeerReviews(id: WorkspaceId): ProjectRun[];\n    startPeerReview(id: WorkspaceId, grant: {\n        group: string;\n        author: string;\n        reviewer: string;\n        title: string;\n        manual?: boolean;\n    }): Promise<ProjectRun>;\n    async finishPeerReview(id: WorkspaceId, run: ProjectRun, result: {\n        actor: string;\n        eventId: string;\n        seq: number;\n        sha256: string;\n        feedback?: {\n            actor: string;\n            id: string;\n        };\n    } | {\n        actor: string;\n        failure: string;\n    }): Promise<void>;\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordApprovalDenials(id: WorkspaceId, owner: SessionId, session: SessionId, rows: readonly {\n        seq: number;\n        at: number;\n        name: string;\n        outcome: \'rejected\' | \'cancelled\' | \'unavailable\';\n    }[]): Promise<void>;\n    async recordModelEvent(id: WorkspaceId, owner: SessionId, event: z.infer<typeof projectModelEvent>): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<voi /* …truncated — full shape in source */',
+  },
+  {
+    name: 'ProjectReportRequest',
+    declaration: 'export type ProjectReportRequest = ProjectArtifactRequest & {\n    readonly sha256: string;\n    readonly to: \'candidate\' | \'verified\' | \'delivered\' | \'rejected\' | \'checked\';\n};',
+  },
+  {
+    name: 'ProjectReportResult',
+    declaration: 'export type ProjectReportResult = ProjectTransferIssue | {\n    kind: \'checked\';\n} | {\n    kind: \'recorded\';\n    version: number;\n    artifactId: ProjectArtifactId;\n    status: ProjectArtifactStatus;\n};',
   },
   {
     name: 'ProjectRoomInvite',
@@ -7088,7 +7332,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectRoomView',
-    declaration: 'export interface ProjectRoomView {\n    readonly leadId: SessionId;\n    readonly readThrough: number;\n    readonly replies: readonly {\n        readonly position: number;\n        readonly seq: number;\n        readonly excerpt: string;\n        readonly text: string;\n        readonly at: number;\n        readonly mention?: string;\n    }[];\n    readonly mentions: readonly {\n        readonly position: number;\n        readonly member: string;\n        readonly text: string;\n        readonly at: number;\n    }[];\n    readonly invites: readonly ProjectRoomInvite[];\n    readonly removed: readonly SessionId[];\n    readonly formerNames: Readonly<Record<string, string>>;\n}',
+    declaration: 'export interface ProjectRoomView {\n    readonly leadId: SessionId;\n    readonly readThrough: number;\n    readonly replies: readonly {\n        readonly position: number;\n        readonly seq: number;\n        readonly excerpt: string;\n        readonly text: string;\n        readonly at: number;\n        readonly mention?: string;\n    }[];\n    readonly mentions: readonly {\n        readonly position: number;\n        readonly member: string;\n        readonly text: string;\n        readonly at: number;\n    }[];\n    readonly invites: readonly ProjectRoomInvite[];\n    readonly removed: readonly SessionId[];\n    readonly formerNames: Readonly<Record<string, string>>;\n    readonly sharedFiles: readonly {\n        readonly position: number;\n        readonly artifactId: ProjectArtifactId;\n        readonly path: string;\n        readonly version: number;\n        readonly sha256: string;\n        readonly bytes?: number;\n        readonly status: ProjectArtifactStatus;\n    }[];\n}',
   },
   {
     name: 'ProjectRouting',
@@ -7103,12 +7347,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectRunId = Branded<\'ProjectRunId\'>;',
   },
   {
-    name: 'ProjectRunOutcome',
-    declaration: 'export type ProjectRunOutcome = Exclude<ProjectRun[\'status\'], \'queued\' | \'provisioning\' | \'running\' | \'paused\'>;',
-  },
-  {
     name: 'ProjectRunStatus',
     declaration: 'export type ProjectRunStatus = \'queued\' | \'provisioning\' | \'running\' | \'paused\' | \'succeeded\' | \'failed\' | \'limit_stopped\' | \'cancelled\' | \'timed_out\';',
+  },
+  {
+    name: 'ProjectSideRequest',
+    declaration: 'export interface ProjectSideRequest extends SideTarget {\n    readonly action: SideEdit | {\n        readonly kind: \'list\' | \'create\';\n    } | {\n        readonly kind: \'stop\';\n        readonly threadId: SideThreadId;\n    } | {\n        readonly kind: \'ask\';\n        readonly threadId: SideThreadId;\n        readonly after: number;\n        readonly question: string;\n    } | {\n        readonly kind: \'confirm\';\n        readonly threadId: SideThreadId;\n        readonly previewId: SidePreviewId;\n    };\n}',
+  },
+  {
+    name: 'ProjectSideResult',
+    declaration: 'export type ProjectSideResult = {\n    readonly kind: \'ready\';\n    readonly threads: readonly SideThreadView[];\n} | {\n    readonly kind: \'unavailable\' | \'denied\' | \'busy\' | \'limit\' | \'unknown\';\n};',
+  },
+  {
+    name: 'ProjectSideThreads',
+    declaration: 'export class ProjectSideThreads {\n    constructor(private readonly policy: z.infer<typeof sidePolicy>, private readonly source: (id: WorkspaceId) => {\n        project: ProjectRecord;\n        context: Parameters<typeof capture>[2];\n    } | undefined);\n    get enabled(): boolean;\n    async initialize(table: KvTable<WorkspaceId, Row>, removed: WorkspaceId[]): Promise<void>;\n    read(target: SideTarget): readonly Thread[];\n    view(target: SideTarget): SideThreadView[];\n    create(target: SideTarget, cut: {\n        seq: number;\n        running: boolean;\n        recent: Snapshot[\'recent\'];\n    }): Promise<Thread>;\n    async change(target: SideTarget, edit: SideEdit): Promise<void>;\n    async confirm(target: SideTarget, id: SideThreadId, token: SidePreviewId, deliver: (note: {\n        text: string;\n        version: string;\n        seq: number;\n    }) => Promise<void>): Promise<void>;\n    async ask(target: SideTarget, request: {\n        threadId: SideThreadId;\n        after: number;\n        question: string;\n    }, signal: AbortSignal, answer: Responder): Promise<void>;\n    async stop(target: SideTarget, id: SideThreadId): Promise<void>;\n    async removeProject(id: WorkspaceId): Promise<void>;\n    async close(): Promise<void>;\n}',
   },
   {
     name: 'ProjectTaskId',
@@ -7124,7 +7376,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ProjectTeamCommand',
-    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'invite-member\';\n    readonly name: string;\n    readonly role: string;\n} | {\n    readonly kind: \'accept-invite\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'revoke-invite\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'resolve-mention\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'remove-member\';\n    readonly memberId: SessionId;\n} | {\n    readonly kind: \'read-room\';\n    readonly leadId: SessionId;\n    readonly seq: number;\n} | {\n    readonly kind: \'reply-message\';\n    readonly leadId: SessionId;\n    readonly seq: number;\n    readonly text: string;\n    readonly memberId?: SessionId;\n} | {\n    readonly kind: \'route-message\';\n    readonly text: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n};',
+    declaration: 'export type ProjectTeamCommand = {\n    readonly kind: \'create-member\';\n    readonly name: string;\n    readonly role: string;\n    readonly preset: ProjectTeamPermission;\n    readonly acknowledged: boolean;\n} | {\n    readonly kind: \'assign-task\';\n    readonly memberId: SessionId;\n    readonly parentId: ProjectTaskId;\n    readonly title: string;\n    readonly description: string;\n    readonly acceptance?: string;\n} | {\n    readonly kind: \'invite-member\';\n    readonly name: string;\n    readonly role: string;\n} | {\n    readonly kind: \'accept-invite\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'revoke-invite\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'resolve-mention\';\n    readonly leadId: SessionId;\n    readonly position: number;\n} | {\n    readonly kind: \'remove-member\';\n    readonly memberId: SessionId;\n} | {\n    readonly kind: \'read-room\';\n    readonly leadId: SessionId;\n    readonly seq: number;\n} | {\n    readonly kind: \'reply-message\';\n    readonly leadId: SessionId;\n    readonly seq: number;\n    readonly text: string;\n    readonly memberId?: SessionId;\n} | {\n    readonly kind: \'route-message\';\n    readonly text: string;\n} | {\n    readonly kind: \'send-message\';\n    readonly memberId: SessionId;\n    readonly text: string;\n} | {\n    readonly kind: \'share-file\';\n    readonly artifactId: ProjectArtifactId;\n} | {\n    readonly kind: \'unshare-file\';\n    readonly artifactId: ProjectArtifactId;\n} /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectTeamCommandResult',
@@ -7133,6 +7385,18 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectTeamPermission',
     declaration: 'export type ProjectTeamPermission = \'workspace-write\' | \'danger-full-access\';',
+  },
+  {
+    name: 'ProjectTransferIssue',
+    declaration: 'export type ProjectTransferIssue = {\n    kind: \'unavailable\' | \'changed\' | \'busy\' | \'sensitive\' | \'too-large\' | \'denied\' | \'invalid\' | \'occupied\' | \'unknown\';\n};',
+  },
+  {
+    name: 'ProjectUsageEvent',
+    declaration: 'export type ProjectUsageEvent = {\n    at: number;\n    provider?: string;\n    model?: string;\n    role: \'lead\' | \'verifier\' | \'reviewer\' | \'builder\' | \'worker\' | \'researcher\' | \'writer\';\n    turn: number;\n    step: number;\n    attempt: number;\n} & ({\n    kind: \'request\';\n    outcome: \'completed\' | \'truncated\' | \'failed\' | \'cancelled\' | \'refused\';\n    elapsedMs: number;\n    usage?: {\n        inputTokens: number;\n        outputTokens: number;\n        cacheReadTokens?: number;\n        cacheWriteTokens?: number;\n    };\n} | {\n    kind: \'fallback\';\n    nextModel?: string;\n    cause: \'timeout\' | \'rate-limit\' | \'transient\' | \'escalation\';\n});',
+  },
+  {
+    name: 'ProjectUsageRead',
+    declaration: 'export type ProjectUsageRead = {\n    kind: \'denied\' | \'unavailable\';\n} | {\n    kind: \'usage\';\n    requests: number;\n    unmetered: number;\n    inputTokens: number;\n    outputTokens: number;\n    cacheTokens: number;\n    next?: number;\n    events: readonly ProjectUsageEvent[];\n};',
   },
   {
     name: 'PromptAssembly',
@@ -7372,7 +7636,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RequestErrorAction',
-    declaration: 'export type RequestErrorAction = {\n    kind: \'retry\';\n} | undefined;',
+    declaration: 'export type RequestErrorAction = {\n    kind: \'retry\';\n} | {\n    kind: \'reselect\';\n    selection: Readonly<ModelSelection>;\n} | undefined;',
   },
   {
     name: 'RequestHeaderReason',
@@ -8184,7 +8448,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionWorkbenchRecords',
-    declaration: 'export interface SessionWorkbenchRecords {\n    readonly localAgents?: readonly LocalRoomAgent[] | null;\n    readonly limits: {\n        readonly maxMembers: number;\n        readonly maxTasks: number;\n    };\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
+    declaration: 'export interface SessionWorkbenchRecords {\n    readonly localAgents?: readonly LocalRoomAgent[] | null;\n    readonly peers?: PeerSnapshot;\n    readonly limits: {\n        readonly maxMembers: number;\n        readonly maxTasks: number;\n    };\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
   },
   {
     name: 'SessionWorkbenchWriteGrantRequest',
@@ -8269,6 +8533,38 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ShellSandboxInfo',
     declaration: 'export interface ShellSandboxInfo {\n    mode: SandboxMode;\n    denied: boolean;\n    enforcement?: SandboxEnforcement;\n    runnerFailed?: boolean;\n}',
+  },
+  {
+    name: 'SideEdit',
+    declaration: 'export type SideEdit = {\n    readonly kind: \'archive\' | \'delete\';\n    readonly threadId: SideThreadId;\n} | {\n    readonly kind: \'preview\' | \'seen\';\n    readonly threadId: SideThreadId;\n    readonly seq: number;\n} | {\n    readonly kind: \'cancel\';\n    readonly threadId: SideThreadId;\n    readonly previewId: SidePreviewId;\n};',
+  },
+  {
+    name: 'SideMessage',
+    declaration: 'export interface SideMessage {\n    readonly seq: number;\n    readonly role: \'user\' | \'assistant\';\n    readonly content: string;\n    readonly stale?: boolean;\n    readonly promotedAt?: number;\n    readonly outcome?: SideOutcome;\n    readonly steps?: number;\n    readonly inputTokens?: number;\n    readonly outputTokens?: number;\n}',
+  },
+  {
+    name: 'SideOutcome',
+    declaration: 'export type SideOutcome = \'answer\' | \'stopped\' | \'timeout\' | \'limit\' | \'denied\' | \'unavailable\' | \'interrupted\';',
+  },
+  {
+    name: 'SidePreview',
+    declaration: 'export interface SidePreview {\n    readonly id: SidePreviewId;\n    readonly seq: number;\n    readonly note: string;\n    readonly state: \'pending\' | \'uncertain\';\n}',
+  },
+  {
+    name: 'SidePreviewId',
+    declaration: 'export type SidePreviewId = Branded<\'SidePreviewId\'>;',
+  },
+  {
+    name: 'SideTarget',
+    declaration: 'export interface SideTarget {\n    readonly workspaceId: WorkspaceId;\n    readonly sessionId: SessionId;\n}',
+  },
+  {
+    name: 'SideThreadId',
+    declaration: 'export type SideThreadId = Branded<\'SideThreadId\'>;',
+  },
+  {
+    name: 'SideThreadView',
+    declaration: 'export interface SideThreadView {\n    readonly id: SideThreadId;\n    readonly title: string;\n    readonly version: string;\n    readonly createdAt: number;\n    readonly baseEventSeq: number;\n    readonly state: \'idle\' | \'answering\' | \'archived\';\n    readonly seen: number;\n    readonly messages: readonly SideMessage[];\n    readonly preview?: SidePreview;\n}',
   },
   {
     name: 'SignInAttemptId',
@@ -8999,6 +9295,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ToolUseSummary {\n    tool_use_id: string;\n    tool: string;\n    input: Record<string, unknown>;\n}',
   },
   {
+    name: 'TraceExporterOptions',
+    declaration: 'export type TraceExporterOptions = LogExporterOptions;',
+  },
+  {
+    name: 'TraceOptions',
+    declaration: 'export interface TraceOptions {\n    exporter: TraceExporterOptions;\n    resourceAttributes: Attributes;\n    scope: {\n        name: string;\n        version?: string;\n    };\n    processor?: TraceProcessorOptions;\n    onFailure: (message: string, error?: Error) => void;\n}',
+  },
+  {
+    name: 'TraceProcessorOptions',
+    declaration: 'export type TraceProcessorOptions = Omit<BatchSpanProcessorOptions, \'exporter\' | \'selfObsMeterProvider\'>;',
+  },
+  {
+    name: 'TraceReporter',
+    declaration: 'export class TraceReporter {\n    constructor(options: TraceOptions);\n    startSpan(name: string, options: TraceSpanOptions = {}): TraceSpan;\n    withSpan<T>(name: string, options: TraceSpanOptions, fn: (span: TraceSpan) => T): T;\n    currentSpan(): TraceSpan | undefined;\n    async shutdown(signal?: AbortSignal): Promise<void>;\n}',
+  },
+  {
+    name: 'TraceSpan',
+    declaration: 'export interface TraceSpan {\n    spanContext(): {\n        traceId: string;\n        spanId: string;\n        traceFlags: number;\n    };\n    setAttribute(key: string, value: string | number | boolean): void;\n    setAttributes(attributes: Attributes): void;\n    setError(): void;\n    end(endTime?: Date): void;\n    isRecording(): boolean;\n    readonly raw: Span;\n}',
+  },
+  {
+    name: 'TraceSpanOptions',
+    declaration: 'export interface TraceSpanOptions {\n    attributes?: Attributes;\n    startTime?: Date;\n    parent?: TraceSpan;\n}',
+  },
+  {
     name: 'Transcript',
     declaration: 'export interface Transcript {\n    readonly text: string;\n    readonly audioSeconds: number;\n    readonly inferenceSeconds: number;\n}',
   },
@@ -9532,7 +9852,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceProjectGraph',
-    declaration: 'export interface WorkspaceProjectGraph {\n    readonly room?: ProjectRoomView;\n    readonly revision?: number;\n    readonly sourceSeq?: number;\n    readonly goal?: string;\n    readonly constraints: readonly string[];\n    readonly tasks: readonly WorkspaceProjectGraphTask[];\n    readonly runs?: readonly {\n        readonly id: ProjectRunId;\n        readonly taskId: ProjectTaskId;\n        readonly status: ProjectRunStatus;\n        readonly steps?: number;\n        readonly executor?: string;\n        readonly startedAt?: number;\n        readonly endedAt?: number;\n        readonly reason?: string;\n        readonly artifactIds?: readonly ProjectArtifactId[];\n    }[];\n    readonly artifacts?: readonly {\n        readonly id: ProjectArtifactId;\n        readonly runId: ProjectRunId;\n        readonly taskId?: ProjectTaskId;\n        readonly path: string;\n        readonly version: number;\n        readonly sha256: string;\n        readonly bytes?: number;\n        readonly status: ProjectArtifactStatus;\n    }[];\n    readonly reviews?: readonly WorkspaceProjectGraphReview[];\n    readonly decisions: readonly {\n        readonly key: string;\n        readonly value: string;\n        readonly sourceSeq: number;\n    }[];\n    readonly pending: readonly WorkspaceProjectGraphPending[];\n    readonly recovery?: WorkspaceProjectRecovery;\n}',
+    declaration: 'export interface WorkspaceProjectGraph {\n    readonly planDeclined?: true;\n    readonly room?: ProjectRoomView;\n    readonly revision?: number;\n    readonly sourceSeq?: number;\n    readonly goal?: string;\n    readonly constraints: readonly string[];\n    readonly tasks: readonly WorkspaceProjectGraphTask[];\n    readonly runs?: readonly {\n        readonly id: ProjectRunId;\n        readonly taskId: ProjectTaskId;\n        readonly status: ProjectRunStatus;\n        readonly steps?: number;\n        readonly executor?: string;\n        readonly startedAt?: number;\n        readonly endedAt?: number;\n        readonly reason?: string;\n        readonly artifactIds?: readonly ProjectArtifactId[];\n    }[];\n    readonly artifacts?: readonly {\n        readonly id: ProjectArtifactId;\n        readonly runId: ProjectRunId;\n        readonly taskId?: ProjectTaskId;\n        readonly path: string;\n        readonly version: number;\n        readonly sha256: string;\n        readonly bytes?: number;\n        readonly status: ProjectArtifactStatus;\n        readonly deliveryReadSeq?: number;\n        readonly deliveryPending?: true;\n    }[];\n    readonly reviews?: readonly WorkspaceProjectGraphReview[];\n    readonly decisions: readonly {\n        readonly key: string;\n        readonly value: string;\n        readonly sourceSeq: number;\n    }[];\n    readonly pending: readonly WorkspaceProjectGraphPending[];\n    readonly recovery?: WorkspaceProjectRecovery;\n    readonly historyReview?: {\n        readonly actio /* …truncated — full shape in source */',
   },
   {
     name: 'WorkspaceProjectGraphPending',
@@ -9540,7 +9860,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceProjectGraphReview',
-    declaration: 'export interface WorkspaceProjectGraphReview {\n    readonly id: string;\n    readonly taskId: ProjectTaskId;\n    readonly round: number;\n    readonly reviewLevel: \'standard\';\n    readonly rulesVersion?: string;\n    readonly inspected?: readonly string[];\n    readonly rejectedCount?: number;\n    readonly resolution?: string;\n    readonly stale?: boolean;\n    readonly state: string;\n    readonly verdict: \'pass\' | \'needs-fix\' | \'uncertain\';\n    readonly baseCommit: string;\n    readonly diffHash: string;\n    readonly files: readonly string[];\n    readonly reviewerCount: number;\n    readonly verifierCount: number;\n    readonly findings: readonly {\n        readonly id: string;\n        readonly severity: \'blocker\' | \'major\' | \'minor\' | \'nit\';\n        readonly origin: \'introduced\' | \'pre-existing\';\n        readonly confidence: \'high\' | \'medium\' | \'low\';\n        readonly file: string;\n        readonly line: number | null;\n        readonly title: string;\n        readonly evidence: string;\n        readonly impact: string;\n        readonly suggestion: string;\n        readonly lens: string;\n        readonly lenses?: readonly string[] | undefined;\n        readonly verification: \'confirmed\' | \'rejected\' | \'uncertain\';\n        readonly status: \'open\' | \'fixed\' | \'dismissed\';\n    }[];\n    readonly elapsedMs: number;\n    readonly usage: {\n        readonly calls: number;\n        readonly inputTokens: number;\n        readonly outputTokens: number;\n        readonly cachedTokens?: number | undefine /* …truncated — full shape in source */',
+    declaration: 'export interface WorkspaceProjectGraphReview {\n    readonly id: string;\n    readonly taskId: ProjectTaskId;\n    readonly round: number;\n    readonly reviewLevel: \'quick\' | \'standard\' | \'deep\';\n    readonly rulesVersion?: string;\n    readonly inspected?: readonly string[];\n    readonly rejectedCount?: number;\n    readonly resolution?: string;\n    readonly stale?: boolean;\n    readonly state: string;\n    readonly verdict: \'pass\' | \'needs-fix\' | \'uncertain\';\n    readonly baseCommit: string;\n    readonly diffHash: string;\n    readonly files: readonly string[];\n    readonly reviewerCount: number;\n    readonly verifierCount: number;\n    readonly findings: readonly {\n        readonly id: string;\n        readonly severity: \'blocker\' | \'major\' | \'minor\' | \'nit\';\n        readonly origin: \'introduced\' | \'pre-existing\';\n        readonly confidence: \'high\' | \'medium\' | \'low\';\n        readonly file: string;\n        readonly line: number | null;\n        readonly title: string;\n        readonly evidence: string;\n        readonly impact: string;\n        readonly suggestion: string;\n        readonly lens: string;\n        readonly lenses?: readonly string[] | undefined;\n        readonly verification: \'confirmed\' | \'rejected\' | \'uncertain\';\n        readonly status: \'open\' | \'fixed\' | \'dismissed\';\n    }[];\n    readonly elapsedMs: number;\n    readonly usage: {\n        readonly calls: number;\n        readonly inputTokens: number;\n        readonly outputTokens: number;\n        readonly cachedTokens? /* …truncated — full shape in source */',
   },
   {
     name: 'WorkspaceProjectGraphTask',
@@ -9556,7 +9876,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceTeamCommandRequest',
-    declaration: 'export interface WorkspaceTeamCommandRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly command: ProjectTeamCommand;\n}',
+    declaration: 'export interface WorkspaceTeamCommandRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly command: ProjectTeamCommand | PeerCommand;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',
@@ -9572,7 +9892,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceView',
-    declaration: 'export interface WorkspaceView {\n    readonly workspaceId: WorkspaceId;\n    readonly path: string;\n    readonly title: string;\n    readonly sessionIds: readonly SessionId[];\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
+    declaration: 'export interface WorkspaceView {\n    readonly workspaceId: WorkspaceId;\n    readonly path: string;\n    readonly title: string;\n    readonly sessionIds: readonly SessionId[];\n    readonly sideQuestionSessionId?: SessionId;\n    readonly createdAt: string;\n    readonly updatedAt: string;\n}',
   },
 ]
 

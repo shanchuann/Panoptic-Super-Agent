@@ -77,6 +77,9 @@
 }
 
 .card[data-pcs-prompt] {
+  /* The corner follows the complete arc drawn by the resize grip. */
+  --pcs-prompt-grip-size: 24px;
+  --pcs-prompt-corner: min(var(--dsw-radius-panel), var(--pcs-prompt-grip-size));
   --pcs-prompt-limit: min(var(--dsh-composer-card-max-width), 720px);
   --pcs-prompt-end: max(0px, calc((100% - var(--pcs-prompt-limit)) / 2));
   --pcs-prompt-ink: oklch(from var(--dsw-alias-label-primary) calc(l * 1.28 - 0.21) 0 0);
@@ -87,7 +90,7 @@
   margin-inline-end: var(--pcs-prompt-end);
   gap: 4px;
   padding: 9px;
-  border-radius: 24px;
+  border-radius: var(--pcs-prompt-corner);
   corner-shape: round;
   background: var(--pcs-prompt-paper);
   color: var(--pcs-prompt-ink);
@@ -114,7 +117,9 @@
   color: color-mix(in srgb, currentColor 65%, transparent);
   background: transparent;
 }
-.card[data-pcs-prompt] .add:hover { background: var(--dsw-alias-interactive-bg-hover); }
+@media (hover: hover) {
+  .card[data-pcs-prompt] .add:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+}
 .card[data-pcs-prompt] .trailing { gap: 6px; }
 .card[data-pcs-prompt] .activityExpanded { padding-inline: 8px; }
 .card[data-pcs-prompt] .primary:disabled {
@@ -127,15 +132,18 @@
 
 .card[data-pcs-prompt] .modes { gap: 4px; flex: none; }
 .card[data-pcs-prompt] .input { color: var(--pcs-prompt-ink); }
-.sizeGrip:is(:hover, :focus-visible) { color: var(--dsw-alias-label-secondary); }
+@media (hover: hover) {
+  .sizeGrip:hover { color: var(--dsw-alias-label-secondary); }
+}
+.sizeGrip:focus-visible { color: var(--dsw-alias-label-secondary); }
 .sizeGrip {
   position: absolute;
   z-index: 2;
   inset: -1px auto auto -1px;
-  width: 24px;
-  height: 24px;
+  width: var(--pcs-prompt-grip-size);
+  height: var(--pcs-prompt-grip-size);
   border: 0;
-  border-radius: 24px 0 0;
+  border-radius: var(--pcs-prompt-corner) 0 0;
   corner-shape: round;
   padding: 0;
   appearance: none;
@@ -506,6 +514,7 @@
   overflow: visible;
   padding: 0;
   border-radius: 50%;
+  corner-shape: round;
   background: var(--pcs-prompt-ink);
   color: var(--pcs-prompt-paper);
 }

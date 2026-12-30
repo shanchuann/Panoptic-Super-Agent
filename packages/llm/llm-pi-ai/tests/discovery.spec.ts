@@ -549,3 +549,55 @@ describe('recorded provider listings', () => {
     await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url, api })).resolves.toEqual(models)
   })
 })
+
+describe('credential-bound connectivity', () => {
+  it('uses the network for a save check even when the catalog knows the provider', async () => {
+    const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'from-server' }] }) })
+    const models = await discoverModels({ provider: 'openai', testEndpoint: true, baseURL: server.url })
+    expect(server.paths).toEqual(['/models'])
+    expect(models.map(m => m.id)).toEqual(['from-server'])
+  })
+
+  it('rejects an insecure or decorated URL before obtaining a stored key', async () => {
+    const resolver = vi.fn(async () => 'private-marker')
+    for (const baseURL of ['http://example.test', 'file:///tmp', 'https://user:private-marker@models.test',
+      'https://models.test/?key=private-marker', 'https://models.test/#private-marker', 'http://localhost.example.test']) {
+      const result = discoverModels({ baseURL }, () => ({ baseURL, api: undefined, headers: undefined, resolveApiKey: resolver }))
+      await expect(result).rejects.toMatchObject({ code: 'INVALID_ENDPOINT' })
+      await expect(result).rejects.not.toThrow(/private-marker/)
+    }
+    expect(resolver).not.toHaveBeenCalled()
+  })
+
+  it('never sends an old credential or tenant metadata to a new endpoint', async () => {
+    const first = await listingServer({})
+    const second = await listingServer({ body: '{"data":[{"id":"m"}]}' })
+    const resolver = vi.fn(async () => 'private-marker')
+    const stored = () => ({ baseURL: first.url, api: 'openai-completions', headers: { 'X-Company-Code': 'tenant' },
+      resolveApiKey: resolver })
+    await expect(discoverModels({ baseURL: second.url }, stored)).rejects.toMatchObject({ code: 'ENDPOINT_CHANGED' })
+    expect(second.paths).toEqual([])
+    await discoverModels({ baseURL: second.url, apiKey: 'new-key' }, stored)
+    expect(second.headers[0]?.authorization).toBe('Bearer new-key')
+    expect(second.headers[0]?.['x-company-code']).toBeUndefined()
+    expect(resolver).not.toHaveBeenCalled()
+  })
+
+  it('refuses a redirect without contacting the second endpoint', async () => {
+    const second = await listingServer({})
+    const first = createServer((_request, response) => {
+      response.writeHead(302, { Location: second.url })
+      response.end()
+    })
+    servers.push(first)
+    await new Promise<void>((resolve, reject) => {
+      first.once('error', reject)
+      first.listen(0, '127.0.0.1', resolve)
+    })
+    const address = first.address()
+    if (address === null || typeof address === 'string') throw new Error('no port')
+    await expect(discoverModels({ baseURL: 'http://127.0.0.1:' + String(address.port), apiKey: 'marker' }))
+      .rejects.toMatchObject({ code: 'DISCOVERY_FAILED' })
+    expect(second.paths).toEqual([])
+  })
+})

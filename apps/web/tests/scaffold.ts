@@ -306,7 +306,7 @@ export interface WebScaffold {
 /** Options for {@link launchWebScaffold}. */
 export interface LaunchOptions {
   /** Opt-in provider evaluation only. Uses the PCS store by reference in an otherwise isolated home. */
-  livePcsGo?: true
+  livePcsGo?: true | 'tiers' | 'cross'
   /** Boot the standalone project graph and account-free Web profile. */
   panoptic?: boolean
   /** Override the developer-tools preference; omitted uses the shipped default. */
@@ -456,7 +456,7 @@ export interface LaunchOptions {
   /** Reuse an existing harness home so a second Host can verify user settings across origins. */
   harnessHome?: string
   /** Caller-owned directories for reopening the same Workspace store and Session logs. */
-  world?: { readonly workspaceCwd: string; readonly persistenceRoot: string }
+  world?: { readonly workspaceCwd: string; readonly persistenceRoot: string; readonly storageRoot?: string }
 }
 
 /** Dispose the booted tree and remove both owned temp roots, reporting every independent cleanup failure. */
@@ -617,7 +617,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // storage-json's yml root is anchored to the real $DSH_HOME; pin the row
     // to an absolute temp root (removed with the workspace at close) so tests
     // never write the user's harness home.
-    { id: 'storage-json', config: { root: join(workspaceCwd, '.dsh-storages') } },
+    { id: 'storage-json', config: { root: options.world?.storageRoot ?? join(workspaceCwd, '.dsh-storages') } },
     { id: 'storage-sqlite', config: { path: join(harnessHome, 'storages', 'memory.sqlite') } },
     // First-use initialization must create directories only inside this scaffold's temporary world.
     { id: 'workspace-controller', config: { documentsDirectory: join(workspaceCwd, 'Documents') } },
@@ -688,7 +688,13 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     ...options.livePcsGo ? [
       { id: 'llm-pi-ai', config: { providers: { 'opencode-go': {
         apiKeyEnv: 'OPENCODE_GO_API_KEY', baseURL: 'https://opencode.ai/zen/go/v1',
-        headers: { 'x-opencode-session': 'dsh-opencode-go' }, models: [{ id: 'deepseek-v4.1-flash' }],
+        ...options.livePcsGo === 'tiers' ? { projectModels: {
+          strong: 'deepseek-v4.1-flash', medium: 'deepseek-v4.1-flash', cheap: 'deepseek-v4.1-flash',
+        } } : {},
+        headers: { 'x-opencode-session': 'dsh-opencode-go' },
+        models: options.livePcsGo === 'cross'
+          ? [{ id: 'deepseek-v4.1-flash' }, { id: 'glm-5.3' }]
+          : [{ id: 'deepseek-v4.1-flash' }],
       } } } },
       { id: 'agent-default-model', config: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' } },
       { id: 'permission', config: { defaultPreset: 'read-only', presets: { 'read-only': { sandbox: 'read-only', approval: 'ask' } } } },

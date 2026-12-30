@@ -25,6 +25,8 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
+给 `SelectTrigger` 和 `SelectContent` 传入同一个本地化字段名。更改选项后，列表的可访问名称保持不变。按 Esc 先关闭列表，焦点回到触发按钮，外层对话框保持打开。
+
 预览内容自带卡片外观时，可将 `HoverCard.surface` 设为 `bare`。浮层仍负责定位与关闭。
 
 在 PCS 中，`Toast` 使用 beUI Animated Toast Stack，在右下角显示。悬停或键盘聚焦时，通知展开并暂停自动关闭。通知可展示成功、错误、加载或信息状态，也可附带恢复操作。带 `tone="alert"` 的 `Modal` 在弹窗内使用 beUI Alert，并负责焦点管理和关闭。长诊断文本会自动换行，关闭按钮保留在弹窗内。

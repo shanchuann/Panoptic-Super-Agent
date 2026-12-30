@@ -1,0 +1,4 @@
+- id: workspace
+  config:
+    sideQuestions:
+      enabled: true

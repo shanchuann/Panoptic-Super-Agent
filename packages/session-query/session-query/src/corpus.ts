@@ -83,7 +83,7 @@ export class SessionCorpus {
         formatStatus: 'current',
       })
     }
-    return [...records.values()].sort(compareSessions)
+    return [...records.values()].filter(record => !this._ctx.bail('session/is-hidden', record.header.id)).sort(compareSessions)
   }
 
   /**
@@ -97,6 +97,7 @@ export class SessionCorpus {
    */
   async load(sessionId: SessionId, signal?: AbortSignal): Promise<LogicalSession> {
     signal?.throwIfAborted()
+    if (this._ctx.bail('session/is-hidden', sessionId)) throw notFound(sessionId)
     const live = this._ctx.sessions.get(sessionId)
     if (live !== undefined) {
       const snapshot = snapshotLive(live)
@@ -107,9 +108,10 @@ export class SessionCorpus {
     if (persistence === undefined) throw notFound(sessionId)
     const listed = (await listPersisted(persistence, signal)).find(snapshot => snapshot.header.id === sessionId)
     signal?.throwIfAborted()
-    if (listed === undefined) throw notFound(sessionId)
+    if (listed === undefined || this._ctx.bail('session/is-hidden', sessionId)) throw notFound(sessionId)
     const loaded = await inspectPersisted(persistence, sessionId, signal)
     signal?.throwIfAborted()
+    if (this._ctx.bail('session/is-hidden', sessionId)) throw notFound(sessionId)
     const attached = this._ctx.sessions.get(sessionId)
     if (attached !== undefined) {
       const snapshot = snapshotLive(attached)
@@ -146,6 +148,10 @@ export class SessionCorpus {
     const resolved = new Map<SessionId, LogicalProjectionResult<Value>>()
     const unresolved: SessionId[] = []
     for (const id of ids) {
+      if (this._ctx.bail('session/is-hidden', id)) {
+        resolved.set(id, { sessionId: id, status: 'rejected', reason: notFound(id) })
+        continue
+      }
       const session = this._ctx.sessions.get(id)
       if (session === undefined) {
         unresolved.push(id)
@@ -176,6 +182,10 @@ export class SessionCorpus {
     }
     const persistedById = new Map(persisted.map(({ header }) => [header.id, header]))
     const resolvePersisted = async (sessionId: SessionId): Promise<void> => {
+      if (this._ctx.bail('session/is-hidden', sessionId)) {
+        resolved.set(sessionId, { sessionId, status: 'rejected', reason: notFound(sessionId) })
+        return
+      }
       const listed = persistedById.get(sessionId)
       if (listed === undefined) {
         const attached = this._ctx.sessions.get(sessionId)
@@ -188,6 +198,7 @@ export class SessionCorpus {
         signal?.throwIfAborted()
         const loaded = await inspectPersisted(persistence, sessionId, signal)
         signal?.throwIfAborted()
+        if (this._ctx.bail('session/is-hidden', sessionId)) throw notFound(sessionId)
         const attached = this._ctx.sessions.get(sessionId)
         if (attached !== undefined) {
           resolved.set(sessionId, projectSource(sessionId, sourceLive(attached), project, signal))
@@ -227,6 +238,9 @@ export class SessionCorpus {
     }
     /* v8 ignore stop */
     signal?.throwIfAborted()
+    for (const id of ids) {
+      if (this._ctx.bail('session/is-hidden', id)) resolved.set(id, { sessionId: id, status: 'rejected', reason: notFound(id) })
+    }
     return orderedResults(ids, resolved)
   }
 }

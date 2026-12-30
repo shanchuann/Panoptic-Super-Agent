@@ -1,0 +1,34 @@
+# Bilingual-pair consistency record for ADR-0008-lifecycle-and-paradigms.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/adr/ADR-0008-lifecycle-and-paradigms.md
+/adr-0008-project-lifecycle-and-task-routing:
+  en: ac1ae087baffe969
+  zh: 28572eb02130e9b1
+/adr-0008-project-lifecycle-and-task-routing/background:
+  en: 9e2e0b67ff08605e
+  zh: 7c4eb1e3010a29ad
+/adr-0008-project-lifecycle-and-task-routing/decision:
+  en: a15c7c13f167e5ac
+  zh: 63bcc2ef60c2f344
+/adr-0008-project-lifecycle-and-task-routing/decision/l1-four-lifecycle-stages:
+  en: 38103a3f0d7b0cb9
+  zh: 06f1b7884eb54db7
+/adr-0008-project-lifecycle-and-task-routing/decision/l2-task-playbook-registry:
+  en: a12694310a5bf7e5
+  zh: ce766a00e91d72c0
+/adr-0008-project-lifecycle-and-task-routing/decision/l3-pluggable-skill-presets:
+  en: b529637ddf015bf8
+  zh: 050ce444a007ac35
+/adr-0008-project-lifecycle-and-task-routing/decision/l4-manage-task-changes:
+  en: 58e45f2ff7f13ef7
+  zh: f8ef917f24a408fc
+/adr-0008-project-lifecycle-and-task-routing/decision/l5-reuse-work-in-later-iterations:
+  en: 51d06ef3dc5cb87f
+  zh: 9d912f85f90ed20b
+/adr-0008-project-lifecycle-and-task-routing/alternatives-considered:
+  en: 8e51f682f8a8e3dc
+  zh: c5faa45af45f93b4
+/adr-0008-project-lifecycle-and-task-routing/consequences-and-risks:
+  en: 6abad22454d9d7a7
+  zh: f124b7b449ee47ba

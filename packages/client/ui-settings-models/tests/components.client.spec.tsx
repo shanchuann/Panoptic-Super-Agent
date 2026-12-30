@@ -209,7 +209,9 @@ function scriptedFace(overrides: {
         { provider: 'broken', displayName: 'broken', settingsNs: 'llm-pi-ai', settingsPath: ['nope', 'x'], active: false },
         { provider: 'plain', displayName: 'plain', settingsNs: 'llm-plain', settingsPath: ['profiles', 'plain'], active: false },
       ].map(({ active: _active, ...entry }) => entry)))),
-      discoverModels: vi.fn(() => Promise.resolve(remoteOk([]))),
+      discoverModels: vi.fn((_ns: string, request: { testEndpoint?: boolean }) => Promise.resolve(
+        remoteOk(request.testEndpoint ? [{ id: 'test-model' }] : []),
+      )),
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(remoteOk({ writable: true, hasDocument: false, namespaces: wireNamespaces() }))),
@@ -1467,13 +1469,17 @@ describe('ModelsSection', () => {
     expect(url.value).toBe('https://proxy')
     expect(url.placeholder).toBe('https://proxy')
     fireEvent.change(url, { target: { value: 'https://proxy/v2' } })
+    expect(screen.getByText(en.projectNewKey)).toBeTruthy()
+    fireEvent.change(editorKey, { target: { value: 'new-credential' } })
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
-    // Only the edited field travels: apiKeyEnv and headers were already stored
-    // with these values, so no op restates them.
+    const reference: unknown = expect.stringMatching(/^OPENAI_PCS_.+_API_KEY$/)
     expect(mutate.mock.calls[0]).toEqual([
       'llm-pi-ai',
-      [{ op: 'set', path: ['providers', 'openai', 'baseURL'], value: 'https://proxy/v2' }],
+      [
+        { op: 'set', path: ['providers', 'openai', 'apiKeyEnv'], value: reference },
+        { op: 'set', path: ['providers', 'openai', 'baseURL'], value: 'https://proxy/v2' },
+      ],
       0,
     ])
   })

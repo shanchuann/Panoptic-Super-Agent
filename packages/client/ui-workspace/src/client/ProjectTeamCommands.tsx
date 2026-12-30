@@ -30,6 +30,9 @@ export function ProjectTeamCommands({ execute, members, parents, room, showAssig
   const [commandError, setCommandError] = useState<CommandError>()
   const [name, setName] = useState('')
   const [role, setRole] = useState('')
+  const [taskTitle, setTaskTitle] = useState('')
+  const [taskDescription, setTaskDescription] = useState('')
+  const [taskAcceptance, setTaskAcceptance] = useState('')
   const [pending, setPending] = useState(false)
   const [confirmation, setConfirmation] = useState<Create>()
   const [acknowledged, setAcknowledged] = useState(false)
@@ -42,6 +45,9 @@ export function ProjectTeamCommands({ execute, members, parents, room, showAssig
     setCommandError(undefined)
     setName('')
     setRole('')
+    setTaskTitle('')
+    setTaskDescription('')
+    setTaskAcceptance('')
     setAction(value)
   }
   const submit = async (command: ProjectTeamCommand): Promise<void> => {
@@ -149,11 +155,20 @@ export function ProjectTeamCommands({ execute, members, parents, room, showAssig
             { value: 'danger-full-access', label: t('workbenchFullAccess') },
           ]} />}
         </> : <>
+          <div className={css.notice}>
+            <span>{t('workbenchTaskTemplates')}</span>
+            {(['review', 'report', 'verify'] as const).map(key => <Button key={key} type="button" size="sm" variant="outline"
+              onClick={() => {
+                setTaskTitle(t(`workbenchTemplate.${key}.title`))
+                setTaskDescription(t(`workbenchTemplate.${key}.description`))
+                setTaskAcceptance(t(`workbenchTemplate.${key}.acceptance`))
+              }}>{t(`workbenchTemplate.${key}.title`)}</Button>)}
+          </div>
           <ProjectSelect name="parent" label={t('workbenchParentTask')} options={parents.map(parent => ({ value: parent.id, label: parent.title }))} />
           <ProjectSelect name="member" label={t('workbenchAssignee')} options={teammates.map(item => ({ value: item.id, label: item.name }))} />
-          <label>{t('workbenchTaskTitle')}<Input name="title" required maxLength={200} /></label>
-          <label>{t('workbenchTaskDescription')}<Textarea name="description" required maxLength={16_384} /></label>
-          <label>{t('workbenchTaskAcceptance')}<Input name="acceptance" maxLength={600} /></label>
+          <label>{t('workbenchTaskTitle')}<Input name="title" value={taskTitle} onChange={(event) => { setTaskTitle(event.target.value) }} required maxLength={200} /></label>
+          <label>{t('workbenchTaskDescription')}<Textarea name="description" value={taskDescription} onChange={(event) => { setTaskDescription(event.target.value) }} required maxLength={16_384} /></label>
+          <label>{t('workbenchTaskAcceptance')}<Input name="acceptance" value={taskAcceptance} onChange={(event) => { setTaskAcceptance(event.target.value) }} maxLength={600} /></label>
         </>}
         {commandError !== undefined && <p role="alert" className={css.notice}>{t(commandError)}</p>}
         {action === 'remove-member' && <Button type="button" variant="outline" onClick={dismiss}>{t('accountCancel')}</Button>}

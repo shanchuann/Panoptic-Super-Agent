@@ -16,21 +16,27 @@ type Reason = {
   key: 'inboxReason.run'
   status: RunStatus
 } | {
-  key: 'inboxReason.review' | 'inboxReason.blocked' | 'inboxReason.waiting' | 'inboxReason.verifying' | 'inboxReason.interrupted' | 'inboxReason.judgment'
+  key: 'inboxReason.transfer'
+} | {
+  key: 'inboxReason.delivery'
+  version: number
+  status: BoardCard['artifacts'][number]['status']
+} | {
+  key: 'inboxReason.planDeclined' | 'inboxReason.review' | 'inboxReason.blocked' | 'inboxReason.waiting' | 'inboxReason.verifying' | 'inboxReason.interrupted' | 'inboxReason.judgment'
 }
 type Review = WorkspaceProjectGraph['pending'][number]
 
-/** A ledger operation or task requiring the reader's attention. */
+/** A refused plan, ledger operation or task requiring the reader's attention. */
 export interface InboxItem {
   readonly id: string
   readonly category: Category
-  readonly title: string
+  readonly title: string | { key: 'planDeclined' | 'dataImportReceipt' | 'dataRemovalReceipt' }
   readonly reason: Reason
   readonly reasonDetail?: string
   readonly target?: string
   readonly updatedAt?: number
   readonly taskId?: TaskId
-  readonly action: 'inboxOpenConversation' | 'inboxOpenTask'
+  readonly action: 'inboxOpenConversation' | 'inboxOpenTask' | 'dataTitle'
 }
 
 const recoveryLabels = {
@@ -57,7 +63,7 @@ const taskCategories: Partial<Record<BoardCard['task']['status'], 'blocked' | 'w
 function findTaskItem(card: BoardCard): InboxItem | undefined {
   const { task, latestRun } = card
   const judgment = task.status === 'waiting_input' && task.routing?.kind === 'clarify' && !task.routing.decision
-  if (judgment && task.routing?.deferred) return
+  if (judgment && task.routing.deferred) return
   const category = judgment ? 'judgment' : task.status === 'failed' ? 'interrupted' : taskCategories[task.status]
   if (category === undefined) return undefined
   const missing = task.missing?.join(' · ')
@@ -95,6 +101,27 @@ export function buildProjectInbox(
       ...(target === undefined ? {} : { target }),
       ...(startedAt === undefined ? {} : { updatedAt: startedAt }),
       ...(reason === undefined ? {} : { reasonDetail: reason }),
+    })
+  }
+  for (const file of graph?.artifacts ?? []) {
+    if (!file.deliveryPending || !file.taskId || !board.byTask.has(file.taskId)) continue
+    groups.review.push({
+      id: 'delivery-' + file.id, category: 'review', title: file.path, taskId: file.taskId,
+      reason: { key: 'inboxReason.delivery', version: file.version, status: file.status }, action: 'inboxOpenTask',
+    })
+  }
+  if (graph?.historyReview) {
+    const { action, at } = graph.historyReview
+    groups.review.push({
+      id: 'history-review', category: 'review', updatedAt: at,
+      title: { key: action === 'import' ? 'dataImportReceipt' : 'dataRemovalReceipt' },
+      reason: { key: 'inboxReason.transfer' }, action: 'dataTitle',
+    })
+  }
+  if (graph?.planDeclined) {
+    groups.blocked.push({
+      id: 'plan-declined', category: 'blocked', title: { key: 'planDeclined' },
+      reason: { key: 'inboxReason.planDeclined' }, action: 'inboxOpenConversation',
     })
   }
   for (const card of board.byTask.values()) {

@@ -22,7 +22,9 @@ export function ProjectSelect({ name, label, options, value, initial, onChange }
     <Select value={selected} onValueChange={(next) => { setLocal(next); onChange?.(next) }}
       disabled={!options.length} className={css.picker ?? ''}>
       <SelectTrigger label={label}><SelectValue placeholder={label} /></SelectTrigger>
-      <SelectContent>{options.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+      <SelectContent label={label}>
+        {options.map(item => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}
+      </SelectContent>
     </Select>
     {name !== undefined && <input type="hidden" name={name} value={selected} />}
   </div>

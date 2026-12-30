@@ -2,9 +2,10 @@
 import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore } from '@deepseek-ai/dsh-client-ui-slots'
 // The client module declares the conversation.composer SlotMap entry required by PropsRuntime.
 import type { ToolCallId } from '@deepseek-ai/dsh-llm/brand'
+import type { RemoteEventId } from '@deepseek-ai/dsh-typert-protocol'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type {
-  AskUserQuestionAnswer, AskUserQuestionAnswerItem, AskUserQuestionItem, UserQuestionState,
+  AskUserQuestionAnswer, AskUserQuestionAnswerItem, AskUserQuestionIntent, AskUserQuestionItem, UserQuestionState,
 } from '@deepseek-ai/dsh-user-questions/types'
 import type { createQuestionDraftStore } from '../draft-store.ts'
 
@@ -60,6 +61,8 @@ export interface PlanReview {
   plan: string
   /** Logged tool invocation used to reopen this plan. */
   callId?: ToolCallId
+  /** Optional heading for a project proposal. The question owns the answer options. */
+  project?: NonNullable<Extract<AskUserQuestionIntent, { kind: 'plan-review' }>['project']>
   /** The option that approves the plan. */
   approve: QuestionOption
   /** The option that declines it; absent when the asker offered no other option. */
@@ -94,6 +97,7 @@ export function planReviewOf(questions: readonly QuestionItem[]): PlanReview | u
     id: question.id,
     question: question.question,
     plan: question.detail,
+    ...(intent.project === undefined ? {} : { project: intent.project }),
     ...(intent.callId === undefined ? {} : { callId: intent.callId }),
     approve,
     ...(decline === undefined ? {} : { decline }),
@@ -271,6 +275,7 @@ export class PendingQuestion {
    * @param callId - tool call identity when the Host named one.
    * @param siblings - keys of every card currently registered for the Session, for draft pruning.
    * @param review - recorded answers of a settled call, making this a read-only card.
+   * @param eventId - Pending Host event for a blocking request without a tool-call identity.
    */
   constructor(
     sessionId: SessionId,
@@ -278,6 +283,7 @@ export class PendingQuestion {
     callId?: ToolCallId,
     siblings?: () => readonly string[],
     review?: readonly AskUserQuestionAnswerItem[],
+    eventId?: RemoteEventId,
   ) {
     this.sessionId = sessionId
     this.questions = questions
@@ -286,10 +292,12 @@ export class PendingQuestion {
     this.review = review
     this.dismissal = callId === undefined ? 'cancel' : 'hide'
     this.#siblings = siblings
-    if (callId === undefined) nextQuestionKey += 1
-    this.key = callId === undefined
-      ? `question:${unnamedQuestionPrefix}:${String(nextQuestionKey)}`
-      : PendingQuestion.keyOf(sessionId, callId)
+    if (callId !== undefined) this.key = PendingQuestion.keyOf(sessionId, callId)
+    else if (eventId !== undefined) this.key = `request:${String(sessionId)}:${eventId}`
+    else {
+      nextQuestionKey += 1
+      this.key = `question:${unnamedQuestionPrefix}:${String(nextQuestionKey)}`
+    }
     this.#snapshot = this.createSnapshot()
   }
 

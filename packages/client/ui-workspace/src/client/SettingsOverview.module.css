@@ -26,11 +26,17 @@
   border-radius: var(--dsw-radius-md);
   cursor: pointer;
 }
-.usageCard button[aria-pressed]:is(:hover, :focus-visible) {
+@media (hover: hover) {
+  .usageCard button[aria-pressed]:hover {
+    color: var(--dsw-alias-label-primary);
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+.usageCard button[aria-pressed]:focus-visible {
   color: var(--dsw-alias-label-primary);
   background: var(--dsw-alias-interactive-bg-hover);
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color);
 }
-.usageCard button[aria-pressed]:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); }
 .usageCard .secondary { overflow-wrap: anywhere; }
 .overview > .balances { margin-block-start: 8px; }
 .overview > h2, .sectionHeading > h2 { margin: 0; font-size: 18px; font-weight: 650; }

@@ -4,9 +4,13 @@ kind: "package-reference"
 ---
 # Workspace Controller
 
+Only the local project owner can register or disconnect a local adapter, send it text, authorize a review between two idle CLI agents or forward a previous response for review. The browser supplies an address or message ID and cannot choose an executable.
+
 English | [中文](README.zh.md)
 
 The project graph lists review rounds newest first. Task cards receive the latest verdict and its freshness. Author attempts exclude review children, whose counts and usage stay with the report.
+
+The owner graph reports `planDeclined` only while the current refusal blocks execution. Opening the conversation from that notice neither restores a proposal nor changes a decision.
 
 ## Summary
 
@@ -23,6 +27,10 @@ The project graph lists review rounds newest first. Task cards receive the lates
 
 <a id="use-this-package"></a>
 ## Use this package
+
+When a follow stream reports a terminal error, call `ctx.workspaces.retryList()` to request one new baseline. Calls during normal operation, recovery, or disposal do nothing. An access denial immediately hides rows, archived Sessions, and pins. A delayed command reply cannot reintroduce a row from before that denial. Only a newly accepted baseline can restore list access.
+
+`WorkspaceController.delete` reports failed removal through `WorkspaceDeleteError.rpcError`. A `workspace/session-active` refusal lists the activity the owner must stop before retrying. The request grants no permission to stop another Session.
 
 `projectGraph` includes task routing evidence, owner decisions and Run step counts when present. Worker receipts retain their own session identity and cannot address primary conversation events.
 
@@ -51,6 +59,10 @@ Documents lookup holds the registry mutation queue, so other Workspace mutations
 -----
 
 `projectGraph` is an owner-only read of project state. With durable tasks it includes their state and run references, attempt statuses, and relative artifact versions. A project without durable tasks keeps the same response fields as before. Imported Session receipts are retained in the project record and are never presented as jump targets in the new conversation.
+
+For eligible text reports, `deliveryReadSeq` identifies the task inspection. `deliveryPending` identifies the latest owner decision that still needs a receipt check. Both fields come from the current project. Neither field grants permission to write or send files.
+
+The owner can open the project data panel from an outstanding history receipt in the inbox. The graph exposes the status needed for review. Only the project transfer service reads the archived text.
 
 `teamCommand` lets the project owner create a member, assign a child task, or send a message. It resolves the project’s primary Session and delegates to the Workbench provider. Rejected requests against a known project leave a project audit record. An explicit child acceptance criterion is saved on the project task and included in the assignment notice. If omitted, the project task inherits its parent’s criteria. A failed assignment can leave a pending task, and a failed notice can leave an assigned task with an unconfirmed delivery.
 

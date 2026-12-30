@@ -109,7 +109,7 @@ export function isChangesEvent(value: unknown): value is { turn: number } {
  * @returns document-relative summary route.
  */
 export function changesSummaryUrl(sessionId: SessionId, seq: number): string {
-  return `${CHANGED_FILES_ROUTE}?${new URLSearchParams({ sessionId, seq: String(seq) })}`
+  return `${CHANGED_FILES_ROUTE}?${new URLSearchParams({ optional: '1', sessionId, seq: String(seq) })}`
 }
 
 /**

@@ -21,6 +21,22 @@
 
 运行命令时所在的目录将作为默认 workspace 根目录。`web`、`headless`、`sdk`、`sdk-minimal` 和 `acp` profile 在首次使用时会从随附模板自动初始化。使用 `--from-default-profile` 可以基于这些模板之一，在非内置名称处创建或重置其他 profile；通过 `pcs plugin` 则可以初始化一个以 base 为基础的 profile。`desktop` 名称保留给 Electron 持有的 profile，因此 CLI（命令行界面）会拒绝针对它的启动和配置 dump 请求。npm CLI 也会拒绝其插件管理请求；[Desktop 内置命令](../desktop/README.zh.md#bundled-command-runtime)可以使用该安装的运行时管理已初始化的 Desktop profile。
 
+先关闭使用同一数据目录的全部 PCS 进程。运行 `pcs --data inspect`，然后用 `pcs --data backup <新目录>` 备份到 `PCS_HOME` 外。用 `pcs --data verify <快照>` 核对摘要，把原摘要单独保存。快照包含本地各代会话、工作区、项目记录、显式记忆及受支持的附件，也可能含有私密历史和已移除项目保留的日志。请像保护原件一样保护快照。工作文件单独保管。快照排除配置、凭据库和设置库。自定义存储路径需另行备份。建议分开保留已核验的升级前副本和最近一次可用备份，直至新版验证和恢复演练都完成。PCS 不会自动清理这些副本。
+
+用同一版本运行 `pcs --data restore <快照> <新数据目录>`，选择当前数据目录和快照目录以外、尚不存在的位置。将 `PCS_HOME` 指向新目录，运行 `pcs web`。PCS 会拒绝在快照及其 `data` 子目录中启动。重新配置已授权的模型引用。核对项目路径、收件箱和最后一次保存结果后再允许新写入。恢复会沿用原工作目录路径。摘要仅能核对字节一致性，快照来源和新版兼容性需要另行确认。
+
+关闭 PCS 后，用 `pcs --data diagnose <新文件>` 把诊断写到数据目录外。JSON 文件包含版本、平台、计数和固定的恢复建议，不含路径、名称、消息正文、凭据或文件摘要。非零退出表示检查未通过。恢复中断时请勿启动未完成的副本，另选新目录恢复已校验的备份。
+
+`ready` 仅表示扫描完成。请查看 `projectHistory` 中的历史故障，其中包括已解决的故障。先在收件箱核实当前状态。结果不明的操作切勿重复执行。统计涵盖已记录的模型请求失败、测试失败和拒绝、Worker 工具请求被拒、计划拒批、运行超限和中断、待核对操作以及写入失败。缺少回执时无法断定操作是否执行。`no-project-data` 表示未找到支持的项目文档。
+
+预演成功时，`storage` 汇总工作区、项目、审计、产物和记忆的数量。核对 `facts` 和 `excerpts` 是否一致。来源缺失或记录不兼容时停止预演，不输出记录内容。
+
+`pcs --data preflight <snapshot>` 校验快照并读取项目记录和会话各代文件，源数据保持原状。默认按 Web 的存储配置核对，不读取个人配置。未压缩来源需指定 `--session-compression none`，并在恢复副本上使用 `pcs web --patch examples/session-jsonl.yml`。编码、主会话目录不匹配或记录不可读时停止升级。Windows Web 包的备份还会注明构建清单。恢复时使用同一构建。
+
+扫描读取 v1 项目 JSON 单文件或逐条存储中的诊断字段。每份文档的诊断上限是 16 MiB。混用两种布局、版本不兼容、诊断字段损坏或文档超限时，扫描停止且不保留部分计数。流式备份独立运行。请保持原目录关闭，在匹配的版本中核查副本。
+
+在 Windows Web 包中运行 `pcs --data check-install`，将清单摘要与单独留存的值比较。每次自检重新读取安装文件，核对声明的启动入口和必备恢复材料，用已校验的内容解析依赖和通告记录。补充通告要注明来源，所属包的路径、文件摘要和复核状态必须一致。用 `pcs --data example <new-directory>` 创建本机练习，用 `pcs --data check-example <directory>` 核对两份 CSV 输入。核对过程不会执行项目代码。
+
 ## 应用参数
 
 启动器只解析自身的 flag，并将其后的所有内容交给已启动的 profile；注入该 profile 的任意应用插件都可以解析这份共享的不可变快照（[`dsh-cmdline`](../../packages/boot/cmdline/README.zh.md)）。启动器无法识别的第一个 token 标志着应用参数的开始：
@@ -56,6 +72,8 @@ profile 目录包含一个 `package.json`，其中记录树外插件依赖，以
 `config/examples/` 交付 GitHub 评审 webhook、记忆 MCP 服务器与运行时 Cordis 工具的可选覆盖层。它们绝不属于默认 profile；设置与安全说明由[用户指南](../../docs/user/guide/index.zh.md)和[开发实战指南](../../docs/user/develop/practice/index.zh.md)负责。
 
 ## 开发
+
+ACP 配置测试直接使用[共享补丁](../../snapshots/acp/escalation-approved/cordis.yml)，无需 Windows 检出支持符号链接。配置检查按 CLI 的测试依赖核对补丁中的插件。
 
 生产运行需要已构建的包与前端产物。请在仓库根目录单独运行 `pnpm run build`，然后使用 `pnpm pcs <args...>` 运行 TypeScript 入口并转发所有参数；模块解析约定以[源码执行参考](reference/README.zh.md#source-execution)为准。
 

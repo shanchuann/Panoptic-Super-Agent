@@ -1,6 +1,7 @@
 /** Workspace-specific adapter for the Gateway-owned snapshot stream lifecycle. */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import {
   RemoteSnapshotStream,
   RemoteStreamCarrierError,
@@ -15,7 +16,7 @@ export { ClientWorkspaceModel } from './model.ts'
 export type {
   WorkspaceFollowSink, WorkspaceListPhase, WorkspaceRemote, WorkspaceSnapshot,
 } from './model.ts'
-export { WorkspaceArchiveError, WorkspaceController, WorkspaceCreateError } from './service.ts'
+export { WorkspaceArchiveError, WorkspaceController, WorkspaceCreateError, WorkspaceDeleteError } from './service.ts'
 export type { IWorkspaces, WorkspaceSource } from './service.ts'
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, WorkspaceId,
@@ -46,15 +47,31 @@ export const inject = ['remote', 'remote.workspace']
  */
 export function apply(ctx: Context): void {
   const model = new ClientWorkspaceModel(ctx.remote.workspace)
-  new WorkspaceController(ctx, model)
-  const control = createWorkspaceStateStream(ctx.remote, {
+  const create = () => createWorkspaceStateStream(ctx.remote, {
     accept: model,
     carrierFailed: () => { model.handleCarrierFailure() },
     failed: (error) => { model.handleStreamFailure(error) },
   })
+  let control: WorkspaceStateStream | undefined = create()
+  new WorkspaceController(ctx, model, () => {
+    const failed = control
+    if (!failed || model.getSnapshot().state !== 'error') return
+    model.handleCarrierFailure()
+    void failed.dispose().then(() => {
+      if (control !== failed) return
+      control = create()
+      control.start()
+    }).catch(() => {
+      if (control === failed) model.handleStreamFailure(new RemoteError('gateway/internal', 'Workspace list retry failed', {}))
+    })
+  })
   control.start()
   ctx.effect(
-    () => async () => { await control.dispose() },
+    () => async () => {
+      const active = control
+      control = undefined
+      await active?.dispose()
+    },
     'workspace-controller.client.control',
   )
 }

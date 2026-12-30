@@ -35,6 +35,8 @@ kind: "package-bundle"
 
 PCS 把[项目记忆](../../workspace/memory/README.zh.md)存入应用主目录的 `storages/memory.sqlite`。数据库与记忆服务等待 `webStartup` 就绪，查看帮助和输入无效参数时都不会打开数据库。`memory` 配置启用显式操作，自动注入由 `inject` 单独控制，默认关闭。其他存储域沿用各自的后端。
 
+`prepareWebStoragePreview` 仅读取调用方已经核对的存储清单，检查工作区登记、项目引用、导入历史和记忆归属。每个会话解码后提交一次，所有代核对后再获取最终计数。已保存的项目主会话必须匹配工作区目录，不能是子智能体会话。带有效证据的项目缺少主会话日志或用户摘录不符时停止迁移。
+
 PCS 的标准 Web 配置加载团队组合包和 `workbench.patch.yml`。可以从工作区左栏打开协作工作台，也可以在主输入框的 `@` 菜单中选择「自动分发」。启动前设置 `PCS_COLLABORATION=0` 可停用自动加载。手动安装的组合包仍按原有配置生效。
 
 ### 启动 Web GUI

@@ -323,6 +323,22 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns Session commands, cold reads, durable-event following, live control state, model catalogs, workspace opening, and Agent activation policy.',
   },
   {
+    key: 'projectSide',
+    pkg: 'api-session-controller',
+    title: 'Optional project question controller',
+    mode: 'core',
+    consumers: ['client-ui-workspace'],
+    note: 'Answers local owner questions from a frozen project snapshot and sends only confirmed notes to the primary Session.',
+  },
+  {
+    key: 'projectTransfer',
+    pkg: 'api-session-controller',
+    title: 'Local project data Remote controller',
+    mode: 'core',
+    consumers: ['client-ui-workspace'],
+    note: 'Restricts history transfer, project memory controls and usage summaries to the authorized local owner.',
+  },
+  {
     key: 'sessionFileReferences',
     pkg: 'api-session-controller',
     title: 'Session-addressed file-reference Remote adapter',
@@ -487,8 +503,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'otel',
     title: 'Shared OTel reporting channels',
     mode: 'service',
-    consumers: ['host-product-telemetry-otel', 'session-telemetry-otel'],
-    note: 'Product analytics and Session feedback adapters create independent reporting channels through one injected service.',
+    consumers: ['host-product-telemetry-otel', 'session-telemetry-otel', 'project-observability'],
+    note: 'Product analytics, Session feedback, and project tracing adapters create independent reporting channels through one injected service.',
+  },
+  {
+    key: 'projectObservability',
+    pkg: 'project-observability',
+    title: 'Project trace reporter',
+    mode: 'service',
+    note: 'Opt-in adapter that exports redacted project, Run, tool, verification, and audit spans over one OTel trace channel; disabled by default.',
   },
   {
     key: 'productTelemetry',
@@ -1136,7 +1159,7 @@ type CallSiteIndex = Map<ts.SignatureDeclaration | ts.JSDocSignature, ts.CallExp
  * must appear here — the prefilter drops non-members before any branch runs,
  * so a branch for an unlisted name is silently dead.
  */
-const EVENT_API_METHODS = new Set(['on', 'once', 'emit', 'parallel', 'serial', 'waterfall', 'dispatch'])
+const EVENT_API_METHODS = new Set(['on', 'once', 'emit', 'parallel', 'serial', 'waterfall', 'bail', 'dispatch'])
 
 /**
  * Collect event dispatch/listener relations from real cross-file receiver types.
@@ -1294,7 +1317,8 @@ export class EventRelationCollector {
             const eventNames = this.eventNamesFromCall(node, receiverKind)
             if (method === 'on' || method === 'once') {
               for (const event of eventNames) this.ensure(event).listeners.add(source.pkg)
-            } else if (method === 'emit' || method === 'parallel' || method === 'serial' || method === 'waterfall') {
+            } else if (method === 'emit' || method === 'parallel' || method === 'serial' || method === 'waterfall'
+              || method === 'bail') {
               for (const event of eventNames) this.addDispatcher(event, source.pkg, method)
             }
           }
