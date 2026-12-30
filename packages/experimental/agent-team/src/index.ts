@@ -291,6 +291,13 @@ export class TeamService extends Service {
         })
         return { kind: 'room-updated' }
       }
+      if (request.kind === 'share-file' || request.kind === 'unshare-file') {
+        await this.journal.transact(leadId, async () => {
+          lifetime.throwIfAborted()
+          await projects.recordRoomAction(workspaceId, audit, request, request.artifactId)
+        })
+        return { kind: 'room-updated' }
+      }
       if (request.kind === 'create-member' || request.kind === 'accept-invite') {
         if (this.ctx.subagents.getProvider(this.config.workbenchMemberProvider)?.prepareContinuable === undefined) {
           throw new TeamError('The workbench member provider must support native continuation', 'TEAM_INVALID_CONFIG')
@@ -387,6 +394,7 @@ export class TeamService extends Service {
       this.requireFullAccessPreset().set(agent.session, preset)
       return
     }
+    // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
     const ownEvents = agent.session.snapshotEvents()
     const { sandboxMode } = captureDelegatedPolicyOverrides(agent)
     const policy = ownEvents.findLast(event => event.type === 'approval/policy' && agent.session.isOwnSeq(event.seq))

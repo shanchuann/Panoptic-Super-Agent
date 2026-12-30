@@ -13,6 +13,7 @@ import {
 import { ArtifactList, TaskDetailDialog } from './ProjectTaskDetails.tsx'
 import type { BoardCard } from './project-board.ts'
 import { ProjectRoomMessages } from './ProjectRoomMessages.tsx'
+import { ProjectRoomFiles } from './ProjectRoomFiles.tsx'
 import { ProjectTeamCommands } from './ProjectTeamCommands.tsx'
 import { ProjectToolbar } from './ProjectToolbar.tsx'
 import type { ProjectView, WorkbenchTab } from './stores.ts'
@@ -297,6 +298,11 @@ export function ProjectWorkbench({
     return identities
   }, [projection.members, room?.formerNames])
   const tasks = useMemo(() => new Map(projection.tasks.map(item => [item.id, item.title])), [projection.tasks])
+  const roomArtifacts = useMemo(() => {
+    const unique = new Map<string, NonNullable<WorkspaceProjectGraph['artifacts']>[number]>()
+    for (const card of projectCards.values()) for (const artifact of card.artifacts) unique.set(artifact.id, artifact)
+    return [...unique.values()]
+  }, [projectCards])
   const activeMember = members.has(member) ? member : ''
   const completedTasks = teamTasks.filter(item => item.status === 'completed').length
   const selectedTask = teamTasks.find(task => task.id === taskId)
@@ -456,6 +462,8 @@ export function ProjectWorkbench({
             {permissionFailed && <p role="alert">{t('workbenchPermissionFailed')}</p>}
           </div>}
           {history !== undefined || view === 'lead' ? transcript : <>
+            {room !== undefined && <ProjectRoomFiles files={room.sharedFiles} artifacts={roomArtifacts}
+              {...execute && { execute }} t={t} />}
             <ProjectRoomMessages room={room} messages={messages} roster={roster} t={t} ready={read.status === 'ready'}
               {...lead && { lead: lead.id }} {...execute && { execute }} />
             {projection.members.filter(item => item.phase === 'running').map(item =>

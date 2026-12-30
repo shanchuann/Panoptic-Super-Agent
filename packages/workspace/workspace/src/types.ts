@@ -77,6 +77,16 @@ export interface ProjectRoomView {
   readonly removed: readonly SessionId[]
   /** Historical labels for delivered messages, never navigation or delivery targets. */
   readonly formerNames: Readonly<Record<string, string>>
+  /** Project artifacts currently shared into this room, pinned to their recorded version. */
+  readonly sharedFiles: readonly {
+    readonly position: number
+    readonly artifactId: ProjectArtifactId
+    readonly path: string
+    readonly version: number
+    readonly sha256: string
+    readonly bytes?: number
+    readonly status: ProjectArtifactStatus
+  }[]
 }
 
 /** Project owner actions supported by the collaboration workbench. */
@@ -106,6 +116,8 @@ export type ProjectTeamCommand =
   | { readonly kind: 'reply-message'; readonly leadId: SessionId; readonly seq: number; readonly text: string; readonly memberId?: SessionId }
   | { readonly kind: 'route-message'; readonly text: string }
   | { readonly kind: 'send-message'; readonly memberId: SessionId; readonly text: string }
+  | { readonly kind: 'share-file'; readonly artifactId: ProjectArtifactId }
+  | { readonly kind: 'unshare-file'; readonly artifactId: ProjectArtifactId }
 
 /** Outcome for a project-owner command. A pending task remains available on the board. */
 export type ProjectTeamCommandResult =

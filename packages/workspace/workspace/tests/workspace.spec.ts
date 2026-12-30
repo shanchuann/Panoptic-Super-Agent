@@ -1704,6 +1704,42 @@ describe('project tasks and runs', () => {
     expect(projects.teamPermission(id)).toBe('workspace-write')
   })
 
+  it('shares pinned project artifact versions in the room for the owner only', async () => {
+    const { registry, projects, workspace: { id }, primary } = await open('room-files')
+    await projects.plan(id, draft, 10, command)
+    const task = projects.listTasks(id)[0]!
+    const source = { ...command, sessionId: primary, turn: 3, step: 1 }
+    await projects.startRun(id, task.id, { executor: primary }, source)
+    const first = await projects.registerFileArtifact(id, { path: 'out/report.md', sha256: 'b'.repeat(64), bytes: 12, seq: 18 }, source)
+    const second = await projects.registerFileArtifact(id, { path: 'out/report.md', sha256: 'c'.repeat(64), bytes: 14, seq: 19 }, source)
+    const owner = { ...command, actor: 'local-owner', sessionId: primary }
+    await expect(projects.recordRoomAction(id, { ...owner, actor: 'member' }, { kind: 'share-file', artifactId: first.id }, first.id))
+      .rejects.toMatchObject({ reason: 'owner-required' })
+    await expect(projects.recordRoomAction(id, { ...owner, sessionId: SessionId('other') }, { kind: 'share-file', artifactId: first.id }, first.id))
+      .rejects.toMatchObject({ reason: 'owner-required' })
+    await projects.recordRoomAction(id, owner, { kind: 'share-file', artifactId: first.id }, first.id)
+    const shared = projects.roomView(id).sharedFiles
+    expect(shared).toHaveLength(1)
+    expect(shared[0]).toMatchObject({ artifactId: first.id, path: 'out/report.md', version: 1, sha256: 'b'.repeat(64), bytes: 12, status: 'draft' })
+    expect(typeof shared[0]?.position).toBe('number')
+    await expect(projects.recordRoomAction(id, owner, { kind: 'share-file', artifactId: first.id }, first.id))
+      .rejects.toMatchObject({ reason: 'file-already-shared' })
+    await projects.recordRoomAction(id, owner, { kind: 'share-file', artifactId: second.id }, second.id)
+    expect(projects.roomView(id).sharedFiles.map(file => [file.path, file.version])).toEqual([['out/report.md', 1], ['out/report.md', 2]])
+    await projects.recordRoomAction(id, owner, { kind: 'unshare-file', artifactId: first.id }, first.id)
+    expect(projects.roomView(id).sharedFiles.map(file => file.version)).toEqual([2])
+    await expect(projects.recordRoomAction(id, owner, { kind: 'unshare-file', artifactId: first.id }, first.id))
+      .rejects.toMatchObject({ reason: 'room-item-unavailable' })
+    const archive = projects.exportProject(id)!
+    expect(archive.audit.filter(row => row.action.startsWith('team-command.'))).toMatchObject([
+      { action: 'team-command.share-file' }, { action: 'team-command.share-file' }, { action: 'team-command.unshare-file' },
+    ])
+    const copy = await registry.create(await makeDir('room-files-copy'))
+    await projects.importProject(copy.id, archive)
+    expect(projects.readProject(copy.id)?.artifacts.map(item => [item.path, item.version])).toEqual([['out/report.md', 1], ['out/report.md', 2]])
+    expect(projects.roomView(copy.id).sharedFiles).toEqual([])
+  })
+
   it('requires a local owner confirmation and keeps imported Team permission records as history', async () => {
     const { registry, projects, workspace, primary } = await open('team-permissions')
     const id = workspace.id

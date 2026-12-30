@@ -13,6 +13,8 @@ Desktop product events use the optional [product analytics service](../product-a
 
 Task details open the latest automatic review in the BeUI accordion. Expand a round to inspect its recorded depth (Quick, Standard or Deep), evidence, impact, suggestions, usage and the frozen scope. The collaboration activity view shows each report once.
 
+The collaboration room lists project artifact versions shared by the room owner, with a picker for sharing another artifact and an unshare action per entry; shared entries reference the artifact library rather than copying bytes. The assign-task form offers workflow templates for review, report and verification that only prefill the task fields and do not grant write access or approvals. Role presets fill member names and role descriptions with the same rule.
+
 The inbox links a declined plan to the main conversation for revision. For a failed write, check the file and free space before retrying. If a fixed test requires full read-only isolation, use a host that can enforce it before requesting the test again. If a Worker refusal could not be saved, check the Session and project audit before retrying.
 
 ## Summary

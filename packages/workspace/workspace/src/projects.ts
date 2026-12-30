@@ -478,6 +478,17 @@ export class ProjectRegistry {
       if (!parsed.success) throw new ProjectCommandError('room', 'control', 'invalid-room-action')
       const value = parsed.data
       const view = roomView(current)
+      if (value.kind === 'share-file') {
+        if (!current.artifacts.some(item => item.id === value.artifactId)) {
+          throw new ProjectCommandError('room', value.kind, 'artifact-unavailable')
+        }
+        if (view.sharedFiles.some(item => item.artifactId === value.artifactId)) {
+          throw new ProjectCommandError('room', value.kind, 'file-already-shared')
+        }
+      }
+      if (value.kind === 'unshare-file' && !view.sharedFiles.some(item => item.artifactId === value.artifactId)) {
+        throw new ProjectCommandError('room', value.kind, 'room-item-unavailable')
+      }
       if (value.kind === 'invite-member' && view.invites.some(item => item.name === value.name)) {
         throw new ProjectCommandError('room', value.kind, 'duplicate-invite')
       }

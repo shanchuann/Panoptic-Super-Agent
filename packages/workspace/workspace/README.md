@@ -111,7 +111,7 @@ A one-shot decision belongs to one operation or one manual review. A reopened Ho
 
 A Team reassignment checks the replacement executor and the task’s remaining attempts before stopping the previous executor. Releasing or reassigning an open Team task after a Host interruption keeps its terminal Run and checkpoint in project history.
 
-The project audit binds each room action to the local owner and current Lead. `roomView` folds read positions, threads, open mentions, invitations and removals in audit order. Positions belong to one Lead. Archived actions stay historical after import or a Lead change. Replies cannot advance tasks or approve operations.
+The project audit binds each room action to the local owner and current Lead. `roomView` folds read positions, threads, open mentions, invitations, removals and shared files in audit order. Positions belong to one Lead. Archived actions stay historical after import or a Lead change. Replies cannot advance tasks or approve operations. A shared file pins an existing project artifact version; the room never copies file bytes, only the owner can share or unshare it, duplicate shares are refused, and unsharing leaves the artifact library unchanged.
 
 `recordModelEvent` saves a request or route change in the owning project audit. It records the model, provider, role, turn, step, attempt and outcome, plus elapsed time and returned token counts for requests. The stored fields exclude prompts and response text. A model deadline ends the Run without consuming another step.
 

@@ -214,6 +214,8 @@ export const roomAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('read-room'), seq: timestamp }),
   z.object({ kind: z.literal('reply-message'), seq: timestamp, text, excerpt: text, mention: roomName.optional() }),
   z.object({ kind: z.literal('mention'), member: roomName, text }),
+  z.object({ kind: z.literal('share-file'), artifactId }),
+  z.object({ kind: z.literal('unshare-file'), artifactId }),
 ])
 /** Transport results recorded by the Host without prompt text, headers or exception messages. */
 export const projectModelEvent = z.object({

@@ -12,6 +12,8 @@ export function roomView(record: ProjectRecord): ProjectRoomView {
   const mentions = new Map<number, ProjectRoomView['mentions'][number]>()
   const replies: ProjectRoomView['replies'][number][] = []
   const former = new Map<ProjectRoomView['removed'][number], string>()
+  const artifacts = new Map(record.artifacts.map(item => [item.id, item]))
+  const shared = new Map<ProjectRoomView['sharedFiles'][number]['artifactId'], ProjectRoomView['sharedFiles'][number]>()
   let readThrough = -1
   record.audit.forEach(({ room, actor, at, sessionId }, position) => {
     if (!room || actor !== 'local-owner' || sessionId !== record.sessionId) return
@@ -40,8 +42,18 @@ export function roomView(record: ProjectRecord): ProjectRoomView {
           ...(room.mention === undefined ? {} : { mention: room.mention }) })
         if (room.mention) mentions.set(position, { position, at, member: room.mention, text: room.text })
         break
+      case 'share-file': {
+        const artifact = artifacts.get(room.artifactId)
+        if (artifact) shared.set(artifact.id, { position, artifactId: artifact.id, path: artifact.path,
+          version: artifact.version, sha256: artifact.sha256, ...(artifact.bytes === undefined ? {} : { bytes: artifact.bytes }),
+          status: artifact.status })
+        break
+      }
+      case 'unshare-file':
+        shared.delete(room.artifactId)
+        break
     }
   })
   return { leadId: record.sessionId, readThrough, invites: [...invites.values()], replies, mentions: [...mentions.values()],
-    removed: [...former.keys()], formerNames: Object.fromEntries(former) }
+    removed: [...former.keys()], formerNames: Object.fromEntries(former), sharedFiles: [...shared.values()] }
 }

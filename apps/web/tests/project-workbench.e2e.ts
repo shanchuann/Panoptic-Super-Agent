@@ -1558,3 +1558,31 @@ it('stops a member Run and its promoted Node process tree', async () => {
     }
   }
 }, 120_000)
+
+it('shares and unshares a pinned project artifact through the room command', async () => {
+  const host = await launchWebScaffold(workbenchOptions)
+  onTestFinished(() => host.close())
+  const workspace = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Room file')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId: workspace.id, projectConversation: true })
+  const projects = host.ctx.workspaceRegistry.projects
+  const owner = { actor: sessionId, commandId: 'room-file-plan', correlationId: sessionId }
+  await projects.plan(workspace.id, { goal: 'Share the report', constraints: [], steps: [
+    { title: 'Write the report', acceptance: 'Keep the source intact' },
+    { title: 'Share the report', acceptance: 'Keep the pinned version visible' },
+  ] }, 1, owner)
+  const task = projects.listTasks(workspace.id)[0]!
+  const source = { ...owner, sessionId, turn: 3, step: 1 }
+  await projects.startRun(workspace.id, task.id, { executor: sessionId }, source)
+  const artifact = await projects.registerFileArtifact(workspace.id, { path: 'out/report.md', sha256: 'a'.repeat(64), bytes: 12, seq: 5 }, source)
+  const post = (kind: 'share-file' | 'unshare-file') =>
+    host.ctx.workspaceController.teamCommand({ workspaceId: workspace.id, command: { kind, artifactId: artifact.id } },
+      AbortSignal.timeout(10_000))
+  await expect(post('share-file')).resolves.toEqual({ kind: 'room-updated' })
+  expect(projects.roomView(workspace.id).sharedFiles).toMatchObject([{
+    artifactId: artifact.id, path: 'out/report.md', version: 1, bytes: 12, status: 'draft',
+  }])
+  await expect(post('share-file')).resolves.toEqual({ kind: 'rejected', reason: 'file-already-shared' })
+  await expect(post('unshare-file')).resolves.toEqual({ kind: 'room-updated' })
+  expect(projects.roomView(workspace.id).sharedFiles).toEqual([])
+  await expect(post('unshare-file')).resolves.toEqual({ kind: 'rejected', reason: 'room-item-unavailable' })
+})
