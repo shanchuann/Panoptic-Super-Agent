@@ -4,6 +4,8 @@ kind: "package-reference"
 ---
 # Session Controller
 
+The local owner can read connected clients and the latest 200 bus events through workbenchRecords. The project Session does not store their prompts or context handles.
+
 English | [中文](README.zh.md)
 
 Desktop analytics follows the [product collection policy](../../client/product-analytics/README.md), including its launch-time switch. Web usage is excluded.

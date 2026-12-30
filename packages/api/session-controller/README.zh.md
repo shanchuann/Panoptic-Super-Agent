@@ -4,6 +4,8 @@ kind: "package-reference"
 ---
 # Session Controller
 
+本地所有者通过 workbenchRecords 查看客户端和最近 200 条总线事件。项目会话不保存这些客户端的提示或上下文句柄。
+
 [English](README.md) | 中文
 
 桌面埋点遵循[产品采集策略](../../client/product-analytics/README.zh.md)及其启动时开关，不包含 Web 使用情况。

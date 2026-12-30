@@ -2364,10 +2364,10 @@ export interface ReconnectConfig {
 
 - `inject`: `storageDomain` · `workspaceRegistry`
 - `refs`: `z` (`zod`)
-- `source`: [`packages/workspace/memory/src/index.ts:46`](../packages/workspace/memory/src/index.ts)
+- `source`: [`packages/workspace/memory/src/index.ts:124`](../packages/workspace/memory/src/index.ts)
 
 ```ts config-catalog
-/** Deployment controls for manual use and independently gated injection. */
+/** Deployment controls for manual use, weight policy and independently gated injection. */
 export type Config = z.input<typeof settings>
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-memory -->
@@ -2634,6 +2634,33 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-plugin-package-inventory-deepseek -->
+
+<!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-project-observability -->
+<a id="deepseek-aidsh-project-observability"></a>
+
+## `@deepseek-ai/dsh-project-observability`
+
+- `inject`: `otel` · `workspaceRegistry`
+- `refs`: [`TraceExporterOptions`](../packages/telemetry/otel/src/index.ts) · [`TraceProcessorOptions`](../packages/telemetry/otel/src/index.ts)
+- `source`: [`packages/workspace/project-observability/src/index.ts:30`](../packages/workspace/project-observability/src/index.ts)
+
+```ts config-catalog
+/** Deployment configuration for redacted project tracing. */
+export interface Config {
+  /** Defaults to false: false constructs no tracer, HTTP transport, or listeners. */
+  enabled?: boolean
+  /** Explicit SDK HTTP transport settings; url is required while enabled. No ambient credentials are read. */
+  exporter?: Omit<TraceExporterOptions, 'url'> & {
+    /** Full traces endpoint (for example `https://collector.example.com/v1/traces`). Validated at load when enabled. */
+    url?: string
+  }
+  /** Count-based batching over ended spans. */
+  processor?: TraceProcessorOptions
+  /** Maximum time spent awaiting the trace provider's complete shutdown path. */
+  shutdownTimeoutMillis?: number
+}
+```
+<!-- END GENERATED config-catalog:@deepseek-ai/dsh-project-observability -->
 
 <!-- BEGIN GENERATED config-catalog:@deepseek-ai/dsh-ptc-runtime-node -->
 <a id="deepseek-aidsh-ptc-runtime-node"></a>
@@ -4711,7 +4738,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `source`: [`packages/workspace/workspace/src/index.ts:184`](../packages/workspace/workspace/src/index.ts)
+- `source`: [`packages/workspace/workspace/src/index.ts:200`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for project attempts. */
@@ -4732,6 +4759,8 @@ export interface Config {
   readonly automaticCodeReview?: boolean
   /** Review depth used when a verification does not select Quick, Standard or Deep. Defaults to "standard". */
   readonly defaultReviewLevel?: ReviewLevel
+  /** Scan registered PCS adapters for expired leases every 5 seconds by default. */
+  readonly peerRecoveryIntervalMs?: number
 }
 
 /** Review depth recorded with one automatic code review round. */
