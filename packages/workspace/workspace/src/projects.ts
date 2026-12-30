@@ -9,7 +9,7 @@ import { defineDomain, domainTable, type KvTable } from '@deepseek-ai/dsh-storag
 import type { ProjectArtifactId, ProjectGoalId, ProjectReviewId, ProjectRunId, ProjectTaskId, ProjectTeamPermission, ProjectRoomView, WorkspaceId, WorkspaceProjectRecovery } from './types.ts'
 
 import {
-  ARTIFACT_EDGES, RUN_EDGES, STANDARD_REVIEW_LENSES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
+  ARTIFACT_EDGES, REVIEW_LEVEL_LENSES, RUN_EDGES, TASK_EDGES, ProjectCommandError, artifact as artifactSchema, auditEntry,
   codeReview as codeReviewSchema, codeReviewVerdict, decision, draftPlan, evidence, invalidDependencies, isActiveRun, operation,
   project, projectArchive, projectModelEvent, roomAction, routing, run as runSchema, sessionId as sessionIdSchema,
   sourceEvidence, task as taskSchema, text,
@@ -19,6 +19,7 @@ import type {
   ProjectCodeReview, ProjectCodeReviewInput, ProjectEvidence, ProjectGoal, ProjectPlan, ProjectPosition, ProjectRecord,
   ProjectRouting, ProjectRun,
   ProjectRunOutcome, ProjectTask, ProjectTaskInput, ProjectTaskTransition, ProjectToolReference,
+  ReviewLevel,
 } from './project-model.ts'
 
 import { roomView } from './project-room.ts'
@@ -178,6 +179,7 @@ interface RunLimits {
   readonly maxReviewRounds: number
   readonly maxReviewBytes: number
   readonly automaticCodeReview: boolean
+  readonly defaultReviewLevel: ReviewLevel
 }
 
 /** Owns project state, task attempts, and the primary Session identity of each registered Workspace. */
@@ -1535,6 +1537,9 @@ export class ProjectRegistry {
   /** Whether Worker file writes should enter the Standard automatic review gate. */
   get automaticCodeReview(): boolean { return this.limits.automaticCodeReview }
 
+  /** Review depth used when a verification does not select Quick, Standard or Deep. */
+  get defaultReviewLevel(): ReviewLevel { return this.limits.defaultReviewLevel }
+
   /**
    * Atomically audit selection and create at most one task for the owner request.
    * @param id - Project workspace.
@@ -2603,8 +2608,11 @@ function completeReview(input: ProjectCodeReviewInput, previous?: ProjectCodeRev
   if (digests.some((item, i) => item.path !== files[i] || (item.changed !== false && !inspected.includes(item.path)
     && !(incremental && previous.digests?.some(old => old.path === item.path && old.sha256 === item.sha256))))) return false
   const lenses = reviewers.filter(agent => agent.role === 'reviewer').map(agent => agent.lens)
+  const expected = REVIEW_LEVEL_LENSES[input.reviewLevel]
+  const planned = input.lenses
   return inspected.length === 0 ? reviewers.length === 0 && input.candidates.length === 0
-    : lenses.length === STANDARD_REVIEW_LENSES.length && STANDARD_REVIEW_LENSES.every(lens => lenses.includes(lens))
+    : lenses.length === expected.length && expected.every(lens => lenses.includes(lens))
+      && (planned === undefined || (planned.length === expected.length && expected.every(lens => planned.includes(lens))))
 }
 
 function reviewWrites(current: ProjectRecord, taskId: ProjectTaskId) {

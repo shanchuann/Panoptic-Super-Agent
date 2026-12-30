@@ -19,6 +19,7 @@ export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import { ProjectRegistry } from './projects.ts'
+import { REVIEW_LEVELS, type ReviewLevel } from './project-model.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 import { registeredAgents } from './peer-adapters.ts'
 import type { LocalRoomAgent, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
@@ -34,8 +35,11 @@ export { routeTask, skills, type Skill } from './roles.ts'
 export { ProjectCommandError } from './project-model.ts'
 export { artifactSources, decodeHistory, type ProjectHistory, type ProjectHistoryLimits } from './project-history.ts'
 export { displayableArtifact, sensitiveProjectContent } from './project-content.ts'
-export { codeReviewVerdict, rankCodeReviewFindings, STANDARD_REVIEW_LENSES } from './project-model.ts'
-export type { ProjectReviewCandidate, ProjectReviewFinding } from './project-model.ts'
+export {
+  codeReviewVerdict, DEEP_REVIEW_LENSES, QUICK_REVIEW_LENSES, rankCodeReviewFindings, REVIEW_LEVEL_LENSES,
+  REVIEW_LEVELS, STANDARD_REVIEW_LENSES,
+} from './project-model.ts'
+export type { ProjectReviewCandidate, ProjectReviewFinding, ReviewLevel } from './project-model.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */
 export type WorkspaceId = WorkspaceIdBrand
@@ -192,6 +196,8 @@ export interface Config {
   readonly maxReviewBytes?: number
   /** Automatically review code writes before task verification. Defaults to true. */
   readonly automaticCodeReview?: boolean
+  /** Review depth used when a verification does not select Quick, Standard or Deep. Defaults to "standard". */
+  readonly defaultReviewLevel?: ReviewLevel
 }
 
 const projectLimits = z.object({
@@ -202,6 +208,7 @@ const projectLimits = z.object({
   maxReviewRounds: z.int().positive().default(3).describe('Automatic review rounds per task, including repairs.'),
   maxReviewBytes: z.int().positive().default(131072).describe('Maximum bytes of frozen evidence per review request.'),
   automaticCodeReview: z.boolean().default(true).describe('Review code writes before task verification.'),
+  defaultReviewLevel: z.enum(REVIEW_LEVELS).default('standard').describe('Review depth used when a verification does not select a level.'),
 }).prefault({})
 
 /**

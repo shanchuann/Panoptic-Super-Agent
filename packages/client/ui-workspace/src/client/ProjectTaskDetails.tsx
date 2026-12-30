@@ -205,7 +205,7 @@ function ReviewRounds({ reviews, t }: { reviews: BoardCard['reviews']; t: Transl
         </span>
       </span>,
       description: <>
-        <p>{t('codeReviewLevel')} · {t('codeReviewFiles', { count: review.files.length })} · {t('codeReviewReviewers', {
+        <p>{t('codeReviewLevel', { level: t(`reviewLevel.${review.reviewLevel}`) })} · {t('codeReviewFiles', { count: review.files.length })} · {t('codeReviewReviewers', {
           reviewers: review.reviewerCount, verifiers: review.verifierCount,
         })}</p>
         <p>{t('codeReviewDuration', { time: (review.elapsedMs / 1000).toFixed(1), count: review.rejectedCount ?? 0 })}</p>

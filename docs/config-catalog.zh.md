@@ -4713,7 +4713,7 @@ export interface Config {
 ## `@deepseek-ai/dsh-workspace`
 
 - `inject`: `storageDomain` · `sessionPersistence`
-- `source`: [`packages/workspace/workspace/src/index.ts:180`](../packages/workspace/workspace/src/index.ts)
+- `source`: [`packages/workspace/workspace/src/index.ts:184`](../packages/workspace/workspace/src/index.ts)
 
 ```ts config-catalog
 /** Deployment defaults for project attempts. */
@@ -4732,7 +4732,12 @@ export interface Config {
   readonly maxReviewBytes?: number
   /** Automatically review code writes before task verification. Defaults to true. */
   readonly automaticCodeReview?: boolean
+  /** Review depth used when a verification does not select Quick, Standard or Deep. Defaults to "standard". */
+  readonly defaultReviewLevel?: ReviewLevel
 }
+
+/** Review depth recorded with one automatic code review round. */
+export type ReviewLevel = (typeof REVIEW_LEVELS)[number]
 ```
 <!-- END GENERATED config-catalog:@deepseek-ai/dsh-workspace -->
 

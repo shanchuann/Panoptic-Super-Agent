@@ -11,7 +11,7 @@ kind: "package-reference"
 
 [English](README.md) | 中文
 
-项目按任务、作者 Run、写入回执、文件摘要和规则版本保存评审轮次。`automaticCodeReview` 默认开启。每项任务最多评审 `maxReviewRounds` 轮（默认 3），单次请求的冻结证据上限 `maxReviewBytes` 默认 131,072 字节。每位评审者占用作者预算中的一个模型步骤，无工具权限。评审 Run 独立记录，不占作者的重试次数。步骤或时长用尽时，项目保留未完成的报告并停止 Run。`listCodeReviews` 支持按任务、基线提交或差异哈希筛选。
+项目按任务、作者 Run、写入回执、文件摘要和规则版本保存评审轮次。`automaticCodeReview` 默认开启。`defaultReviewLevel` 选择项目评审深度：`quick`（2 个视角）、`standard`（5 个视角，默认）或 `deep`（6 个视角，含安全）。验证时可用 `review_level` 与记录理由的 `review_reason` 覆盖，轮次记录级别、视角和理由。每项任务最多评审 `maxReviewRounds` 轮（默认 3），单次请求的冻结证据上限 `maxReviewBytes` 默认 131,072 字节。每位评审者占用作者预算中的一个模型步骤，无工具权限。评审 Run 独立记录，不占作者的重试次数。步骤或时长用尽时，项目保留未完成的报告并停止 Run。`listCodeReviews` 支持按任务、基线提交或差异哈希筛选。
 
 最后一次已派发的文件写入或编辑明确失败时，Run 记录 `file-write-failed`。缺少回执或结果不明时，账本保留待核对操作。重新打开项目不会重复修改。
 

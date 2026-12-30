@@ -855,13 +855,15 @@ describe('project tasks and runs', () => {
   it('defaults to 64 admitted steps, a thirty-minute duration, three total attempts and Standard review', () => {
     expect(WorkspaceRegistry.Config.parse(undefined)).toEqual({
       maxStepsPerRun: 64, maxRunDurationMs: 1_800_000, maxRoutingAdviceMs: 30_000, maxRetriesPerTask: 3,
-      maxReviewRounds: 3, maxReviewBytes: 131072, automaticCodeReview: true,
+      maxReviewRounds: 3, maxReviewBytes: 131072, automaticCodeReview: true, defaultReviewLevel: 'standard',
     })
     expect(WorkspaceRegistry.Config.safeParse({ maxReviewRounds: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.safeParse({ maxReviewBytes: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.safeParse({ maxRoutingAdviceMs: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.safeParse({ maxRetriesPerTask: 0 }).success).toBe(false)
     expect(WorkspaceRegistry.Config.parse({ automaticCodeReview: false }).automaticCodeReview).toBe(false)
+    expect(WorkspaceRegistry.Config.parse({ defaultReviewLevel: 'deep' }).defaultReviewLevel).toBe('deep')
+    expect(WorkspaceRegistry.Config.safeParse({ defaultReviewLevel: 'extreme' }).success).toBe(false)
   })
 
   it('honors a task step override and settles the Run and task in one write', async () => {

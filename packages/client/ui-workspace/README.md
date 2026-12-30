@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 Desktop product events use the optional [product analytics service](../product-analytics/README.md); ordinary Web interactions are excluded.
 
-Task details open the latest automatic review in the BeUI accordion. Expand a round to inspect evidence, impact, suggestions, usage and the frozen scope. The collaboration activity view shows each report once.
+Task details open the latest automatic review in the BeUI accordion. Expand a round to inspect its recorded depth (Quick, Standard or Deep), evidence, impact, suggestions, usage and the frozen scope. The collaboration activity view shows each report once.
 
 The inbox links a declined plan to the main conversation for revision. For a failed write, check the file and free space before retrying. If a fixed test requires full read-only isolation, use a host that can enforce it before requesting the test again. If a Worker refusal could not be saved, check the Session and project audit before retrying.
 

@@ -570,7 +570,34 @@ class ReviewAdapter extends ProjectAdapter {
   }
 }
 
-async function bootReviewFixture(adapter: ReviewAdapter, disabled = false) {
+/** One rejected correctness claim exercises independent verification for every review depth. */
+class LevelReviewAdapter extends ProjectAdapter {
+  readonly reviews: GenerateOptions[] = []
+  override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (!options.sessionId?.startsWith('pcs-review-')) {
+      yield* super.stream(options)
+      return
+    }
+    this.reviews.push(options)
+    const input = JSON.stringify(options.messages)
+    const verify = input.includes('Verify one claim')
+    const lens = /"lens":"([^"]+)"/u.exec(input.replaceAll('\\"', '"'))?.[1]
+    const findings = !verify && lens === 'correctness' ? [{
+      file: codePath, line: 1, title: 'Subtraction in add', severity: 'major', confidence: 'high',
+      evidence: 'add(5, 2) returns 3', impact: 'The total is wrong', suggestion: 'Return a + b',
+    }] : []
+    const text = JSON.stringify(verify
+      ? { verdict: 'rejected', origin: 'introduced', severity: 'major', confidence: 'high',
+        rationale: 'The claim does not match the acceptance criteria.' }
+      : { findings })
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text } }
+    yield { type: 'usage', usage: { inputTokens: 14, cacheReadTokens: 5, outputTokens: 10 } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  }
+}
+
+async function bootReviewFixture(adapter: ReviewAdapter | LevelReviewAdapter, disabled = false) {
   const overlay = disabled ? fileURLToPath(new URL('./fixtures/project-review-off.overlay.yml', import.meta.url)) : undefined
   const host = await bootProjectFixture(adapter, undefined, overlay)
   onTestFinished(() => host.close())
@@ -658,6 +685,28 @@ it('reviews written code before verification, filters a false positive and reche
     expect(text).not.toContain('unrelatedData')
   }
   for (const request of adapter.reviews.slice(8)) expect(JSON.stringify(request.messages)).not.toContain('constants.ts')
+}, 120_000)
+
+it.each([
+  { level: 'quick', lenses: ['correctness', 'compatibility/tests'], calls: 3 },
+  { level: 'deep', lenses: ['correctness', 'boundaries', 'concurrency/resources', 'input validation', 'compatibility/tests', 'security'], calls: 7 },
+] as const)('runs a $level review with its own lens set, reason and usage', async ({ level, lenses, calls }) => {
+  const verify = { name: 'project_verify', args: {
+    revision: 1, step: 0, review_level: level, review_reason: 'Owner selected ' + level + ' depth for this task',
+  } }
+  const adapter = new LevelReviewAdapter([recoveryPlan, startTask, writeSum(badSum), readSum, verify, 'Done.'])
+  const { send } = await bootReviewFixture(adapter)
+  const state = await send()
+  const report = state.reviews[0]
+  expect(report?.reviewLevel).toBe(level)
+  expect(report?.levelReason).toBe('Owner selected ' + level + ' depth for this task')
+  expect(report?.lenses).toEqual([...lenses])
+  expect(report?.reviewers.filter(agent => agent.role === 'reviewer').map(agent => agent.lens).sort()).toEqual([...lenses].sort())
+  expect(report?.reviewers.filter(agent => agent.role === 'verifier')).toHaveLength(1)
+  expect(report?.verdict).toBe('pass')
+  expect(report?.usage).toEqual({ calls, inputTokens: 14 * calls, outputTokens: 10 * calls, cachedTokens: 5 * calls })
+  expect(state.tasks[0]?.status).toBe('done')
+  expect(adapter.reviews).toHaveLength(calls)
 }, 120_000)
 
 const reviewCases = ['off', 'readonly', 'clean', 'invalid', 'uncertain', 'second', 'sensitive']

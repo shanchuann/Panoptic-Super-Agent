@@ -15,13 +15,16 @@ import { SessionQueryError } from '@deepseek-ai/dsh-session-query'
 import type { SessionEvent, TurnEndReason } from '@deepseek-ai/dsh-session/types'
 import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, defineTool, projectControlCall, RUN_CODE_NAME, type ToolExecution, type ToolExecutionSuccess, type ToolRunContext } from '@deepseek-ai/dsh-tools'
 import { z } from 'zod'
-import { ProjectCommandError, projectDecisionInput, projectPlanInput } from '@deepseek-ai/dsh-workspace'
+import { ProjectCommandError, projectDecisionInput, projectPlanInput, REVIEW_LEVELS } from '@deepseek-ai/dsh-workspace'
 import { projectChildClosure, type ProjectTaskId } from '@deepseek-ai/dsh-workspace/types'
 
 import { triage } from './router.ts'
 
 const FAILED_SHELL_META = z.object({ shellCommandFailed: z.literal(true) })
-const VERIFY_INPUT = z.object({ revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional() })
+const VERIFY_INPUT = z.object({
+  revision: z.int().positive(), step: z.int().nonnegative(), result_seq: z.int().nonnegative().optional(),
+  review_level: z.enum(REVIEW_LEVELS).optional(), review_reason: z.string().trim().min(1).max(300).optional(),
+})
 const FILE_INSPECTIONS = new Set(['read', 'glob', 'grep', 'ls'])
 const INSPECTION_TOOLS = new Set([...FILE_INSPECTIONS, 'memory_search', 'present', 'todo_write'])
 const OWNER_INTERACTION_TOOLS = new Set(['ask_user_question'])
@@ -1050,12 +1053,14 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
 
     scope.effect(() => scope.tools.register(defineTool({
       name: 'project_verify',
-      description: 'Complete a task in the current plan with a successful file inspection started after its current Run began. Omit result_seq to use the latest tool result.',
+      description: 'Complete a task in the current plan with a successful file inspection started after its current Run began. Omit result_seq to use the latest tool result. Omit review_level for the project default (Standard); pass Quick or Deep only when the owner requests a different review depth and record why.',
       parameters: {
         revision: { type: 'integer', required: true },
         step: { type: 'integer', required: true, description: 'Zero-based position in the ordered plan.' },
         ...forceChildrenParameter,
         result_seq: { type: 'integer' },
+        review_level: { type: 'string', enum: [...REVIEW_LEVELS], description: 'Optional review depth: quick for a small low-risk change, standard for the default full lens set, or deep for an expanded security-aware review.' },
+        review_reason: { type: 'string', description: 'Short reason recorded with a requested or project-configured review depth.' },
       },
       output: { schema: { type: 'object', additionalProperties: false, properties: {
         revision: { type: 'integer', required: true },
@@ -1064,7 +1069,9 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
       } }, render: renderReceipt },
       async execute(args, exec) {
         exec.signal.throwIfAborted()
-        const { revision, step, result_seq: requestedSeq } = VERIFY_INPUT.parse(args)
+        const {
+          revision, step, result_seq: requestedSeq, review_level: reviewLevel, review_reason: reviewReason,
+        } = VERIFY_INPUT.parse(args)
         using observation = await scope.sessionQuery.observeSession(agent.id)
         const result = requestedSeq === undefined
           ? observation.events.findLast(event => event.type === 'tool/result')
@@ -1090,7 +1097,11 @@ export async function installProjectConversation(ctx: Context, agent: Agent): Pr
           throw new HarnessError('Inspect the latest write before requesting review.', 'PROJECT_EVIDENCE_REQUIRED')
         }
         const review = task?.status === 'running' && projects.automaticCodeReview
-          ? await projectTool(async () => ctx.get('projectRouter')?.reviewPrimaryRun(agent, projectId, task, exec.signal))
+          ? await projectTool(async () => ctx.get('projectRouter')?.reviewPrimaryRun(agent, projectId, task, exec.signal,
+            reviewLevel === undefined && reviewReason === undefined ? undefined : {
+              ...(reviewLevel === undefined ? {} : { level: reviewLevel }),
+              ...(reviewReason === undefined ? {} : { reason: reviewReason }),
+            }))
           : undefined
         if (review && review.verdict !== 'pass') {
           const issues = review.findings.filter(item => item.status === 'open').slice(0, 6).map(item => ({

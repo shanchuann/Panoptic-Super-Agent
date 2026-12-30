@@ -12,7 +12,7 @@ import type {} from '@deepseek-ai/dsh-shell'
 import { defineTool, type ToolExecution } from '@deepseek-ai/dsh-tools'
 import { RemoteError } from '@deepseek-ai/dsh-typert-protocol'
 import { routeTask, skills, type WorkspaceRegistry } from '@deepseek-ai/dsh-workspace'
-import { reviewTask } from './review.ts'
+import { reviewTask, type ReviewRequest } from './review.ts'
 import type { ProjectRouting, WorkspaceId } from '@deepseek-ai/dsh-workspace/types'
 import type { RouterActionRequest, SessionRequestId } from './types.ts'
 
@@ -750,16 +750,17 @@ export class ProjectRouter {
    * @param id - Owning Workspace.
    * @param task - Ordered task with its author Run.
    * @param signal - Verification cancellation.
+   * @param request - Optional review-depth override and recorded reason.
    * @returns The report for this frozen scope, or undefined for read-only work.
    */
   async reviewPrimaryRun(parent: Agent, id: WorkspaceId, task: Task,
-    signal: AbortSignal): Promise<ReturnType<Projects['listCodeReviews']>[number] | undefined> {
+    signal: AbortSignal, request?: ReviewRequest): Promise<ReturnType<Projects['listCodeReviews']>[number] | undefined> {
     if (this.reviewing.has(parent.id)) invalid('Review already in progress.')
     const controller = new AbortController()
     const drained = Promise.withResolvers<void>()
     this.reviewing.set(parent.id, { controller, done: drained.promise })
     try {
-      return await reviewTask(this.ctx, parent, id, task, this.reviewParents, AbortSignal.any([signal, controller.signal]))
+      return await reviewTask(this.ctx, parent, id, task, this.reviewParents, AbortSignal.any([signal, controller.signal]), request)
     } finally {
       this.reviewing.delete(parent.id)
       drained.resolve()

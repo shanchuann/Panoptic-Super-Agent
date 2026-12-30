@@ -151,8 +151,21 @@ export const artifact = command.extend({
   path: relativePath, status: artifactStates, version: z.int().positive(),
   sha256, bytes: timestamp.optional(), evidence: sourceEvidence, createdAt: timestamp,
 })
+/** Review depths selectable for the automatic code review. */
+export const REVIEW_LEVELS = ['quick', 'standard', 'deep'] as const
+/** Review depth recorded with one automatic code review round. */
+export type ReviewLevel = (typeof REVIEW_LEVELS)[number]
 /** Independent perspectives required to report a conclusive Standard review of changed code. */
 export const STANDARD_REVIEW_LENSES = ['correctness', 'boundaries', 'concurrency/resources', 'input validation', 'compatibility/tests'] as const
+/** Two high-signal perspectives for a small, low-risk Quick review. */
+export const QUICK_REVIEW_LENSES = ['correctness', 'compatibility/tests'] as const
+/** Standard perspectives plus dedicated security review for a Deep review. */
+export const DEEP_REVIEW_LENSES = [...STANDARD_REVIEW_LENSES, 'security'] as const
+/** Independent review perspectives selected by each review depth. */
+export const REVIEW_LEVEL_LENSES: Readonly<Record<ReviewLevel, readonly string[]>> = {
+  quick: QUICK_REVIEW_LENSES, standard: STANDARD_REVIEW_LENSES, deep: DEEP_REVIEW_LENSES,
+}
+const reviewLevel = z.enum(REVIEW_LEVELS)
 
 const reviewSeverity = z.enum(['blocker', 'major', 'minor', 'nit'])
 const reviewFinding = z.object({
@@ -178,12 +191,12 @@ const reviewAgent = z.object({
 })
 const reviewStates = z.enum(['pending', 'finding', 'verifying', 'ranking', 'reported', 'passed', 'needs-fix', 'uncertain', 'resolved'])
 const reviewVerdicts = z.enum(['pass', 'needs-fix', 'uncertain'])
-/** Validates one durable Standard automatic code review round. */
+/** Validates one durable automatic code review round. */
 export const codeReview = command.extend({
   id: reviewId, projectId: workspaceId, taskId, runId: runId.optional(), baseCommit: text, diffHash: sha256,
-  round: z.int().positive(), reviewLevel: z.literal('standard'), state: reviewStates,
+  round: z.int().positive(), reviewLevel, state: reviewStates,
   verdict: reviewVerdicts, rulesVersion: text, files: z.array(relativePath).max(200),
-  levelReason: text.optional(), scopeHash: sha256.optional(),
+  levelReason: text.optional(), lenses: z.array(text).max(16).optional(), scopeHash: sha256.optional(),
   digests: z.array(z.object({ path: relativePath, sha256, changed: z.boolean().optional() })).max(200).optional(),
   inspected: z.array(relativePath).max(200).optional(),
   resolution: z.object({ actor: z.literal('local-owner'), answer: text, at: timestamp }).optional(),

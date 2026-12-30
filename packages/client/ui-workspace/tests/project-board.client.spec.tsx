@@ -241,3 +241,20 @@ it('opens the latest review and switches rounds without mixing reviewers with au
   expect(dialog.getByText(/High confidence/)).toBeDefined()
   expect(dialog.getByText('sum.ts:3')).toBeDefined()
 })
+
+it.each([
+  ['quick', 'Quick review'], ['standard', 'Standard review'], ['deep', 'Deep review'],
+] as const)('shows the recorded %s review depth in task details', (reviewLevel, label) => {
+  const id = 'code' as NonNullable<Task['id']>
+  const review: NonNullable<Task['review']> = {
+    id: 'review-level', taskId: id, round: 1, reviewLevel, state: 'passed', verdict: 'pass',
+    baseCommit: 'e'.repeat(40), diffHash: 'b'.repeat(64), files: ['sum.ts'], reviewerCount: 2, verifierCount: 0,
+    findings: [], elapsedMs: 120, usage: { calls: 2, inputTokens: 20, outputTokens: 8 },
+    createdAt: 123, rulesVersion: 'c'.repeat(64),
+  }
+  const model = buildProjectBoard({ ...empty, tasks: [{ id, status: 'done', title: 'Add integers', acceptance: 'Check addition', review }], reviews: [review] })
+  render(<ProjectBoard {...options} model={model} loading={false} />)
+  fireEvent.click(screen.getByRole('button', { name: /Add integers/ }))
+  const dialog = within(screen.getByRole('dialog'))
+  expect(dialog.getByText(label, { exact: false })).toBeDefined()
+})

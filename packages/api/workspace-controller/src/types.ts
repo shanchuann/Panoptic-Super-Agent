@@ -202,16 +202,16 @@ export interface WorkspaceProjectGraphTask {
   /** Recorded checks addressable in the current primary conversation. */
   readonly evidenceItems?: readonly { readonly seq: number; readonly tool: string }[]
   readonly evidence?: { readonly seq: number; readonly tool: string }
-  /** Most recent Standard automatic review for this task, when one exists. */
+  /** Most recent automatic review for this task, when one exists. */
   readonly review?: WorkspaceProjectGraphReview
 }
 
-/** Read-only projection of one persisted Standard automatic review. */
+/** Read-only projection of one persisted automatic review. */
 export interface WorkspaceProjectGraphReview {
   readonly id: string
   readonly taskId: ProjectTaskId
   readonly round: number
-  readonly reviewLevel: 'standard'
+  readonly reviewLevel: 'quick' | 'standard' | 'deep'
   readonly rulesVersion?: string
   readonly inspected?: readonly string[]
   readonly rejectedCount?: number
