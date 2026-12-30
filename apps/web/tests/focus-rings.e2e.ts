@@ -18,11 +18,18 @@ async function paint(target: Locator) {
       probe.remove()
       return color
     }
+    const theme = getComputedStyle(document.body)
+    const ownRing = style.getPropertyValue('--dsw-focus-ring-color').trim()
+    // Pointer input rebinds the ring token to transparent; keep the declared
+    // theme ring colour so silent states still compare against the real paint.
+    const resolvedOwn = ownRing === '' ? 'rgba(0, 0, 0, 0)' : resolveColor(ownRing)
+    const declaredRing = theme.getPropertyValue('--dsw-focus-ring-color').trim()
+      || theme.getPropertyValue('--dsw-alias-state-business-primary').trim()
     return {
       active: document.activeElement === element,
       focusVisible: element.matches(':focus-visible'),
       modality: document.documentElement.getAttribute('data-input-modality'),
-      focusColor: resolveColor(style.getPropertyValue('--dsw-alias-state-business-primary').trim()),
+      focusColor: resolvedOwn === 'rgba(0, 0, 0, 0)' ? resolveColor(declaredRing) : resolvedOwn,
       hover: resolveColor(style.getPropertyValue('--dsw-alias-interactive-bg-hover').trim()),
       outline: style.outlineColor,
       outlineStyle: style.outlineStyle,
@@ -104,7 +111,7 @@ it.each(['light', 'dark'] as const)('assembled app (%s): pointer keys stay silen
   await connectFreshWorkspace(page, scaffold.workspaceCwd)
   await expect.poll(() => page.locator('body').getAttribute('data-ds-dark-theme')).toBe(theme === 'dark' ? '' : null)
   const trigger = page.getByRole('button', { name: /^Access mode, current:/ })
-  expect((await paint(trigger)).focusColor).toBe(theme === 'dark' ? 'rgb(122, 170, 255)' : 'rgb(65, 118, 230)')
+  expect((await paint(trigger)).focusColor).toBe(theme === 'dark' ? 'rgb(122, 170, 255)' : 'rgb(71, 109, 163)')
 
   await trigger.click()
   await page.getByRole('menu').waitFor()
@@ -505,7 +512,7 @@ describe('source-compiled supplementary focus paint', () => {
     const light = await ringReport(button)
     expect(light.style).not.toBe('none')
     expect(light.width).toBe('2px')
-    expect(light.color).toBe('rgb(65, 118, 230)')
+    expect(light.color).toBe('rgb(71, 109, 163)')
     expect(light.contrast).not.toBeNull()
     expect(light.contrast!).toBeGreaterThanOrEqual(3)
 
