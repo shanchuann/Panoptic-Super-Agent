@@ -4355,6 +4355,11 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
       },
       {
+        signature: 'readonly peers: LocalPeers',
+        description: 'Local-only independent adapters. No child Sessions or project execution rights.',
+        parameters: [],
+      },
+      {
         signature: 'async roomAgents(workspaceId: WorkspaceId, signal: AbortSignal): Promise<readonly LocalRoomAgent[] | null>',
         description: 'Read the selected room\'s local registrations without opening a Session.',
         parameters: [{ name: 'workspaceId', description: 'Owner-selected project.' }, { name: 'signal', description: 'Current room lifetime.' }],
@@ -6554,6 +6559,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type LocalizedText = string | {\n    readonly en: string;\n    readonly [locale: string]: string;\n};',
   },
   {
+    name: 'LocalPeers',
+    declaration: 'export class LocalPeers {\n    constructor(home = process.env.PANOPTIC_STANDALONE === \'1\' && process.env.PCS_COLLABORATION !== \'0\'\n        ? process.env.PCS_HOME : undefined, private readonly projects?: Pick<ProjectRegistry, \'startPeerReview\' | \'finishPeerReview\' | \'pendingPeerReviews\'>);\n    async recover(workspace: string, cwd: string, signal: AbortSignal): Promise<void>;\n    supervise(workspaces: () => Iterable<[\n        string,\n        {\n            path: string;\n        }\n    ]>, interval: number, report: (error: unknown) => void): () => Promise<void>;\n    read(workspace: string): PeerSnapshot | undefined;\n    async execute(workspace: string, cwd: string, command: PeerCommand, signal: AbortSignal): Promise<ProjectTeamCommandResult>;\n    revoke(workspace: string): void;\n    close(): void;\n}',
+  },
+  {
     name: 'LocalRoomAgent',
     declaration: 'export interface LocalRoomAgent {\n    readonly id: string;\n    readonly name: string;\n    readonly status: \'registered\' | \'offline\';\n}',
   },
@@ -6946,12 +6955,20 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PeerAdmission = {\n    readonly peer: PeerScope;\n} | {\n    readonly rejection: 401 | 403;\n};',
   },
   {
+    name: 'PeerCommand',
+    declaration: 'export type PeerCommand = {\n    readonly kind: \'review-peer\';\n    readonly peer: string;\n    readonly reviewer: string;\n    readonly text: string;\n} | {\n    readonly kind: \'forward-peer\';\n    readonly peer: string;\n    readonly messageId: string;\n} | {\n    readonly kind: \'register-peer\';\n    readonly peer: string;\n} | {\n    readonly kind: \'disconnect-peer\';\n    readonly peer: string;\n} | {\n    readonly kind: \'message-peer\';\n    readonly peer: string;\n    readonly text: string;\n    readonly persistent: boolean;\n};',
+  },
+  {
     name: 'PeerId',
     declaration: 'export type PeerId = Branded<\'PeerId\'>;',
   },
   {
     name: 'PeerScope',
     declaration: 'export interface PeerScope {\n    readonly id: PeerId;\n    readonly ctx: Context;\n    readonly principal: Principal;\n    readonly signal: AbortSignal;\n    readonly interactions: \'answer\' | \'none\';\n    dispose(): Promise<void>;\n}',
+  },
+  {
+    name: 'PeerSnapshot',
+    declaration: 'export interface PeerSnapshot {\n    readonly agents: readonly {\n        readonly id: string;\n        readonly name: string;\n        readonly canReview?: boolean;\n        readonly status: \'available\' | \'idle\' | \'busy\' | \'offline\';\n    }[];\n    readonly messages: readonly {\n        readonly id: string;\n        readonly from: string;\n        readonly to: string;\n        readonly type: string;\n        readonly at: number;\n        readonly text: string;\n        readonly correlationId: string;\n        readonly reviewer?: string;\n    }[];\n}',
   },
   {
     name: 'PendingModule',
@@ -7154,14 +7171,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectArtifactValue = {\n    kind: \'ready\';\n    text: string;\n} | {\n    kind: \'unavailable\';\n};',
   },
   {
-    name: 'ProjectCodeReview',
-    declaration: 'export type ProjectCodeReview = z.infer<typeof codeReview>;',
-  },
-  {
-    name: 'ProjectCodeReviewInput',
-    declaration: 'export type ProjectCodeReviewInput = Omit<ProjectCodeReview, \'id\' | \'projectId\' | \'commandId\' | \'correlationId\' | \'actor\' | \'sessionId\' | \'turn\' | \'step\' | \'createdAt\'>;',
-  },
-  {
     name: 'ProjectCommand',
     declaration: 'export type ProjectCommand = z.infer<typeof command>;',
   },
@@ -7254,12 +7263,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectModelTier = typeof projectModelRoles[ProjectModelRole];',
   },
   {
-    name: 'ProjectOperation',
-    declaration: 'export type ProjectOperation = z.infer<typeof operation>;',
-  },
-  {
     name: 'ProjectRegistry',
-    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordApprovalDenials(id: WorkspaceId, owner: SessionId, session: SessionId, rows: readonly {\n        seq: number;\n        at: number;\n        name: string;\n        outcome: \'rejected\' | \'cancelled\' | \'unavailable\';\n    }[]): Promise<void>;\n    async recordModelEvent(id: WorkspaceId, owner: SessionId, event: z.infer<typeof projectModelEvent>): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {\n        scopeHash: string;\n        writes: ProjectOperation[];\n        baseCommit: string | undefined;\n    } | undefined;\n    startReviewRun(id: WorkspaceId, parentRunId: ProjectRunId, child: SessionId, role: \'reviewer\' | \'verifier\', lens: string, diffHash: string): Promise<ProjectRun>;\n    async finishReviewRun(id: WorkspaceId, runId: ProjectRunId, outcome: ProjectRunOutcome, steps: 0 | 1): Promise<void>;\n    recordCodeReview(id: WorkspaceId, input: ProjectCodeReviewInput, command: ProjectCommand): Promise<ProjectCodeReview>;\n    listCodeReviews(id: WorkspaceId, taskId?: ProjectTask /* …truncated — full shape in source */',
+    declaration: 'export class ProjectRegistry {\n    constructor(private readonly ctx: Context, private readonly workspace: (id: WorkspaceId) => {\n        title: string;\n    } | undefined, private readonly limits: RunLimits, private readonly now: () => number);\n    pendingPeerReviews(id: WorkspaceId): ProjectRun[];\n    startPeerReview(id: WorkspaceId, grant: {\n        group: string;\n        author: string;\n        reviewer: string;\n        title: string;\n        manual?: boolean;\n    }): Promise<ProjectRun>;\n    async finishPeerReview(id: WorkspaceId, run: ProjectRun, result: {\n        actor: string;\n        eventId: string;\n        seq: number;\n        sha256: string;\n        feedback?: {\n            actor: string;\n            id: string;\n        };\n    } | {\n        actor: string;\n        failure: string;\n    }): Promise<void>;\n    async recordDenial(id: WorkspaceId, command: ProjectCommand, action: string, reason: string): Promise<void>;\n    async recordApprovalDenials(id: WorkspaceId, owner: SessionId, session: SessionId, rows: readonly {\n        seq: number;\n        at: number;\n        name: string;\n        outcome: \'rejected\' | \'cancelled\' | \'unavailable\';\n    }[]): Promise<void>;\n    async recordModelEvent(id: WorkspaceId, owner: SessionId, event: z.infer<typeof projectModelEvent>): Promise<void>;\n    async recordWorkerTest(id: WorkspaceId, runId: ProjectRunId, command: ProjectCommand, summary: string): Promise<void>;\n    reviewScope(id: WorkspaceId, taskId: ProjectTaskId): {\n        sc /* …truncated — full shape in source */',
   },
   {
     name: 'ProjectReportRequest',
@@ -7290,16 +7295,8 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ProjectRunId = Branded<\'ProjectRunId\'>;',
   },
   {
-    name: 'ProjectRunOutcome',
-    declaration: 'export type ProjectRunOutcome = Exclude<ProjectRun[\'status\'], \'queued\' | \'provisioning\' | \'running\' | \'paused\'>;',
-  },
-  {
     name: 'ProjectRunStatus',
     declaration: 'export type ProjectRunStatus = \'queued\' | \'provisioning\' | \'running\' | \'paused\' | \'succeeded\' | \'failed\' | \'limit_stopped\' | \'cancelled\' | \'timed_out\';',
-  },
-  {
-    name: 'ProjectTask',
-    declaration: 'export type ProjectTask = z.infer<typeof task>;',
   },
   {
     name: 'ProjectTaskId',
@@ -8387,7 +8384,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionWorkbenchRecords',
-    declaration: 'export interface SessionWorkbenchRecords {\n    readonly localAgents?: readonly LocalRoomAgent[] | null;\n    readonly limits: {\n        readonly maxMembers: number;\n        readonly maxTasks: number;\n    };\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
+    declaration: 'export interface SessionWorkbenchRecords {\n    readonly localAgents?: readonly LocalRoomAgent[] | null;\n    readonly peers?: PeerSnapshot;\n    readonly limits: {\n        readonly maxMembers: number;\n        readonly maxTasks: number;\n    };\n    readonly lead: SessionId;\n    readonly defaultPermission: ProjectTeamPermission;\n    readonly memberPermissions: Readonly<Record<string, ProjectTeamPermission>>;\n    readonly events: readonly SessionWorkbenchRecord[];\n    readonly evidence: readonly {\n        readonly taskId: ProjectTaskId;\n        readonly sessionId: SessionId;\n        readonly seq: number;\n        readonly tool: string;\n    }[];\n}',
   },
   {
     name: 'SessionWorkbenchWriteGrantRequest',
@@ -9759,7 +9756,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WorkspaceTeamCommandRequest',
-    declaration: 'export interface WorkspaceTeamCommandRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly command: ProjectTeamCommand;\n}',
+    declaration: 'export interface WorkspaceTeamCommandRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly command: ProjectTeamCommand | PeerCommand;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',

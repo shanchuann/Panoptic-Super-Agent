@@ -314,14 +314,15 @@ export class SessionController extends TypertRemoteService {
     }
     const members = new Set(record.audit.flatMap(row => row.action === 'team-permission.selected'
       && row.sessionId === record.sessionId && row.target !== record.sessionId ? [row.target] : []))
-    return workbenchRecords(record, {
+    const peers = principal === undefined ? this.ctx.workspaceRegistry.peers?.read(workspaceId) : undefined
+    return { ...peers === undefined ? {} : { peers }, ...workbenchRecords(record, {
       ...localAgents === undefined ? {} : { localAgents },
       defaultPermission: projects.teamPermission(workspaceId),
       memberPermissions: Object.fromEntries([...members].map(member => [
         member, projects.teamPermission(workspaceId, brandString<SessionId>(member)),
       ])),
       limits: identity.limits,
-    })
+    }) }
   }
   /**
    * Apply an owner choice to a routed task. Never approves a tool or changes a preset.

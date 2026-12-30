@@ -289,6 +289,7 @@ export function apply(ctx: Context): void {
       if (workbenchSession === undefined) return null
       const result = await workbenchSession.workbenchRecords({ workspaceId, entering }, signal)
       if (!result.ok) throw new Error(result.error.message)
+      if (!signal.aborted) graphCtx.emit('workspace/peer-roster', workspaceId, result.value?.peers?.agents)
       return result.value
     }
     graphCtx.slots.inject('conversation.projectGraph', () => {

@@ -13,7 +13,7 @@ import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionPro
 import type { Principal } from '@deepseek-ai/dsh-typert-protocol'
 import type { JsonValue } from '@deepseek-ai/dsh-util-values'
 import type {
-  LocalRoomAgent, ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId,
+  LocalRoomAgent, PeerSnapshot, ProjectArtifactId, ProjectArtifactStatus, ProjectRunId, ProjectRunStatus, ProjectTaskId,
   ProjectTaskStatus, ProjectTeamPermission, WorkspaceId,
 } from '@deepseek-ai/dsh-workspace/types'
 
@@ -218,6 +218,7 @@ export interface SessionWorkbenchWriteGrantRequest {
 export interface SessionWorkbenchRecords {
   /** Present on entry only. Null indicates an unreadable local registration. */
   readonly localAgents?: readonly LocalRoomAgent[] | null
+  readonly peers?: PeerSnapshot
   readonly limits: { readonly maxMembers: number; readonly maxTasks: number }
   readonly lead: SessionId
   readonly defaultPermission: ProjectTeamPermission

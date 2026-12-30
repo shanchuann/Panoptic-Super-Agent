@@ -4,6 +4,8 @@ kind: "package-reference"
 ---
 # Workspace Controller
 
+Only the local project owner can register or disconnect a local adapter, send it text, authorize a review between two idle CLI agents or forward a previous response for review. The browser supplies an address or message ID and cannot choose an executable.
+
 English | [中文](README.zh.md)
 
 The project graph lists review rounds newest first. Task cards receive the latest verdict and its freshness. Author attempts exclude review children, whose counts and usage stay with the report.

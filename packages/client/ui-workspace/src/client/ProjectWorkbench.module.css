@@ -326,3 +326,9 @@
 .roomFileShare { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
 .roomFileShare label { display: grid; flex: 1 1 220px; gap: 4px; min-width: 0; }
 .roomFileSelect { width: 100%; min-width: 0; height: 34px; padding-inline: 8px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-layer-1); border: 0.5px solid var(--dsw-alias-border-l3); border-radius: var(--dsw-radius-md); }
+
+.peerActions {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
