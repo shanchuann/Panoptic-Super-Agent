@@ -14,7 +14,16 @@
     "upgradedMemoryFactWritten": true,
     "rollbackRestoredProjectAudit": true,
     "rollbackRestoredMemoryFacts": true,
-    "rollbackRestoredWorkspace": true
+    "rollbackRestoredWorkspace": true,
+    "toolProvidersSwitchedWithoutKernelChange": true,
+    "toolCatalogsMatchRegistration": true,
+    "sandboxProvidersSwitchedWithoutConsumerChange": true,
+    "memoryBackendDropWithin5pp": true,
+    "memoryBackendExportRebuilt": true,
+    "memoryDefaultInjectionOff": true,
+    "memoryServiceSourceUnchanged": true,
+    "exportArchiveAccepted": true,
+    "exportUnsupportedVersionRefused": true
   },
   "modelProviderReplacement": {
     "changedConfigurationField": "modelProvider.script",
@@ -78,15 +87,117 @@
       "memory.json"
     ]
   },
+  "toolProviderReplacement": {
+    "changedConfigurationField": "tool-provider plugin",
+    "sides": [
+      {
+        "providerScript": "scripts/drill/providers/tool-alpha.ts",
+        "registered": [
+          "drill_alpha_only",
+          "drill_echo"
+        ],
+        "catalog": [
+          "drill_alpha_only",
+          "drill_echo"
+        ],
+        "promptCatalog": [
+          "drill_alpha_only",
+          "drill_echo"
+        ],
+        "echoResponse": "alpha:one",
+        "permissionDenied": true,
+        "permissionMessage": "drill permission denied"
+      },
+      {
+        "providerScript": "scripts/drill/providers/tool-beta.ts",
+        "registered": [
+          "drill_beta_only",
+          "drill_echo"
+        ],
+        "catalog": [
+          "drill_beta_only",
+          "drill_echo"
+        ],
+        "promptCatalog": [
+          "drill_beta_only",
+          "drill_echo"
+        ],
+        "echoResponse": "beta:one",
+        "permissionDenied": true,
+        "permissionMessage": "drill permission denied"
+      }
+    ],
+    "kernelSource": "packages/core/tools/src/index.ts",
+    "kernelSourceSha256Before": "020c566150cf82dd49d368f5585043c73c191aaeba9103fd77a3efde6ee909dd",
+    "kernelSourceSha256After": "020c566150cf82dd49d368f5585043c73c191aaeba9103fd77a3efde6ee909dd"
+  },
+  "sandboxProviderReplacement": {
+    "changedConfigurationField": "sandbox provider plugin",
+    "sides": [
+      {
+        "provider": "LocalSandboxProvider(runnerCommand)",
+        "response": "sandbox:alpha",
+        "exitCode": 0,
+        "mode": "workspace-write",
+        "enforcement": "full",
+        "denied": false
+      },
+      {
+        "provider": "scripts/drill/providers/sandbox-beta.ts",
+        "response": "sandbox:beta",
+        "exitCode": 0,
+        "mode": "workspace-write",
+        "enforcement": "partial",
+        "denied": false
+      }
+    ],
+    "consumerSource": "packages/shell/pwsh-sandbox/src/index.ts",
+    "consumerSourceSha256Before": "89c7047890190fb0ba3bab5543fcb12e32ad8a8dfbc92667b99afd9c2706b00c",
+    "consumerSourceSha256After": "89c7047890190fb0ba3bab5543fcb12e32ad8a8dfbc92667b99afd9c2706b00c",
+    "kernelSource": "packages/sandbox/sandbox/src/index.ts",
+    "kernelSourceSha256Before": "0a44c9d691a200068ecfff4c1659dd205d0d6a776513a03823b54e51d5df468a",
+    "kernelSourceSha256After": "0a44c9d691a200068ecfff4c1659dd205d0d6a776513a03823b54e51d5df468a"
+  },
+  "memoryBackendReplacement": {
+    "backends": [
+      "json",
+      "sqlite"
+    ],
+    "factsSeeded": 13,
+    "jsonRecallAt8": 1,
+    "sqliteRecallAt8": 1,
+    "recallDropPercentagePoints": 0,
+    "exportedFacts": 13,
+    "rebuiltFacts": 13,
+    "pinnedRoundTrip": true,
+    "defaultInjectionOff": true,
+    "memoryServiceSource": "packages/workspace/memory/src/index.ts",
+    "memoryServiceSha256Before": "f11821733ea711104006e1d4db081cde8844b88805ca52576407cfc80ac28b72",
+    "memoryServiceSha256After": "f11821733ea711104006e1d4db081cde8844b88805ca52576407cfc80ac28b72"
+  },
+  "exportCompatibility": {
+    "currentArchiveVersion": 1,
+    "currentMetadataArchiveAccepted": true,
+    "legacyMetadataArchiveAccepted": true,
+    "historyFormat": "pcs.project-history",
+    "historyVersion": 1,
+    "historyV1Accepted": true,
+    "importedHistoryAudit": 1,
+    "unsupportedVersionRejected": true,
+    "unsupportedVersionError": {
+      "name": "ProjectCommandError",
+      "code": "PROJECT_COMMAND_REJECTED",
+      "reason": "invalid-history",
+      "message": "Project command refused (project to history): invalid-history"
+    },
+    "legacyFormatRejected": true,
+    "rejectedImportLeftDestinationEmpty": true
+  },
   "uncoveredSeams": [
-    "tool-provider replacement contract test",
-    "sandbox-provider replacement contract test",
-    "memory-provider replacement and export/import recall comparison",
-    "coordination-strategy registration drill",
-    "new-tool/MCP-server registration drill",
-    "remote-control pairing and audit drill",
-    "recorded-session replay and pass^k A/B comparison",
-    "old export-package acceptance or explicit refusal check",
-    "live migration of a released on-disk generation with schema-version bump"
+    "coordination-strategy registration drill: no strategy-provider or mode-registry seam exists in the product yet",
+    "new MCP server registration drill: tool-provider swap is covered, but no offline MCP client/transport fixture is wired into this drill",
+    "remote-control pairing and audit drill: no authenticated pairing host service is available as a product seam yet",
+    "recorded-session replay and pass^k A/B comparison: the snapshot harness is a separate vitest configuration; no repeatable pass^k A/B runner exists and deterministic replay would not be real pass^k evidence",
+    "live migration of a released on-disk generation with schema-version bump: legacy v1 readback is covered, but no released generation/schema bump is declared to migrate"
   ]
 }

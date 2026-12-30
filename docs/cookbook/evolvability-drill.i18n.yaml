@@ -3,17 +3,17 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/cookbook/evolvability-drill.md
 /cookbook-evolvability-drill-x-001:
-  en: 706b2e3104933e20
-  zh: 665cc824cd59744f
+  en: 2d5015f4bb19ef1b
+  zh: e1ebbe440afbef1d
 /cookbook-evolvability-drill-x-001/run-it:
-  en: 5e6c056f66c89dc8
-  zh: 49e421cd7317c980
+  en: bbd794c6dda39c47
+  zh: 9656d9907a439dd0
 /cookbook-evolvability-drill-x-001/what-each-drill-proves:
-  en: 7f8d6b512b66b04c
-  zh: a72ea18119365d6d
+  en: 06a527fe31bac1cb
+  zh: 300b8ac6b06c83fd
 /cookbook-evolvability-drill-x-001/upgrade-and-rollback-procedure:
   en: 29393a00f31cfec7
   zh: ab3abb785c90c9d3
 /cookbook-evolvability-drill-x-001/explicit-non-goals:
-  en: f4d3eb11b41ec976
-  zh: 132dc35e4c5ec47b
+  en: 8d6a7759e85c4a3c
+  zh: fd6a2e3483220cc7

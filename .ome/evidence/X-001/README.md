@@ -29,3 +29,25 @@
 ## 未覆盖 seam（报告 `uncoveredSeams` 同步列出）
 
 tool provider 替换、sandbox provider 替换、记忆后端替换与 Recall 对比、coordination strategy 注册、新工具/MCP server 注册、远程控制配对与审计、录制会话回放与 pass^k A/B、旧版导出包接受或明确拒绝、已发布代的 schema 版本升级迁移。详述见 [可演进性设计](../../design/extensibility.md#8-x-001-演练落地)。
+
+## 扩展记录：seam 契约与导出兼容（2026-12-30，task-7）
+
+- 基线：分支 `codex/phase2-development` @ `430a904d`；本次改动未提交、未修改 PCS-stage1、未运行真实 CLI/模型或使用凭据。
+- 新增文件：`scripts/x-001-seam-drills.ts`、`scripts/drill/providers/tool-alpha.ts`、`scripts/drill/providers/tool-beta.ts`、`scripts/drill/providers/sandbox-beta.ts`、`scripts/drill/providers/sandbox-runner.mjs`；修改文件：`scripts/x-001-evolvability-drill.ts`、`scripts/x-001-evolvability-drill.spec.ts`、`docs/cookbook/evolvability-drill.md`、`docs/cookbook/evolvability-drill.zh.md`、`docs/cookbook/evolvability-drill.i18n.yaml`、`.ome/design/extensibility.md`、`scripts/evidence/x-001-report.json`、`.ome/evidence/X-001/report.json`、本 README。
+- 当前 `report.json` 含 21 项 `checks`（全部为 true）与 5 项 `uncoveredSeams`；原“演练覆盖/未覆盖 seam”清单由本节更新。
+- **工具 provider 替换**：两个 Cordis 插件 `tool-alpha.ts` / `tool-beta.ts` 先后挂载到未改动的 `@deepseek-ai/dsh-tools` 注册表，覆盖 `ctx.tools.schemas()`/系统提示目录、`ctx.tools.execute` 共享 `drill_echo` 执行（`alpha:one` → `beta:one`）和 `tools/pre-execute` 拒绝路径（`drill permission denied`），工具注册表源码 SHA-256 前后一致。
+- **沙箱 provider 替换**：真实 `LocalSandboxProvider`（配置确定性 `runnerCommand`）与替换 `SandboxProvider`（`sandbox-beta.ts`）分别挂载在未改动的 `SandboxPwshExecutor` 消费者下，通过真实 pwsh 子进程执行并回传 `sandbox:alpha` / `sandbox:beta`；消费者报告 `workspace-write`、`full` / `partial` enforcement、`denied: false`，沙箱服务与消费者源码 SHA-256 前后一致。
+- **记忆后端替换**：同一批 13 条事实在 JSON 后端写入并固定 1 条，经 `exportFacts` 导出后在 SQLite 后端重建（13 条、固定状态往返一致）；Recall@8 为 1.0000 → 1.0000（掉点 0pp，门槛 ≤5pp）；默认配置主机 `injectionEnabled=false` 且 `context()` 为空；内存服务源码 SHA-256 前后一致。
+- **旧导出包接受与明确拒绝**：当前 v1 元数据归档与省略后续数组的最小旧版 v1 归档均导入成功；`pcs.project-history` v1 导出、解码并导入成功（导入审计 1 条）；`version: 2` 信封（重算内容摘要）与 `pcs.project-history-v0` 格式均以 `ProjectCommandError`（`PROJECT_COMMAND_REJECTED`，原因 `invalid-history`）拒绝，被拒目标保持为空。
+- **仍未覆盖**：coordination strategy（无 strategy provider/mode registry seam）、新 MCP server 演练（无离线 MCP 传输夹具）、远程控制配对与审计（无已鉴权配对 Host 服务 seam）、录制会话回放与 pass^k A/B（快照为独立 vitest 配置，无可重复 pass^k/A/B runner，确定性回放不伪造 pass^k 证据）、已发布代 schema 版本升级迁移（仅覆盖旧 v1 回读）。
+
+### 本次复跑命令与结果
+
+| 命令 | 结果 |
+|---|---|
+| `pnpm exec tsx scripts/x-001-evolvability-drill.ts --out scripts/evidence/x-001-report.json --at 2026-12-30T00:00:00.000Z` | exit 0；`ok: true`，21 项检查全部为 true；报告同步复制到 `.ome/evidence/X-001/report.json` |
+| `pnpm exec vitest run scripts/x-001-evolvability-drill.spec.ts` | 1 文件 / 1 测试通过（约 2s） |
+| `pnpm run typecheck` | 5 通过 / 0 失败（25.60s） |
+| 定向 oxlint（7 个新增/修改脚本与夹具） | 0 warning / 0 error（3.6s） |
+| `pnpm run verify-md-wrap` / `pnpm run verify-translation-pairing` | 2306 文件通过 / 1127 对文档一致 |
+| `pnpm run verify-md-links` | 失败于既有无关链接：`docs/adr/ADR-0004-model-gateway.md(.zh).md:40` 指向缺失的 `.ome/evidence/G-001/acceptance.md`（非本次改动） |

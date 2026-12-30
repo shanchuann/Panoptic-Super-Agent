@@ -1,7 +1,8 @@
 /**
- * Reproducible X-001 evolvability drill: replace a model provider script by
- * configuration and upgrade/roll back legacy project and memory data. Runs
- * offline against temporary storage and writes a deterministic JSON report.
+ * Reproducible X-001 evolvability drill: replace model, tool, sandbox and memory
+ * providers through their public seams, upgrade/roll back legacy project and
+ * memory data, and check export compatibility. Runs offline against temporary
+ * storage and writes a deterministic JSON report.
  */
 import { createHash } from 'node:crypto'
 import { copyFile, mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
@@ -17,6 +18,10 @@ import * as Domain from '@deepseek-ai/dsh-storage-domain'
 import WorkspaceRegistry, { WorkspaceId } from '@deepseek-ai/dsh-workspace'
 import Memory from '@deepseek-ai/dsh-memory'
 import { SESSION_FORMAT_VERSION, SessionId } from '@deepseek-ai/dsh-session'
+import {
+  runExportCompatibilityDrill, runMemoryBackendDrill, runSandboxProviderDrill, runToolProviderDrill,
+  type ExportCompatibilityDrill, type MemoryBackendDrill, type SandboxProviderDrill, type ToolProviderDrill,
+} from './x-001-seam-drills.ts'
 
 /** Fixed legacy identities used by the upgrade and rollback drill. */
 export const LEGACY_FIXTURE = {
@@ -66,6 +71,10 @@ export interface DrillReport {
     rollback: { restoredProjectAudit: number; restoredMemoryFacts: number; workspaceRestored: boolean }
     backupFiles: string[]
   }
+  toolProviderReplacement: ToolProviderDrill
+  sandboxProviderReplacement: SandboxProviderDrill
+  memoryBackendReplacement: MemoryBackendDrill
+  exportCompatibility: ExportCompatibilityDrill
   uncoveredSeams: string[]
 }
 
@@ -88,15 +97,11 @@ const KERNEL_SOURCE = 'packages/llm/llm/src/index.ts'
 const PROVIDER_SCRIPTS = ['scripts/drill/providers/alpha.ts', 'scripts/drill/providers/beta.ts'] as const
 
 const UNCOVERED_SEAMS = [
-  'tool-provider replacement contract test',
-  'sandbox-provider replacement contract test',
-  'memory-provider replacement and export/import recall comparison',
-  'coordination-strategy registration drill',
-  'new-tool/MCP-server registration drill',
-  'remote-control pairing and audit drill',
-  'recorded-session replay and pass^k A/B comparison',
-  'old export-package acceptance or explicit refusal check',
-  'live migration of a released on-disk generation with schema-version bump',
+  'coordination-strategy registration drill: no strategy-provider or mode-registry seam exists in the product yet',
+  'new MCP server registration drill: tool-provider swap is covered, but no offline MCP client/transport fixture is wired into this drill',
+  'remote-control pairing and audit drill: no authenticated pairing host service is available as a product seam yet',
+  'recorded-session replay and pass^k A/B comparison: the snapshot harness is a separate vitest configuration; no repeatable pass^k A/B runner exists and deterministic replay would not be real pass^k evidence',
+  'live migration of a released on-disk generation with schema-version bump: legacy v1 readback is covered, but no released generation/schema bump is declared to migrate',
 ] as const
 
 function sha256(text: string): string {
@@ -344,7 +349,13 @@ export async function runEvolvabilityDrill(options: DrillOptions = {}): Promise<
   const generatedAt = options.at ?? new Date().toISOString()
   const modelProviderReplacement = await runModelProviderDrill(root)
   const dataUpgrade = await runDataUpgradeDrill()
+  const toolProviderReplacement = await runToolProviderDrill(root)
+  const sandboxProviderReplacement = await runSandboxProviderDrill(root)
+  const memoryBackendReplacement = await runMemoryBackendDrill(root)
+  const exportCompatibility = await runExportCompatibilityDrill()
   const [alpha, beta] = modelProviderReplacement.sides
+  const [toolAlpha, toolBeta] = toolProviderReplacement.sides
+  const [sandboxAlpha, sandboxBeta] = sandboxProviderReplacement.sides
   const checks: Record<string, boolean> = {
     providerScriptChangedByConfiguration: alpha.script !== beta.script && alpha.provider === beta.provider && alpha.model === beta.model,
     providerAlphaAnswered: alpha.response === 'alpha-script-response' && alpha.chunkTypes.at(-1) === 'finish',
@@ -358,6 +369,34 @@ export async function runEvolvabilityDrill(options: DrillOptions = {}): Promise<
     rollbackRestoredProjectAudit: dataUpgrade.rollback.restoredProjectAudit === 0,
     rollbackRestoredMemoryFacts: dataUpgrade.rollback.restoredMemoryFacts === 1,
     rollbackRestoredWorkspace: dataUpgrade.rollback.workspaceRestored,
+    toolProvidersSwitchedWithoutKernelChange: toolAlpha.providerScript !== toolBeta.providerScript
+      && toolAlpha.echoResponse === 'alpha:one' && toolBeta.echoResponse === 'beta:one'
+      && toolAlpha.permissionDenied && toolBeta.permissionDenied
+      && toolProviderReplacement.kernelSourceSha256Before === toolProviderReplacement.kernelSourceSha256After,
+    toolCatalogsMatchRegistration: toolAlpha.catalog.join(',') === 'drill_alpha_only,drill_echo'
+      && toolAlpha.promptCatalog.join(',') === 'drill_alpha_only,drill_echo'
+      && toolBeta.catalog.join(',') === 'drill_beta_only,drill_echo'
+      && toolBeta.promptCatalog.join(',') === 'drill_beta_only,drill_echo',
+    sandboxProvidersSwitchedWithoutConsumerChange: sandboxAlpha.provider !== sandboxBeta.provider
+      && sandboxAlpha.response === 'sandbox:alpha' && sandboxBeta.response === 'sandbox:beta'
+      && sandboxAlpha.exitCode === 0 && sandboxBeta.exitCode === 0
+      && sandboxAlpha.mode === 'workspace-write' && sandboxBeta.mode === 'workspace-write'
+      && sandboxAlpha.enforcement === 'full' && sandboxBeta.enforcement === 'partial'
+      && sandboxProviderReplacement.kernelSourceSha256Before === sandboxProviderReplacement.kernelSourceSha256After
+      && sandboxProviderReplacement.consumerSourceSha256Before === sandboxProviderReplacement.consumerSourceSha256After,
+    memoryBackendDropWithin5pp: Math.abs(memoryBackendReplacement.recallDropPercentagePoints) <= 5
+      && memoryBackendReplacement.jsonRecallAt8 >= 0.8 && memoryBackendReplacement.sqliteRecallAt8 >= 0.8,
+    memoryBackendExportRebuilt: memoryBackendReplacement.exportedFacts === memoryBackendReplacement.factsSeeded
+      && memoryBackendReplacement.rebuiltFacts === memoryBackendReplacement.factsSeeded
+      && memoryBackendReplacement.pinnedRoundTrip,
+    memoryDefaultInjectionOff: memoryBackendReplacement.defaultInjectionOff,
+    memoryServiceSourceUnchanged: memoryBackendReplacement.memoryServiceSha256Before === memoryBackendReplacement.memoryServiceSha256After,
+    exportArchiveAccepted: exportCompatibility.currentMetadataArchiveAccepted
+      && exportCompatibility.legacyMetadataArchiveAccepted && exportCompatibility.historyV1Accepted,
+    exportUnsupportedVersionRefused: exportCompatibility.unsupportedVersionRejected
+      && exportCompatibility.legacyFormatRejected
+      && exportCompatibility.rejectedImportLeftDestinationEmpty
+      && exportCompatibility.unsupportedVersionError.reason === 'invalid-history',
   }
   const report: DrillReport = {
     drill: 'X-001',
@@ -366,6 +405,10 @@ export async function runEvolvabilityDrill(options: DrillOptions = {}): Promise<
     checks,
     modelProviderReplacement,
     dataUpgrade,
+    toolProviderReplacement,
+    sandboxProviderReplacement,
+    memoryBackendReplacement,
+    exportCompatibility,
     uncoveredSeams: [...UNCOVERED_SEAMS],
   }
   await mkdir(dirname(out), { recursive: true })
@@ -375,6 +418,14 @@ export async function runEvolvabilityDrill(options: DrillOptions = {}): Promise<
     process.stdout.write('model provider: ' + alpha.response + ' -> ' + beta.response + '\n')
     process.stdout.write('data upgrade: ' + JSON.stringify(dataUpgrade.legacyReadback)
       + ' rollback=' + JSON.stringify(dataUpgrade.rollback) + '\n')
+    process.stdout.write('tool provider: ' + toolAlpha.echoResponse + ' -> ' + toolBeta.echoResponse + '\n')
+    process.stdout.write('sandbox provider: ' + sandboxAlpha.response + ' -> ' + sandboxBeta.response + '\n')
+    process.stdout.write('memory backend recall@8: ' + memoryBackendReplacement.jsonRecallAt8.toFixed(4)
+      + ' -> ' + memoryBackendReplacement.sqliteRecallAt8.toFixed(4)
+      + ' drop=' + String(memoryBackendReplacement.recallDropPercentagePoints) + 'pp\n')
+    process.stdout.write('export compatibility: metadata=' + String(exportCompatibility.currentMetadataArchiveAccepted)
+      + ' history=' + String(exportCompatibility.historyV1Accepted)
+      + ' unsupportedVersionRejected=' + String(exportCompatibility.unsupportedVersionRejected) + '\n')
     process.stdout.write('report: ' + out + '\n')
   }
   if (!report.ok) throw new Error('X-001 evolvability drill failed: ' + Object.entries(checks).filter(([, ok]) => !ok).map(([name]) => name).join(', '))
