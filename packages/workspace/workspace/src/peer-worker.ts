@@ -62,6 +62,7 @@ async function serve({ database, id, token, tool, executable }: z.infer<typeof s
           if (persistent && !output.handle || Buffer.byteLength(output.text) > 262144) throw new Error('invalid-response')
           reply = output
         } catch (error) {
+          // oxlint-disable-next-line typescript/no-unnecessary-condition -- The abort signal can change while the request runs.
           if (controller.signal.aborted) throw error
         }
         bus.transact(() => {

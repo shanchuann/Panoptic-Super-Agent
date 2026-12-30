@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto'
 import { endpoint } from './peer-mcp.ts'
 import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import type { z } from 'zod'
 import { brandString } from '@deepseek-ai/dsh-brand'
 import type { ProjectRegistry } from './projects.ts'
 import type { WorkspaceId } from './types.ts'
@@ -13,7 +14,7 @@ import { PeerBus, digest } from './peer-bus.ts'
 import type { PeerCommand, PeerSnapshot, ProjectTeamCommandResult } from './types.ts'
 
 function launch(database: string, cwd: string, id: string, token: string, signal: AbortSignal, executable?: string,
-  tool?: typeof endpoint._output): Promise<void> {
+  tool?: z.output<typeof endpoint>): Promise<void> {
   const source = import.meta.url.endsWith('.ts')
   const built = import.meta.url.endsWith('/types/peers.js') ? './peer-worker.js' : './types/peer-worker.js'
   const allowed = new Set([
@@ -43,7 +44,7 @@ function launch(database: string, cwd: string, id: string, token: string, signal
     child.once('error', failed)
     child.once('exit', failed)
     child.once('message', (ready) => {
-      if (stopped || ready !== 'ready') return failed()
+      if (stopped || ready !== 'ready') { failed(); return }
       stopped = true
       timeout.removeEventListener('abort', failed)
       child.off('exit', failed)
@@ -60,7 +61,7 @@ export class LocalPeers {
   private readonly reserving = new Set<string>()
   private readonly opened = new Map<string, PeerBus>()
   private readonly clients: readonly { id: string; name: string; file?: string }[]
-  private readonly tools: readonly (typeof endpoint._output)[]
+  private readonly tools: readonly z.output<typeof endpoint>[]
   private readonly home: string | undefined
 
   constructor(home = process.env.PANOPTIC_STANDALONE === '1' && process.env.PCS_COLLABORATION !== '0'
@@ -118,6 +119,8 @@ export class LocalPeers {
       } catch (error) {
         if (this.opened.get(database) !== bus) return
         bus.db.prepare('UPDATE peers SET seen=0 WHERE secret=?').run(digest(token))
+        // AbortSignal state can change while the async launch settles.
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- The closing signal is re-checked after await.
         if (!signal.aborted) throw error
       }
     }
@@ -172,7 +175,7 @@ export class LocalPeers {
    */
   supervise(workspaces: () => Iterable<[string, { path: string }]>, interval: number,
     report: (error: unknown) => void): () => Promise<void> {
-    if (!this.home) return async () => undefined
+    if (!this.home) return () => Promise.resolve()
     const controller = new AbortController()
     let running: Promise<void> | undefined
     const scan = async () => {
@@ -180,6 +183,7 @@ export class LocalPeers {
         if (controller.signal.aborted) return
         try {
           await this.recover(id, workspace.path, controller.signal)
+          // oxlint-disable-next-line typescript/no-unnecessary-condition -- The controller can abort across the earlier await.
           if (!controller.signal.aborted) await this.reconcile(id)
         } catch (error) {
           report(error)
@@ -286,15 +290,19 @@ export class LocalPeers {
           let accepted = false
           try {
             signal.throwIfAborted()
-            bus.transact(() => {
-              if (!ready()) return
-              if (source && !bus.db.prepare("INSERT OR IGNORE INTO forwards VALUES(?,?,'sent')")
-                .run(String(source.id), reviewer).changes) return
-              const task = source ? bus.send(author, reviewer, 'query', text, group) : bus.send('owner', author, 'task', text, group)
-              bus.db.prepare('INSERT INTO reviews(correlation,author,reviewer,request,question) VALUES(?,?,?,?,?)')
-                .run(group, author, reviewer, task, source ? task : null)
-              accepted = true
-            })
+            accepted = (() => {
+              let value = false
+              bus.transact(() => {
+                if (!ready()) return
+                if (source && !bus.db.prepare("INSERT OR IGNORE INTO forwards VALUES(?,?,'sent')")
+                  .run(String(source.id), reviewer).changes) return
+                const task = source ? bus.send(author, reviewer, 'query', text, group) : bus.send('owner', author, 'task', text, group)
+                bus.db.prepare('INSERT INTO reviews(correlation,author,reviewer,request,question) VALUES(?,?,?,?,?)')
+                  .run(group, author, reviewer, task, source ? task : null)
+                value = true
+              })
+              return value
+            })()
           } finally {
             if (!accepted) await this.projects.finishPeerReview(project, run, { actor: 'pcs', failure: 'review-not-dispatched' })
           }
@@ -303,13 +311,16 @@ export class LocalPeers {
           this.reserving.delete(group)
         }
       } else if (command.kind === 'disconnect-peer') {
-        let released = false
-        bus.transact(() => {
-          if (this.roster(bus.db).find(client => client.id === id)?.status !== 'idle') return
-          bus.db.prepare('UPDATE peers SET active=0 WHERE id=?').run(id)
-          bus.db.prepare('DELETE FROM supervision WHERE id=?').run(id)
-          released = true
-        })
+        const released = (() => {
+          let value = false
+          bus.transact(() => {
+            if (this.roster(bus.db).find(client => client.id === id)?.status !== 'idle') return
+            bus.db.prepare('UPDATE peers SET active=0 WHERE id=?').run(id)
+            bus.db.prepare('DELETE FROM supervision WHERE id=?').run(id)
+            value = true
+          })
+          return value
+        })()
         if (!released) return { kind: 'rejected', reason: 'peer-not-ready' }
       } else {
         if ((id.startsWith('mcp-') && command.persistent) || !command.text.trim() || Buffer.byteLength(command.text) > 262144) {

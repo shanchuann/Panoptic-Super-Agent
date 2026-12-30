@@ -103,7 +103,10 @@ async function runClient(client: ReturnType<typeof discover>[number], input: str
         failure = new Error('excess-output')
       } else output += chunk
     })
-    child.on('close', code => code === 0 && !failure ? resolve(output) : reject(failure ?? new Error('client-failed')))
+    child.on('close', (code) => {
+      if (code === 0 && !failure) resolve(output)
+      else reject(failure ?? new Error('client-failed'))
+    })
     child.stdin.end(input)
   })
   let text = ''

@@ -190,39 +190,41 @@ export class PeerBus {
    * @returns A listening HTTP server owned by the adapter.
    */
   async listen(): Promise<ReturnType<typeof createServer>> {
-    const server = createServer(async (request, response) => {
-      response.setHeader('Content-Type', 'application/json')
-      try {
-        if (request.method !== 'POST' || request.headers.origin || !request.headers.authorization?.startsWith('Bearer ')) {
-          throw new Error('not-authorized')
-        }
-        const agent = this.authorize(request.headers.authorization.slice(7))
-        const url = new URL(request.url ?? '/', 'http://127.0.0.1')
-        if (url.pathname === '/take') return response.end(JSON.stringify(this.take(agent, request.headers.authorization.slice(7), true)))
-        if (url.pathname === '/ack') {
-          const message = url.searchParams.get('id') ?? ''
-          if (this.db.prepare('SELECT 1 FROM events JOIN reviews USING(correlation) WHERE events.id=?').get(message)) {
-            throw new Error('managed-review')
+    const server = createServer((request, response) => {
+      void (async () => {
+        response.setHeader('Content-Type', 'application/json')
+        try {
+          if (request.method !== 'POST' || request.headers.origin || !request.headers.authorization?.startsWith('Bearer ')) {
+            throw new Error('not-authorized')
           }
-          this.finish(agent, message)
-          return response.end('{}')
+          const agent = this.authorize(request.headers.authorization.slice(7))
+          const url = new URL(request.url ?? '/', 'http://127.0.0.1')
+          if (url.pathname === '/take') return response.end(JSON.stringify(this.take(agent, request.headers.authorization.slice(7), true)))
+          if (url.pathname === '/ack') {
+            const message = url.searchParams.get('id') ?? ''
+            if (this.db.prepare('SELECT 1 FROM events JOIN reviews USING(correlation) WHERE events.id=?').get(message)) {
+              throw new Error('managed-review')
+            }
+            this.finish(agent, message)
+            return response.end('{}')
+          }
+          if (url.pathname === '/health') return response.end('{}')
+          if (url.pathname !== '/send') throw new Error('bad-route')
+          let payload = ''
+          request.setEncoding('utf8')
+          for await (const part of request) {
+            payload += String(part)
+            if (payload.length > 262144) throw new Error('oversize')
+          }
+          const correlation = url.searchParams.get('correlationId')
+          if (correlation && this.review(correlation)) throw new Error('managed-review')
+          const id = this.send(this.authorize(request.headers.authorization.slice(7)), url.searchParams.get('to') ?? '',
+            url.searchParams.get('type') ?? '', payload, url.searchParams.get('correlationId') ?? undefined)
+          response.end(JSON.stringify({ id }))
+        } catch {
+          response.writeHead(400).end(JSON.stringify({ error: 'delivery-failed' }))
         }
-        if (url.pathname === '/health') return response.end('{}')
-        if (url.pathname !== '/send') throw new Error('bad-route')
-        let payload = ''
-        request.setEncoding('utf8')
-        for await (const part of request) {
-          payload += String(part)
-          if (payload.length > 262144) throw new Error('oversize')
-        }
-        const correlation = url.searchParams.get('correlationId')
-        if (correlation && this.review(correlation)) throw new Error('managed-review')
-        const id = this.send(this.authorize(request.headers.authorization.slice(7)), url.searchParams.get('to') ?? '',
-          url.searchParams.get('type') ?? '', payload, url.searchParams.get('correlationId') ?? undefined)
-        response.end(JSON.stringify({ id }))
-      } catch {
-        response.writeHead(400).end(JSON.stringify({ error: 'delivery-failed' }))
-      }
+      })()
     })
     await new Promise<void>((resolve, reject) => {
       server.once('error', reject)
