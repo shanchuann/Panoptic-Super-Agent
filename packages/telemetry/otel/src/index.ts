@@ -2,6 +2,7 @@
 import { Context, Service } from '@deepseek-ai/cordis'
 import { EventLogReporter, type EventLogOptions } from './event-log.ts'
 import { SessionLogReporter, type SessionLogOptions } from './session-log.ts'
+import { TraceReporter, type TraceOptions } from './trace.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {
@@ -28,8 +29,18 @@ export default class OTel extends Service {
    * @returns the caller-owned channel, preserving complete accepted events within the request byte ceiling.
    */
   createSessionLogReporter(options: SessionLogOptions): SessionLogReporter { return new SessionLogReporter(options) }
+
+  /**
+   * Create an independent trace channel with real SDK trace and span identifiers.
+   * The consumer selects safe span attributes and owns shutdown; shutdown cancels pending exports on abort.
+   * @param options - transport, scope, resource, queue, and diagnostic settings selected by the consumer.
+   * @returns the caller-owned trace channel; no state is shared with other channels.
+   */
+  createTraceReporter(options: TraceOptions): TraceReporter { return new TraceReporter(options) }
 }
 
 export type { EventLogOptions, OTelEventRecord, OTelEventScalar, EventLogReporter } from './event-log.ts'
 export type { SessionLogProcessorOptions, SessionLogRecord, SessionLogOptions, SessionLogReporter } from './session-log.ts'
 export type { LogExporterOptions } from './transport.ts'
+export type { TraceExporterOptions } from './trace-transport.ts'
+export type { TraceOptions, TraceProcessorOptions, TraceSpan, TraceSpanOptions, TraceReporter } from './trace.ts'

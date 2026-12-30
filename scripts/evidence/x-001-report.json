@@ -1,0 +1,92 @@
+{
+  "drill": "X-001",
+  "generatedAt": "2026-12-30T00:00:00.000Z",
+  "ok": true,
+  "checks": {
+    "providerScriptChangedByConfiguration": true,
+    "providerAlphaAnswered": true,
+    "providerBetaAnswered": true,
+    "kernelSourceUnchanged": true,
+    "legacyWorkspaceRead": true,
+    "legacyProjectRead": true,
+    "legacyMemoryRead": true,
+    "upgradedProjectAuditWritten": true,
+    "upgradedMemoryFactWritten": true,
+    "rollbackRestoredProjectAudit": true,
+    "rollbackRestoredMemoryFacts": true,
+    "rollbackRestoredWorkspace": true
+  },
+  "modelProviderReplacement": {
+    "changedConfigurationField": "modelProvider.script",
+    "sides": [
+      {
+        "script": "scripts/drill/providers/alpha.ts",
+        "provider": "drill-provider",
+        "model": "drill-model",
+        "response": "alpha-script-response",
+        "chunkTypes": [
+          "block-start",
+          "text-delta",
+          "block-end",
+          "finish"
+        ]
+      },
+      {
+        "script": "scripts/drill/providers/beta.ts",
+        "provider": "drill-provider",
+        "model": "drill-model",
+        "response": "beta-script-response",
+        "chunkTypes": [
+          "block-start",
+          "text-delta",
+          "block-end",
+          "finish"
+        ]
+      }
+    ],
+    "kernelSource": "packages/llm/llm/src/index.ts",
+    "kernelSourceSha256Before": "236c38df3c93ca47377fd5d836e1df0edb3592675f20edf10abb294a2ef47d9a",
+    "kernelSourceSha256After": "236c38df3c93ca47377fd5d836e1df0edb3592675f20edf10abb294a2ef47d9a"
+  },
+  "dataUpgrade": {
+    "workspaceId": "legacy-workspace-0001",
+    "sessionId": "session-legacy-0001",
+    "projectRecordFormat": "bare-v1-record-without-operations",
+    "memoryRecord": {
+      "factId": "00000000-0000-4000-8000-000000000001",
+      "evidenceId": "00000000-0000-4000-8000-000000000002",
+      "summary": "Launch target is Friday"
+    },
+    "legacyReadback": {
+      "workspace": true,
+      "project": true,
+      "memory": true
+    },
+    "upgradedReadback": {
+      "projectAudit": 1,
+      "memoryFacts": 2,
+      "persistedFiles": true
+    },
+    "rollback": {
+      "restoredProjectAudit": 0,
+      "restoredMemoryFacts": 1,
+      "workspaceRestored": true
+    },
+    "backupFiles": [
+      "workspace.json",
+      "project.json",
+      "memory.json"
+    ]
+  },
+  "uncoveredSeams": [
+    "tool-provider replacement contract test",
+    "sandbox-provider replacement contract test",
+    "memory-provider replacement and export/import recall comparison",
+    "coordination-strategy registration drill",
+    "new-tool/MCP-server registration drill",
+    "remote-control pairing and audit drill",
+    "recorded-session replay and pass^k A/B comparison",
+    "old export-package acceptance or explicit refusal check",
+    "live migration of a released on-disk generation with schema-version bump"
+  ]
+}

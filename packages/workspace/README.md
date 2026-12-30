@@ -25,6 +25,7 @@ The workspace family lets a host product keep an ordered list of named projects 
 | Package | Role | ctx key |
 |---|---|---|
 | [`memory`](memory/README.md) | Stores explicitly confirmed project facts, evidence and removal receipts | `ctx.memory` |
+| [`project-observability`](project-observability/README.md) | Exports opt-in, redacted OpenTelemetry spans for project, Run, tool, and verification activity | `ctx.projectObservability` |
 | [`workspace`](workspace/README.md) | Provides named, ordered projects with the sessions that ran in each directory | `ctx.workspaceRegistry` |
 
 -----

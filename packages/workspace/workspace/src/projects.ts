@@ -2187,6 +2187,7 @@ export class ProjectRegistry {
    */
   async setMemoryPaused(id: WorkspaceId, owner: SessionId, revision: string, paused: boolean): Promise<void> {
     this.assertRegistered(id)
+    let added: ProjectAudit[] = []
     await this.records.update(id, (row) => {
       this.assertRegistered(id)
       const record = liveProject(row)
@@ -2195,6 +2196,7 @@ export class ProjectRegistry {
         throw new ProjectCommandError('project', 'memory', 'memory-changed')
       }
       const live = appendAudit(record, localCommand(id), paused ? 'memory.paused' : 'memory.resumed', owner)
+      added = live.audit.slice(record.audit.length)
       const history = 'live' in row ? row.importedHistory : undefined
       if (!paused && !history) return live
       return {
@@ -2203,6 +2205,7 @@ export class ProjectRegistry {
         ...(history ? { importedHistory: history } : {}),
       }
     })
+    this.emitAudit(id, added)
   }
 
   /**
@@ -2288,6 +2291,7 @@ export class ProjectRegistry {
       })
       return owner
     })
+    this.emitAudit(id, fresh.audit.slice(-1))
     return file.sha256
   }
 
@@ -2299,6 +2303,7 @@ export class ProjectRegistry {
   async forgetHistory(id: WorkspaceId, sha256: string): Promise<void> {
     this.assertRegistered(id)
     if (!this.records.get(id)) throw new ProjectCommandError('absent', 'history', 'history-unavailable')
+    let added: ProjectAudit[] = []
     await this.records.update(id, (row) => {
       this.assertRegistered(id)
       if (!('live' in row) || this.deleting.has(id) || row.importedHistory?.sha256 !== sha256
@@ -2306,8 +2311,10 @@ export class ProjectRegistry {
         throw new ProjectCommandError('project', 'history', 'history-changed')
       }
       const live = appendAudit(row.live, { ...localCommand(id), sessionId: row.live.sessionId }, 'history.removed', sha256)
+      added = live.audit.slice(row.live.audit.length)
       return row.memoryPaused ? { format: 'pcs.project-local', version: 1, live, memoryPaused: true } : live
     })
+    this.emitAudit(id, added)
   }
 
   private requireEmptyDestination(id: WorkspaceId): void {
@@ -2441,10 +2448,24 @@ export class ProjectRegistry {
   }
 
   private async updateLive(id: WorkspaceId, change: (current: ProjectRecord) => ProjectRecord): Promise<void> {
+    let added: ProjectAudit[] = []
     await this.records.update(id, (row) => {
-      const next = change(liveProject(row))
+      const prior = liveProject(row)
+      const next = change(prior)
+      added = next.audit.slice(prior.audit.length)
       return 'live' in row ? { ...row, live: next } : next
     })
+    this.emitAudit(id, added)
+  }
+
+  private emitAudit(id: WorkspaceId, entries: readonly ProjectAudit[]): void {
+    for (const entry of entries) {
+      try {
+        this.ctx.emit('workspace/project-audit', { workspaceId: id, entry })
+      } catch (error) {
+        this.ctx.logger.warn('Project audit observer failed (%s)', error instanceof Error ? error.name : 'unknown')
+      }
+    }
   }
 
   private visibleRecord(id: WorkspaceId): ProjectRecord | undefined {

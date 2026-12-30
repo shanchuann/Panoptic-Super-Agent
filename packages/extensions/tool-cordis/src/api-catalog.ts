@@ -1793,6 +1793,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'options', description: 'transport, scope, resource, queue, and diagnostic settings selected by the consumer.' }],
         returns: 'the caller-owned channel, preserving complete accepted events within the request byte ceiling.',
       },
+      {
+        signature: 'createTraceReporter(options: TraceOptions): TraceReporter',
+        description: 'Create an independent trace channel with real SDK trace and span identifiers. The consumer selects safe span attributes and owns shutdown; shutdown cancels pending exports on abort.',
+        parameters: [{ name: 'options', description: 'transport, scope, resource, queue, and diagnostic settings selected by the consumer.' }],
+        returns: 'the caller-owned trace channel; no state is shared with other channels.',
+      },
     ],
   },
   {
@@ -2084,6 +2090,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         signature: 'readonly telemetryDisabledEnv: string | undefined',
         description: 'Launch-time DSH_TELEMETRY_DISABLED value; any non-empty value opts out.',
         parameters: [],
+      },
+    ],
+  },
+  {
+    key: 'projectObservability',
+    summary: 'Project observability plugin.',
+    description: 'Project observability plugin. When enabled it sends OTLP/JSON spans carrying only opaque identifiers, statuses, tool names, and audit action names. A parent project span groups Run, verification, tool, and audit spans.',
+    methods: [
+      {
+        signature: 'async shutdown(): Promise<void>',
+        description: 'End open spans and flush the trace channel within the configured deadline.',
+        parameters: [],
+        returns: 'completion after delivery settles or the cancellation deadline aborts it.',
       },
     ],
   },
@@ -5126,6 +5145,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'info', description: 'the run\'s identity snapshot (id + meta).' }],
   },
   {
+    name: 'workspace/project-audit',
+    mode: 'emit',
+    signature: '\'workspace/project-audit\'(event: ProjectAuditEvent): void',
+    summary: 'Report one committed project audit entry after its durable write resolves.',
+    description: 'Report one committed project audit entry after its durable write resolves. Listeners must not mutate project state or echo user content; a listener failure is contained.',
+    parameters: [{ name: 'event', description: 'owning Workspace identity and the committed audit entry.' }],
+  },
+  {
     name: 'workspace/project-deleted',
     mode: 'parallel',
     signature: '\'workspace/project-deleted\'(id: WorkspaceId): Promise<void>',
@@ -7152,6 +7179,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ProjectArtifactValue',
     declaration: 'export type ProjectArtifactValue = {\n    kind: \'ready\';\n    text: string;\n} | {\n    kind: \'unavailable\';\n};',
+  },
+  {
+    name: 'ProjectAudit',
+    declaration: 'export type ProjectAudit = z.infer<typeof auditEntry>;',
+  },
+  {
+    name: 'ProjectAuditEvent',
+    declaration: 'export interface ProjectAuditEvent {\n    readonly workspaceId: WorkspaceId;\n    readonly entry: ProjectAudit;\n}',
   },
   {
     name: 'ProjectCodeReview',
@@ -9200,6 +9235,30 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ToolUseSummary',
     declaration: 'export interface ToolUseSummary {\n    tool_use_id: string;\n    tool: string;\n    input: Record<string, unknown>;\n}',
+  },
+  {
+    name: 'TraceExporterOptions',
+    declaration: 'export type TraceExporterOptions = LogExporterOptions;',
+  },
+  {
+    name: 'TraceOptions',
+    declaration: 'export interface TraceOptions {\n    exporter: TraceExporterOptions;\n    resourceAttributes: Attributes;\n    scope: {\n        name: string;\n        version?: string;\n    };\n    processor?: TraceProcessorOptions;\n    onFailure: (message: string, error?: Error) => void;\n}',
+  },
+  {
+    name: 'TraceProcessorOptions',
+    declaration: 'export type TraceProcessorOptions = Omit<BatchSpanProcessorOptions, \'exporter\' | \'selfObsMeterProvider\'>;',
+  },
+  {
+    name: 'TraceReporter',
+    declaration: 'export class TraceReporter {\n    constructor(options: TraceOptions);\n    startSpan(name: string, options: TraceSpanOptions = {}): TraceSpan;\n    withSpan<T>(name: string, options: TraceSpanOptions, fn: (span: TraceSpan) => T): T;\n    currentSpan(): TraceSpan | undefined;\n    async shutdown(signal?: AbortSignal): Promise<void>;\n}',
+  },
+  {
+    name: 'TraceSpan',
+    declaration: 'export interface TraceSpan {\n    spanContext(): {\n        traceId: string;\n        spanId: string;\n        traceFlags: number;\n    };\n    setAttribute(key: string, value: string | number | boolean): void;\n    setAttributes(attributes: Attributes): void;\n    setError(): void;\n    end(endTime?: Date): void;\n    isRecording(): boolean;\n    readonly raw: Span;\n}',
+  },
+  {
+    name: 'TraceSpanOptions',
+    declaration: 'export interface TraceSpanOptions {\n    attributes?: Attributes;\n    startTime?: Date;\n    parent?: TraceSpan;\n}',
   },
   {
     name: 'Transcript',

@@ -19,7 +19,7 @@ export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
 import { workspaceDomainSpec } from './spec.ts'
 import { ProjectRegistry } from './projects.ts'
-import { REVIEW_LEVELS, type ReviewLevel } from './project-model.ts'
+import { REVIEW_LEVELS, type ProjectAudit, type ReviewLevel } from './project-model.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
 import { registeredAgents } from './peer-adapters.ts'
 import type { LocalRoomAgent, SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
@@ -39,7 +39,7 @@ export {
   codeReviewVerdict, DEEP_REVIEW_LENSES, QUICK_REVIEW_LENSES, rankCodeReviewFindings, REVIEW_LEVEL_LENSES,
   REVIEW_LEVELS, STANDARD_REVIEW_LENSES,
 } from './project-model.ts'
-export type { ProjectReviewCandidate, ProjectReviewFinding, ReviewLevel } from './project-model.ts'
+export type { ProjectAudit, ProjectReviewCandidate, ProjectReviewFinding, ReviewLevel } from './project-model.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */
 export type WorkspaceId = WorkspaceIdBrand
@@ -107,6 +107,14 @@ export class WorkspaceOrderInvalidError extends Error {
 }
 
 
+/** One committed project audit entry reported after its durable write. */
+export interface ProjectAuditEvent {
+  /** Project Workspace identity whose audit trail changed. */
+  readonly workspaceId: WorkspaceId
+  /** Committed audit entry, including its command and correlation identifiers. */
+  readonly entry: ProjectAudit
+}
+
 /** The session an archive request is about to write into the archive set. */
 export interface SessionActivityRequest {
   readonly sessionId: SessionId
@@ -165,6 +173,13 @@ declare module '@deepseek-ai/cordis' {
      * @mode parallel
      */
     'workspace/session-stop'(request: SessionActivityRequest): Promise<void> | void
+    /**
+     * Report one committed project audit entry after its durable write resolves.
+     * Listeners must not mutate project state or echo user content; a listener failure is contained.
+     * @param event - owning Workspace identity and the committed audit entry.
+     * @mode emit
+     */
+    'workspace/project-audit'(event: ProjectAuditEvent): void
   }
 }
 

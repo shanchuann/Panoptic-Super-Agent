@@ -473,6 +473,7 @@ flowchart TD
   end
   subgraph group_workspace["packages/workspace"]
     pkg_memory["memory"]
+    pkg_project_observability["project-observability"]
     pkg_workspace["workspace"]
   end
   pkg_session --> pkg_scope
@@ -653,6 +654,10 @@ flowchart TD
   pkg_memory --> pkg_storage
   pkg_memory --> pkg_storage_domain
   pkg_memory --> pkg_workspace
+  pkg_project_observability --> pkg_llm
+  pkg_project_observability --> pkg_otel
+  pkg_project_observability --> pkg_session
+  pkg_project_observability --> pkg_workspace
   pkg_llm_deepseek_api_key --> pkg_credentials
   pkg_llm_deepseek_api_key --> pkg_launch_environment
   pkg_llm_deepseek_api_key --> pkg_llm
@@ -1713,6 +1718,7 @@ flowchart TD
 | [`bash-local`](../packages/shell/bash-local) | `shell` | [`shell`](../packages/shell/shell), [`subprocess`](../packages/subprocess/subprocess), [`timeout`](../packages/util/timeout) |
 | [`pwsh-local`](../packages/shell/pwsh-local) | `shell` | [`shell`](../packages/shell/shell), [`subprocess`](../packages/subprocess/subprocess), [`timeout`](../packages/util/timeout) |
 | [`memory`](../packages/workspace/memory) | `workspace` | [`session`](../packages/core/session), [`storage`](../packages/storage/storage), [`storage-domain`](../packages/storage/storage-domain), [`workspace`](../packages/workspace/workspace) |
+| [`project-observability`](../packages/workspace/project-observability) | `workspace` | [`llm`](../packages/llm/llm), [`otel`](../packages/telemetry/otel), [`session`](../packages/core/session), [`workspace`](../packages/workspace/workspace) |
 | [`llm-deepseek-api-key`](../packages/llm/llm-deepseek-api-key) | `llm` | [`credentials`](../packages/credentials/credentials), [`launch-environment`](../packages/util/launch-environment), [`llm`](../packages/llm/llm), [`llm-deepseek`](../packages/llm/llm-deepseek) |
 | [`llm-retry`](../packages/llm/llm-retry) | `llm` | [`agent`](../packages/core/agent), [`brand`](../packages/util/brand), [`llm`](../packages/llm/llm), [`session`](../packages/core/session), [`session-projection`](../packages/session/session-projection), [`timeout`](../packages/util/timeout) |
 | [`agent-default-model`](../packages/core/agent-default-model) | `core` | [`agent`](../packages/core/agent), [`llm`](../packages/llm/llm) |

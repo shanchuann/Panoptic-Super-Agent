@@ -288,13 +288,22 @@ async remember(project: WorkspaceId, input: MemoryInput): Promise<MemoryHit>
  * @param owner - Its current primary Session.
  * @returns Detached facts in stable identity order, including the approved source excerpts.
  */
-exportFacts(project: WorkspaceId, owner: SessionId): MemoryFact[]
+exportFacts(project: WorkspaceId, owner: SessionId): LegacyMemoryFact[]
 
 /**
- * Search only the specified project. Every result names an L0 reference.
+ * Read every current active fact with all extended policy metadata for the owning project.
+ * Refuse while a write is pending so a snapshot cannot race a removal.
+ * @param project - The selected source project.
+ * @param owner - Its current primary Session.
+ * @returns Detached active facts in stable identity order.
+ */
+activeFacts(project: WorkspaceId, owner: SessionId): MemoryFact[]
+
+/**
+ * Search the specified project and facts explicitly shared into it. Every result names an L0 reference.
  * @param project - Host-resolved project.
  * @param query - Search terms, or empty to list current entries.
- * @returns Pinned hits first, followed by remaining matches.
+ * @returns Weighted hits (pinned first) with an origin marker on shared facts.
  */
 recall(project: WorkspaceId, query: string): MemoryHit[]
 
@@ -315,6 +324,24 @@ get(project: WorkspaceId, id: MemoryId): MemoryHit | undefined
 evidence(project: WorkspaceId, id: EvidenceId): MemoryEvidence | undefined
 
 /**
+ * Compute one fact's current weight without changing it.
+ * @param project - Host-resolved project.
+ * @param id - Fact identity.
+ * @param at - Evaluation time in epoch milliseconds.
+ * @returns Current strength, including shared facts visible to the project.
+ */
+weight(project: WorkspaceId, id: MemoryId, at: number = Date.now()): number | undefined
+
+/**
+ * Describe importance, lifetime, tier, staleness and review timing for one fact.
+ * @param project - Host-resolved project.
+ * @param id - Fact identity.
+ * @param at - Evaluation time in epoch milliseconds.
+ * @returns Derived weight fields, or undefined when the fact is not visible.
+ */
+describe(project: WorkspaceId, id: MemoryId, at: number = Date.now()): (MemoryWeightView & { id: MemoryId }) | undefined
+
+/**
  * Change priority without modifying the evidence.
  * @param project - Host-resolved project.
  * @param owner - Confirming primary Session.
@@ -322,6 +349,144 @@ evidence(project: WorkspaceId, id: EvidenceId): MemoryEvidence | undefined
  * @param pinned - Desired priority.
  */
 async pin(project: WorkspaceId, owner: SessionId, id: MemoryId, pinned: boolean): Promise<void>
+
+/**
+ * Strengthen a fact after effective use and record the reinforcement event.
+ * @param project - Host-resolved project.
+ * @param owner - Confirming primary Session.
+ * @param id - Target fact.
+ * @param reason - Recognized effective-use event.
+ * @returns The updated fact view.
+ */
+async reinforce(project: WorkspaceId, owner: SessionId, id: MemoryId, reason: ReinforcementReason = 'user_confirmed'): Promise<MemoryHit>
+
+/**
+ * Record an owner review outcome and reschedule the fact without recording a reinforcement unless requested.
+ * @param project - Host-resolved project.
+ * @param owner - Reviewing primary Session.
+ * @param id - Target fact.
+ * @param outcome - Keep the fact as-is or reinforce it.
+ * @param reason - Effective-use reason required when reinforcing through a review.
+ * @returns The stored content-free review record.
+ */
+async recordReview(project: WorkspaceId, owner: SessionId, id: MemoryId, outcome: ReviewOutcome = 'kept', reason: ReinforcementReason = 'user_confirmed'): Promise<MemoryReviewRecord>
+
+/**
+ * List upcoming and overdue reviews ordered by deadline.
+ * @param project - Host-resolved project.
+ * @param options - Evaluation time, due-only filter and bound.
+ * @returns Review entries; empty when reviews are disabled or the project is unavailable.
+ */
+reviewSchedule(project: WorkspaceId, options: MemoryReviewScheduleOptions = {}): MemoryReview[]
+
+/**
+ * List only reviews whose deadlines have passed.
+ * @param project - Host-resolved project.
+ * @param at - Evaluation time in epoch milliseconds.
+ * @returns Overdue review entries ordered by deadline.
+ */
+dueReviews(project: WorkspaceId, at: number = Date.now()): MemoryReview[]
+
+/**
+ * Read content-free review and reinforcement history.
+ * @param project - Host-resolved project.
+ * @param fact - Optional fact filter.
+ * @returns Stored review records in chronological order.
+ */
+reviewsFor(project: WorkspaceId, fact?: MemoryId): MemoryReviewRecord[]
+
+/**
+ * List the review and reinforcement history for a project or one fact.
+ * @param project - Host-resolved project.
+ * @param fact - Optional fact filter.
+ * @returns Stored review records in chronological order.
+ */
+reviews(project: WorkspaceId, fact?: MemoryId): MemoryReviewRecord[]
+
+/**
+ * Produce owner-reviewable merge and archive suggestions without changing facts unless requested.
+ * @param project - Host-resolved project.
+ * @param owner - Current primary Session.
+ * @param options - Whether to apply the generated suggestions immediately.
+ * @returns The run identity and persisted suggestions.
+ */
+async consolidate(project: WorkspaceId, owner: SessionId, options: ConsolidationOptions = {}): Promise<ConsolidationReport>
+
+/**
+ * List persisted consolidation suggestions.
+ * @param project - Host-resolved project.
+ * @param status - Optional status filter.
+ * @returns Suggestions in persistence order.
+ */
+suggestionsFor(project: WorkspaceId, status?: SuggestionStatus): MemorySuggestionRecord[]
+
+/**
+ * List persisted consolidation suggestions for a project.
+ * @param project - Host-resolved project.
+ * @param status - Optional status filter.
+ * @returns Suggestions in persistence order.
+ */
+suggestions(project: WorkspaceId, status?: SuggestionStatus): MemorySuggestionRecord[]
+
+/**
+ * Apply one pending suggestion. Merge archives duplicate facts and records their origin; archive hides one fact.
+ * @param project - Host-resolved project.
+ * @param owner - Current primary Session.
+ * @param suggestionId - Suggestion to apply.
+ * @returns The applied suggestion record.
+ */
+async applyConsolidation(project: WorkspaceId, owner: SessionId, suggestionId: MemorySuggestionId): Promise<MemorySuggestionRecord>
+
+/**
+ * Roll back an applied suggestion, restoring only facts still archived by that suggestion.
+ * @param project - Host-resolved project.
+ * @param owner - Current primary Session.
+ * @param suggestionId - Suggestion to roll back.
+ * @returns The rolled-back suggestion record.
+ */
+async rollbackConsolidation(project: WorkspaceId, owner: SessionId, suggestionId: MemorySuggestionId): Promise<MemorySuggestionRecord>
+
+/**
+ * List archived facts the owner can recover by rolling back their suggestion.
+ * @param project - Host-resolved project.
+ * @param owner - Current primary Session.
+ * @returns Detached archived facts including preserved evidence.
+ */
+archivedFacts(project: WorkspaceId, owner: SessionId): MemoryArchivedFact[]
+
+/**
+ * Explicitly share one active fact with another project. Only the source owner can create a share.
+ * @param project - Source project.
+ * @param owner - Source primary Session.
+ * @param id - Active fact to share.
+ * @param targetProject - Recipient project.
+ * @returns The existing or newly created share record.
+ */
+async share(project: WorkspaceId, owner: SessionId, id: MemoryId, targetProject: WorkspaceId): Promise<MemoryShareRecord>
+
+/**
+ * Remove an explicit share from either its source or target project.
+ * @param project - Source or target project.
+ * @param owner - Primary Session of that project.
+ * @param shareId - Share to remove.
+ */
+async unshare(project: WorkspaceId, owner: SessionId, shareId: MemoryShareId): Promise<void>
+
+/**
+ * List explicit shares touching a project.
+ * @param project - Source or target project.
+ * @param owner - Optional primary Session; when present, ownership and access are enforced.
+ * @returns Share records in chronological order.
+ */
+sharesFor(project: WorkspaceId, owner?: SessionId): MemoryShareRecord[]
+
+/**
+ * List explicit shares touching a project.
+ * @param project - Source or target project.
+ * @param owner - Optional primary Session; when present, ownership and access are enforced.
+ * @returns Share records in chronological order.
+ */
+shares(project: WorkspaceId, owner?: SessionId): MemoryShareRecord[]
 
 /**
  * Replace the approved content and evidence with one content-free receipt.
@@ -351,6 +516,22 @@ context(project: WorkspaceId, query: string, contextWindow: number): string
 Types: [SessionId](core.zh.md)
 
 Source: [`packages/workspace/memory/src/index.ts`](../../packages/workspace/memory/src/index.ts)
+
+<a id="ctxprojectobservability--projectobservability"></a>
+
+### `ctx.projectObservability` — `ProjectObservability`
+
+Project observability plugin. When enabled it sends OTLP/JSON spans carrying only opaque identifiers, statuses, tool names, and audit action names. A parent project span groups Run, verification, tool, and audit spans.
+
+```ts cordis-catalog
+/**
+ * End open spans and flush the trace channel within the configured deadline.
+ * @returns completion after delivery settles or the cancellation deadline aborts it.
+ */
+async shutdown(): Promise<void>
+```
+
+Source: [`packages/workspace/project-observability/src/index.ts`](../../packages/workspace/project-observability/src/index.ts)
 
 <a id="ctxprojectteamidentity--projectteamidentity"></a>
 
@@ -801,6 +982,24 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 <a id="workspace-events"></a>
 
 ### `workspace/*` events
+
+<a id="workspaceproject-audit--emit"></a>
+
+#### `workspace/project-audit` — emit
+
+Report one committed project audit entry after its durable write resolves. Listeners must not mutate project state or echo user content; a listener failure is contained.
+
+```ts cordis-catalog
+/**
+ * Report one committed project audit entry after its durable write resolves.
+ * Listeners must not mutate project state or echo user content; a listener failure is contained.
+ * @param event - owning Workspace identity and the committed audit entry.
+ * @mode emit
+ */
+'workspace/project-audit'(event: ProjectAuditEvent): void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
 
 <a id="workspaceproject-deleted--parallel"></a>
 

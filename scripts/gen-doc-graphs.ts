@@ -495,8 +495,15 @@ const SERVICE_ROLES: ServiceRole[] = [
     pkg: 'otel',
     title: 'Shared OTel reporting channels',
     mode: 'service',
-    consumers: ['host-product-telemetry-otel', 'session-telemetry-otel'],
-    note: 'Product analytics and Session feedback adapters create independent reporting channels through one injected service.',
+    consumers: ['host-product-telemetry-otel', 'session-telemetry-otel', 'project-observability'],
+    note: 'Product analytics, Session feedback, and project tracing adapters create independent reporting channels through one injected service.',
+  },
+  {
+    key: 'projectObservability',
+    pkg: 'project-observability',
+    title: 'Project trace reporter',
+    mode: 'service',
+    note: 'Opt-in adapter that exports redacted project, Run, tool, verification, and audit spans over one OTel trace channel; disabled by default.',
   },
   {
     key: 'productTelemetry',

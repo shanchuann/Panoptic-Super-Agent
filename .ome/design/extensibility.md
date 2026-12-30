@@ -102,3 +102,11 @@ L0 内核     Agent 循环 ， 会话事件 ， 工具执行契约 ， 组装钩
 - 内核冻结与 DSH 插件体系（[06-repo-seams](../research/06-repo-seams.md)）一致；
 - 升级证据与 ADR-0006 D9、metrics §8 一致；
 - 任务：[X-001](../tasks/X-001.md) 承接本文件。
+## 8. X-001 演练落地
+
+- 演练脚本：`scripts/x-001-evolvability-drill.ts`；复跑测试：`scripts/x-001-evolvability-drill.spec.ts`；JSON 报告：`scripts/evidence/x-001-report.json`（`--at` 固定 `generatedAt`，`--out` 指定输出路径）。运行方式与字段说明见 [cookbook](../../docs/cookbook/evolvability-drill.md)。
+- 已覆盖：模型 provider 脚本替换（仅改配置字段 `modelProvider.script`，真实 `@deepseek-ai/dsh-llm` 运行时与路由不变）；项目/记忆旧数据回读、升级写入与备份恢复回退（裸 v1 项目记录且无操作账本、仅含必填字段的旧记忆事实、缺少后续字段的 workspace 全局状态）。
+- 升级流程：先补 seam 契约与测试；快照持久数据到实时根目录之外；运行演练与 seam 测试；开关后应用 provider 或数据变更并观察；验证升级后回读；将本次 JSON 报告与快照校验值留档。
+- 回滚步骤：关闭开关、停止进程、用升级前快照覆盖实时根目录、重新运行旧数据回读检查。禁止原地混合新旧代数据。
+- 未覆盖 seam（报告 `uncoveredSeams` 同步列出）：tool provider、sandbox provider、带 Recall 对比的记忆后端替换、coordination strategy、新工具/MCP server、远程控制配对与审计、录制会话回放与 pass^k 对比、旧版导出包接受或明确拒绝、已发布代的 schema 版本升级迁移。
+- 迁移报告：每次升级将对应 `x-001-report.json` 或 seam 报告与数据快照校验值保存到证据目录。

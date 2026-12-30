@@ -3,26 +3,26 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/workspace/memory/README.md
 /:
-  en: fbd02432c41f7d06
-  zh: a3501f1ecd9b58ec
+  en: c0c4b20694f6b345
+  zh: fc6739478dbd96ea
 /deepseek-ai-dsh-memory:
   en: 171084cccd739d09
   zh: a5e003a89a46f506
 /deepseek-ai-dsh-memory/summary:
-  en: f3238cf753f03714
-  zh: 8d9aae91f487df9c
+  en: abed5d1cf497efa3
+  zh: 77a1ea00235cb8d1
 /deepseek-ai-dsh-memory/table-of-contents:
   en: 51bc4fd7dbab3a75
   zh: be08589a8d2e121d
 /deepseek-ai-dsh-memory/use-this-package:
-  en: ee80b10dbde08a26
-  zh: 744d91cc5b0b893c
+  en: a6d163f5b7184e85
+  zh: 18c50ccc3ed305fe
 /deepseek-ai-dsh-memory/understand-the-implementation:
-  en: 84a3cd85ac9f4aaf
-  zh: dd8d45d3677707fc
+  en: c27b9f877a4d3d35
+  zh: 9fd35b1c4841e44c
 /deepseek-ai-dsh-memory/further-exploration:
-  en: ccf2357306669d51
-  zh: b349714c66adcb21
+  en: af6b85a29de12a19
+  zh: b27e42c2666464a5
 /deepseek-ai-dsh-memory/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -30,17 +30,17 @@
   en: 7512cbcbe8e07989
   zh: e3f87bf04b043c54
 /deepseek-ai-dsh-memory/model-experience/recall-and-explicit-updates/what-the-model-sees:
-  en: 5a17d38f30126512
-  zh: 6f4b0329a6aadb9e
+  en: c4f5da74a6206c1d
+  zh: 1bdf7c66d5fdbb8f
 /deepseek-ai-dsh-memory/model-experience/recall-and-explicit-updates/token-effect:
-  en: 2997e1e4e00923d4
-  zh: acd1aac9708c2143
+  en: 13609d8ec0665168
+  zh: e8bf7811acab5392
 /deepseek-ai-dsh-memory/model-experience/recall-and-explicit-updates/kv-cache-effect:
   en: b2bce71fef8bd434
   zh: 60cdd6a10649c027
 /deepseek-ai-dsh-memory/known-limitations-and-deferred-work:
-  en: 8f5ca51cc94ea006
-  zh: 1afa56a4aaf6a1f6
+  en: 7c65983e42c4a1af
+  zh: fcfb504665b34963
 /deepseek-ai-dsh-memory/known-limitations-and-deferred-work/dev-note:
-  en: e67f633dc6fe7773
-  zh: b2c8f7769571d089
+  en: f2a1cf7915322b45
+  zh: a66ba8599b25d904
