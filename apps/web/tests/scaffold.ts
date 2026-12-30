@@ -306,7 +306,7 @@ export interface WebScaffold {
 /** Options for {@link launchWebScaffold}. */
 export interface LaunchOptions {
   /** Opt-in provider evaluation only. Uses the PCS store by reference in an otherwise isolated home. */
-  livePcsGo?: true | 'tiers' | 'cross'
+  livePcsGo?: true | 'tiers' | 'cross' | 'shadow'
   /** Boot the standalone project graph and account-free Web profile. */
   panoptic?: boolean
   /** Override the developer-tools preference; omitted uses the shipped default. */
@@ -697,6 +697,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
           : [{ id: 'deepseek-v4.1-flash' }],
       } } } },
       { id: 'agent-default-model', config: { provider: 'opencode-go', model: 'deepseek-v4.1-flash', reasoningEffort: 'high' } },
+      ...options.livePcsGo === 'shadow' ? [{ id: 'memory', config: { enabled: true, shadow: true } }] : [],
       { id: 'permission', config: { defaultPreset: 'read-only', presets: { 'read-only': { sandbox: 'read-only', approval: 'ask' } } } },
     ] : [],
     // The shipped directory-picker row is the -auto chooser, which resolves

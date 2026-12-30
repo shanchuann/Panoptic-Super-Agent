@@ -16,6 +16,8 @@ export type MemoryReviewId = Branded<'MemoryReviewId'>
 export type MemorySuggestionId = Branded<'MemorySuggestionId'>
 /** Durable identity of one explicit cross-project share. */
 export type MemoryShareId = Branded<'MemoryShareId'>
+/** Durable identity of one content-free shadow observation. */
+export type MemoryObservationId = Branded<'MemoryObservationId'>
 /** Durable identity grouping one consolidation run. */
 export type MemoryConsolidationRunId = Branded<'MemoryConsolidationRunId'>
 
@@ -60,6 +62,7 @@ const evidenceId = z.uuid().transform(value => brandString<EvidenceId>(value))
 const reviewId = z.uuid().transform(value => brandString<MemoryReviewId>(value))
 const suggestionId = z.uuid().transform(value => brandString<MemorySuggestionId>(value))
 const shareId = z.uuid().transform(value => brandString<MemoryShareId>(value))
+const observationId = z.uuid().transform(value => brandString<MemoryObservationId>(value))
 const runId = z.uuid().transform(value => brandString<MemoryConsolidationRunId>(value))
 const memoryKind = z.enum(MEMORY_KINDS)
 const memorySource = z.enum(MEMORY_SOURCES)
@@ -190,6 +193,15 @@ const share = z.strictObject({
 /** One explicit owner-authorized share of a fact into another project. */
 export type MemoryShareRecord = z.infer<typeof share>
 
+// Shadow observations retain candidate identities and sizes only: never the query or excerpt.
+const shadowObservation = z.strictObject({
+  id: observationId, project, session, at: seq,
+  window: z.int().nonnegative(), bytes: z.int().nonnegative(), facts: z.array(id).max(32),
+})
+
+/** One content-free record of the context that would have been injected by a shadow run. */
+export type MemoryShadowObservation = z.infer<typeof shadowObservation>
+
 /**
  * Apply today's disclosure rules without changing the durable decoder for previously valid records.
  * @param fact - A stored, explicitly confirmed fact or archived fact.
@@ -208,6 +220,7 @@ export const memoryDomain = defineDomain({
     reviews: domainTable<MemoryReviewId, MemoryReviewRecord>(review),
     suggestions: domainTable<MemorySuggestionId, MemorySuggestionRecord>(suggestion),
     shares: domainTable<MemoryShareId, MemoryShareRecord>(share),
+    observations: domainTable<MemoryObservationId, MemoryShadowObservation>(shadowObservation),
   },
 })
 
@@ -250,6 +263,17 @@ export function validateSuggestion(value: MemorySuggestionRecord): MemorySuggest
  */
 export function validateShare(value: MemoryShareRecord): MemoryShareRecord {
   const parsed = share.safeParse(value)
+  if (!parsed.success) throw new MemoryError('invalid-input')
+  return parsed.data
+}
+
+/**
+ * Parse a shadow observation at its durable write boundary.
+ * @param value - Untrusted observation candidate.
+ * @returns The validated observation record.
+ */
+export function validateShadowObservation(value: MemoryShadowObservation): MemoryShadowObservation {
+  const parsed = shadowObservation.safeParse(value)
   if (!parsed.success) throw new MemoryError('invalid-input')
   return parsed.data
 }
