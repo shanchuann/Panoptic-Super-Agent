@@ -45,7 +45,7 @@ async function delivery(options: {
   const files = new Map<string, string>([
     'pcs.cmd', 'runtime/LICENSE', 'LICENSE', 'NOTICE', 'native/system/LICENSE',
     'README.md', 'README.zh.md', 'CHANGES.md', 'CHANGES.zh.md', 'RECOVERY.md', 'RECOVERY.zh.md',
-    'TRIAL.md', 'TRIAL.zh.md', 'trial.csv', 'examples/local.yml', 'examples/roles.yml', 'examples/sandbox.yml',
+    'TRIAL.md', 'TRIAL.zh.md', 'trial.csv', 'examples/memory-shadow.yml', 'examples/local.yml', 'examples/roles.yml', 'examples/sandbox.yml',
     'examples/session-jsonl.yml', 'sample/brief.md', 'sample/counts.csv', 'sample/queue.csv', 'THIRD_PARTY_NOTICES.md',
     frontend + '/dist/index.html', launcher,
   ].map(file => [file, 'example']))
@@ -100,7 +100,7 @@ it.each(['missing', 'unlisted', 'foreign', 'digest', 'uncredited', 'concealed'] 
   },
 )
 
-it.each(['TRIAL.md', 'TRIAL.zh.md', 'trial.csv', 'native/system/LICENSE', launcher, 'examples/session-jsonl.yml'])(
+it.each(['TRIAL.md', 'TRIAL.zh.md', 'trial.csv', 'native/system/LICENSE', launcher, 'examples/session-jsonl.yml', 'examples/memory-shadow.yml'])(
   'refuses a self-consistent inventory missing %s', async (omit) => {
     const { check } = await delivery({ omit })
     await expect(check()).rejects.toThrow('Invalid PCS installation')

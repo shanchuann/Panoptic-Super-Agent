@@ -129,6 +129,8 @@ A local edit also requires the saved before and after values. Its replay value m
 
 `projectTransfer` limits project files, memory controls and usage pages to the local owner. Export rechecks the original write receipts and confirmed excerpts. Preview checks the file format, references, size and content digest. Import requires an unused registered workspace. After a lost reply, read the destination and acknowledge the saved receipt before making another change.
 
+`projectTransfer.memory` adds the owner's seven-day `shadow` totals only for an active project observing without injection. Reload this view before downloading statistics. A paused, denied or unavailable read cannot authorize a previously displayed report.
+
 The generated [configuration catalog](../../../docs/config-catalog.md#deepseek-aidsh-api-session-controller) is the exhaustive source for accepted fields and their JSDoc.
 
 -----

@@ -459,6 +459,61 @@ it('checks the shipped sample by row and digest and rejects bad counts without e
   await expect(run('check-install')).rejects.toMatchObject({ code: 'installation' })
 })
 
+it('uses the exact shadow download for a new evaluation sheet, with no data home access or automatic change', async () => {
+  const { run, home, snapshot, restored, report } = await fixture()
+  const input = JSON.stringify({
+    version: 1, policy: '1'.repeat(64), timeZone: 'Asia/Shanghai', current: 0.15,
+    observedDays: 1, observations: 1, compared: 1,
+    days: Array.from({ length: 7 }, (_, index) => {
+      const n = Number(index === 6)
+      return { date: '2025-10-0' + String(index + 1), observations: n, compared: n, withCandidates: n, facts: n, bytes: n * 32 }
+    }),
+    variants: [0.06, 0.15, 0.35].map(threshold => ({ threshold, withCandidates: 1, facts: 1, bytes: 32 })),
+  }) + '\n'
+  const files = await readdir(home, { recursive: true })
+  await writeFile(report, input)
+  const summary = await run('shadow-summary', report)
+  expect(summary).toMatchObject({ status: 'ready', sessions: 0, shadow: { observedDays: 1, compared: 1, automaticInjection: false } })
+  expect(JSON.stringify(summary)).not.toContain(report)
+  await run('shadow-template', report, snapshot)
+  await expect(run('shadow-template', report, snapshot)).rejects.toMatchObject({ code: 'destination-exists' })
+  await expect(run('shadow-template', report, join(home, 'data.json'))).rejects.toMatchObject({ code: 'overlap' })
+  const raw = await readFile(snapshot, 'utf8')
+  const digest = createHash('sha256').update(input).digest('hex')
+  expect(JSON.parse(raw)).toMatchObject({ version: 1, reportSha256: digest, realUseConfirmed: false, lambda: null, mu: null })
+  await expect(run('shadow-compare', report, snapshot)).rejects.toMatchObject({ code: 'shadow-invalid' })
+  await writeFile(restored, JSON.stringify({ version: 1, reportSha256: digest, evaluationSha256: '2'.repeat(64),
+    realUseConfirmed: false, lambda: 0.001, mu: 0.1,
+    variants: [0.06, 0.15, 0.35].map(threshold => ({ threshold, trials: 2, passed: 1, injectedTokens: 200,
+      evaluatedFacts: 4, staleFacts: 0, evaluatedPairs: 2, conflicts: 0 })),
+  }))
+  const result = await run('shadow-compare', report, restored)
+  expect(result).toMatchObject({ status: 'shadow-incomplete', shadow: {
+    state: 'insufficient-evidence', gaps: ['real-use', 'calendar'], configurationChanged: false,
+  } })
+  expect(result.shadow).not.toHaveProperty('candidates')
+  expect(await readFile(report, 'utf8')).toBe(input)
+  expect(await readFile(snapshot, 'utf8')).toBe(raw)
+  expect(await readdir(home, { recursive: true })).toEqual(files)
+})
+
+it('blocks private input, oversized reports, links and an incomplete command without echoing their contents', async () => {
+  const { run, home, snapshot, report } = await fixture()
+  await expect(run('shadow-compare', report)).rejects.toMatchObject({ code: 'usage' })
+  await expect(run('shadow-summary', report, 'ignored')).rejects.toMatchObject({ code: 'usage' })
+  await expect(run('shadow-summary', join(home, '.env'))).rejects.toMatchObject({ code: 'overlap' })
+  await writeFile(report, '{"query":"unexpected private text"}')
+  await expect(run('shadow-summary', report)).rejects.toMatchObject({ code: 'shadow-invalid' })
+  await expect(run('shadow-summary', report)).rejects.not.toThrow('unexpected private text')
+  await writeFile(report, Buffer.from([0xff, 0x7b, 0x7d]))
+  await expect(run('shadow-summary', report)).rejects.toMatchObject({ code: 'shadow-invalid' })
+  await writeFile(report, 'x'.repeat(65537))
+  await expect(run('shadow-summary', report)).rejects.toMatchObject({ code: 'unsupported' })
+  await writeFile(report, '{}')
+  await link(report, snapshot)
+  await expect(run('shadow-summary', snapshot)).rejects.toMatchObject({ code: 'unsupported' })
+})
+
 async function closedWebSnapshot(mode?: 'missing' | 'different') {
   const local = await fixture()
   const { home } = local
@@ -644,6 +699,60 @@ it.each(['future', 'truncated', 'other-session'] as const)('blocks a %s newest S
   })
   await expect(run('verify', snapshot)).resolves.toMatchObject({ digest: backup.digest })
 })
+
+it.each(['current', 'historical', 'orphan', 'cross-project', 'extra-table', 'extra-field', 'pending-forgotten'] as const)(
+  'checks %s memory extensions in a closed backup and preserves its bytes', async (kind) => {
+    const { home, snapshot, restored, run } = await closedWebSnapshot()
+    const file = 'storages/memory.sqlite'
+    const db = new DatabaseSync(join(home, file))
+    const id = 'e96c99c9-01d7-4226-a53f-91520d4af4a0'
+    const fact = 'f6d83593-e55d-4436-8002-4373803064b4'
+    const suggestion = 'a88cabb3-1e1a-4076-9b1e-4fb3610c2d59'
+    try {
+      db.exec(`PRAGMA user_version = 1;
+        CREATE TABLE units(name TEXT PRIMARY KEY, version INTEGER NOT NULL) STRICT;
+        CREATE TABLE unit_globals(unit TEXT PRIMARY KEY REFERENCES units(name), value TEXT NOT NULL) STRICT;
+        INSERT INTO units VALUES ('memory', 1)`)
+      for (const table of ['facts', 'observations', 'suggestions', 'shares', 'reviews', 'comparisons']) {
+        if (kind === 'historical' && table === 'comparisons') continue
+        db.exec('CREATE TABLE u_memory_' + table + '(key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT')
+      }
+      if (kind === 'extra-table') db.exec('CREATE TABLE sqliteXunknown (value TEXT) STRICT')
+      const project = 'example'
+      db.prepare('INSERT INTO u_memory_facts VALUES (?, ?)').run(fact, JSON.stringify({
+        state: 'forgotten', id: fact, project, at: 4,
+      }))
+      db.prepare('INSERT INTO u_memory_suggestions VALUES (?, ?)').run(suggestion, JSON.stringify({
+        id: suggestion, project, kind: 'archive', reason: 'expired', fact, at: 2,
+        run: '136a23d9-4c15-4655-ad1c-9f51c7316541',
+        ...kind === 'pending-forgotten' ? { status: 'pending' } : { status: 'applied', appliedAt: 3 },
+      }))
+      if (kind !== 'orphan') db.prepare('INSERT INTO u_memory_observations VALUES (?, ?)').run(id, JSON.stringify({
+        id, project, session: 'session-one', at: 1, window: 8192, facts: [fact], bytes: 123,
+        ...kind === 'extra-field' ? { query: 'Private query' } : {},
+      }))
+      if (kind !== 'historical') db.prepare('INSERT INTO u_memory_comparisons VALUES (?, ?)').run(id, JSON.stringify({
+        id, project: kind === 'cross-project' ? 'different' : project, policy: 'b'.repeat(64),
+        selections: [{ threshold: 0.15, count: 1, bytes: 123 }],
+      }))
+    } finally {
+      db.close()
+    }
+    const backup = await run('backup', snapshot)
+    const preview = run('preflight', snapshot, '--session-compression', 'none')
+    if (kind === 'historical' || kind === 'current') {
+      const result = await preview
+      expect(result).toMatchObject({ status: 'ready', memoryFile: true, storage: { facts: 0, forgotten: 1 } })
+      expect(JSON.stringify(result)).not.toMatch(/session-one|Private|e96c99c9|f6d83593/u)
+      await run('restore', snapshot, restored)
+      expect(await readFile(join(restored, file))).toEqual(await readFile(join(home, file)))
+    } else {
+      await expect(preview).rejects.toMatchObject({ code: 'storage-incompatible' })
+      expect(existsSync(restored)).toBe(false)
+    }
+    await expect(run('verify', snapshot)).resolves.toMatchObject({ digest: backup.digest })
+  },
+)
 
 it.each(['unavailable-source', 'wrong-owner', 'future-memory', 'forgotten'] as const)(
   'checks SQLite ownership and references for %s without exposing an excerpt', async (kind) => {

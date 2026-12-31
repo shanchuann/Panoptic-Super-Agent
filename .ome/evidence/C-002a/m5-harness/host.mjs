@@ -4,24 +4,16 @@ import { once } from 'node:events'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import { join, isAbsolute } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { fileURLToPath } from 'node:url'
+import { createHash } from 'node:crypto'
+import { profileHash } from './protocol.mjs'
+import { isolated, pnpm, windows } from './runtime.mjs'
+export { windows } from './runtime.mjs'
 
 const template = new URL('./profile-common.yml', import.meta.url)
-const helper = fileURLToPath(new URL('./windows.ps1', import.meta.url))
 const team = '@deepseek-ai/dsh-experimental-agent-team-profile'
-const allowedEnv = /^(path|pathext|systemroot|windir|comspec|temp|tmp|userprofile|localappdata|appdata|programdata|programfiles.*|systemdrive|homedrive|homepath|n[oO]_proxy)$/i
-const safeEnv = Object.fromEntries(Object.entries(process.env).filter(([key]) => allowedEnv.test(key)))
 const localUrl = /https?:\/\/127\.0\.0\.1:\d+\/\?token=[^\s]+/
-
-export async function windows(action, extra) {
-  const child = spawn('pwsh.exe', ['-NoProfile', '-NonInteractive', '-File', helper, '-Action', action], {
-    windowsHide: true, stdio: 'ignore', env: { ...safeEnv, ...extra },
-  })
-  const [code] = await once(child, 'exit')
-  assert.equal(code, 0, 'Windows helper failed: ' + action)
-}
 
 export async function createProfile(home, arm, { sentinel, credentialSource } = {}) {
   assert.ok(arm === 'A' || arm === 'B')
@@ -33,20 +25,24 @@ export async function createProfile(home, arm, { sentinel, credentialSource } = 
   await mkdir(root, { recursive: true })
   const bundles = ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app']
   if (arm === 'B') bundles.push(team)
-  const config = await readFile(template, 'utf8')
+  const config = (await readFile(template, 'utf8')).replaceAll('\r\n', '\n')
+  assert.equal(createHash('sha256').update(config).digest('hex'), profileHash, 'Frozen profile changed')
   let patch = config
+  let reference = credentialSource
   if (sentinel) {
     // No real model route or credential in dry mode. Count and reject any
     // unexpected request before it could reach a provider.
+    assert.match(sentinel, /^http:\/\/127\.0\.0\.1:\d+\/v1$/)
+    assert.equal(credentialSource, undefined)
     patch = config.replaceAll('https://opencode.ai/zen/go/v1', sentinel)
-    await writeFile(join(home, '.credentials.yaml'),
+    // Exercise the same explicit reference as the live Host, with no fallback at the default path.
+    reference = home + '.loopback.yml'
+    await writeFile(reference,
       'version: 1\nrefs:\n  OPENCODE_GO_API_KEY: m5-loopback-placeholder\nrecords: {}\n', { flag: 'wx' })
-  } else {
-    assert.ok(credentialSource, 'A dedicated credential file is required')
-    await windows('credential', {
-      M5_CREDENTIAL_SOURCE: credentialSource, M5_CREDENTIAL_DESTINATION: join(home, '.credentials.yaml'),
-    })
   }
+  assert.ok(isAbsolute(reference), 'An existing local PCS credential reference is required')
+  // Resolve only in the isolated Host. Do not read, copy or change the owner's document.
+  patch += '- id: credentials\n  config:\n    watch: false\n    path: ' + JSON.stringify(reference) + '\n'
   await writeFile(join(root, 'package.json'), JSON.stringify({
     name: 'dsh-profile-web', private: true, dependencies: {}, dsh: { profile: { bundles } },
   }))
@@ -70,18 +66,24 @@ export async function modelSentinel() {
   }
 }
 
-export async function withHost({ repo, home, arm, profile, dry, built = false }, operate) {
-  const args = [...(built ? ['apps/cli/lib/bin.js'] : ['--import', 'tsx/esm', 'apps/cli/src/bin.ts']), '--pcs', '--profile', profile,
+export async function withHost({ repo, home, arm, profile, dry, signal }, operate) {
+  signal?.throwIfAborted()
+  const args = [pnpm, 'pcs', '--profile', profile,
     '--patch', 'apps/web/tests/pin-browse-picker.overlay.yml']
   if (arm === 'B') args.push('--patch', 'packages/bundle/web-app/workbench.patch.yml')
   args.push('--host', '127.0.0.1', '--port', '0', '--no-open')
   const started = performance.now()
+  // The standalone entry derives both legacy home paths from PCS_HOME and rejects overlapping inputs.
+  const env = isolated(home, dry)
+  delete env.DSH_HOME
+  delete env.DSH_AGENTS_HOME
   const child = spawn(process.execPath, args, {
     cwd: repo, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-    env: { ...safeEnv, PCS_HOME: home },
+    env,
   })
   const exited = once(child, 'exit').then(([code, signal]) => ({ code, signal }), () => ({ spawnFailed: true }))
-  const stop = async () => {
+  let stopping
+  const finish = async () => {
     if (child.pid && child.exitCode === null && child.signalCode === null) {
       await windows('stop-tree', { M5_OWNED_PID: String(child.pid) })
     }
@@ -89,6 +91,9 @@ export async function withHost({ repo, home, arm, profile, dry, built = false },
     assert.ok(exit, 'Owned Host did not exit')
     return exit
   }
+  const stop = () => stopping ??= finish()
+  const cancel = () => { void stop().catch(() => { process.exitCode = 1 }) }
+  signal?.addEventListener('abort', cancel, { once: true })
   let live
   let diagnostics = ''
   const ready = new Promise(resolve => {
@@ -96,7 +101,7 @@ export async function withHost({ repo, home, arm, profile, dry, built = false },
     child.stdout.setEncoding('utf8')
     child.stdout.on('data', chunk => {
       buffer = (buffer + chunk).slice(-8192)
-      const line = buffer.split(/\r?\n/).find(line => line.startsWith('Panoptic Super:') && localUrl.test(line))
+      const line = buffer.split(/\r?\n/).find(line => line.includes('Panoptic Super:') && localUrl.test(line))
       if (line && /\r?\n/.test(buffer.slice(buffer.indexOf(line) + line.length))) resolve(new URL(line.match(localUrl)[0]))
     })
     child.stderr.setEncoding('utf8')
@@ -108,8 +113,11 @@ export async function withHost({ repo, home, arm, profile, dry, built = false },
     live = await Promise.race([ready, exited.then(() => null), delay(60_000, null, { ref: false })])
     assert.ok(live, 'Host did not publish a local login URL' + (dry && diagnostics
       ? ': ' + diagnostics.replace(/https?:\/\/[^\s]+/g, '[URL]') : ''))
-    return await operate(live, { startupMs: Math.round(performance.now() - started) }, { stop, exited })
+    return await operate(live, { startupMs: Math.round(performance.now() - started) }, {
+      exited, monitorCancellation: () => signal?.removeEventListener('abort', cancel),
+    })
   } finally {
+    signal?.removeEventListener('abort', cancel)
     await stop()
     if (live) {
       // Bind the same address to verify it was released. An auth failure
@@ -122,10 +130,12 @@ export async function withHost({ repo, home, arm, profile, dry, built = false },
   }
 }
 
-export async function withWorkspace(repo, arm, url, operate) {
+export async function withWorkspace(repo, arm, url, operate, { interactive = false } = {}) {
+  const started = performance.now()
   const require = createRequire(join(repo, 'apps/web/package.json'))
   const { chromium } = require('playwright')
-  const browser = await chromium.launch()
+  // Formal Workspace Write approvals belong to the operator. A headless approval must never be simulated.
+  const browser = await chromium.launch({ headless: !interactive })
   try {
     const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 900 } })
     await context.route('**/*', route => ['blob:', 'data:', url.origin + '/']
@@ -166,7 +176,9 @@ export async function withWorkspace(repo, arm, url, operate) {
     await workbench.waitFor({ state: arm === 'B' ? 'visible' : 'hidden' })
     assert.equal(await page.getByRole('dialog').count(), 0)
     assert.equal(pageErrors, 0)
-    return await operate(page, composer)
+    const result = await operate(page, composer, { registrationMs: Math.round(performance.now() - started) })
+    assert.equal(pageErrors, 0, 'Web console or page error during run')
+    return result
   } finally {
     await browser.close()
   }

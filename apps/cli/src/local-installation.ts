@@ -110,7 +110,7 @@ export async function inspectInstallationFiles(root: string, release: string) {
   }
   for (const file of ['pcs.cmd', 'runtime/node.exe', 'runtime/LICENSE', 'packages.json', 'notice-review.json', 'LICENSE', 'NOTICE',
     'README.md', 'README.zh.md', 'RECOVERY.md', 'RECOVERY.zh.md', 'CHANGES.md', 'CHANGES.zh.md',
-    'examples/local.yml', 'examples/roles.yml', 'examples/sandbox.yml', 'examples/session-jsonl.yml',
+    'examples/memory-shadow.yml', 'examples/local.yml', 'examples/roles.yml', 'examples/sandbox.yml', 'examples/session-jsonl.yml',
     'sample/brief.md', 'sample/counts.csv', 'sample/queue.csv',
     'native/system/LICENSE', 'TRIAL.md', 'TRIAL.zh.md', 'trial.csv',
     'THIRD_PARTY_NOTICES.md', 'node_modules/@deepseek-ai/dsh-web-frontend/dist/index.html']) {

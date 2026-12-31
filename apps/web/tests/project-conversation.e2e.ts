@@ -158,7 +158,7 @@ function acceptFixturePlan(host: WebScaffold) {
 async function bootProjectFixture(
   adapter: ProjectAdapter,
   world?: { workspaceCwd: string; persistenceRoot: string; storageRoot?: string; home?: string },
-  extraOverlayPath?: string,
+  extraOverlayPath?: string | readonly string[],
   interactive = false,
 ) {
   const host = await launchWebScaffold({
@@ -193,6 +193,47 @@ async function exchangeProjectFixture(host: WebScaffold, sessionId: SessionPromp
   await agent.whenIdle()
   expect(await host.ctx.sessions.flush(agent.session)).toBe(true)
 }
+
+it.each([
+  { width: 1440, locale: 'en-US' },
+  { width: 390, locale: 'zh-CN' },
+] as const)('receives pointer rejection above the graph at $width pixels without writing outside', async ({ width, locale }) => {
+  const outside = await mkdtemp(join(tmpdir(), 'pcs-denied-write-'))
+  onTestFinished(() => rm(outside, { recursive: true, force: true }))
+  const path = join(outside, 'sample.txt')
+  const adapter = new ProjectAdapter([{ name: 'write', args: { file_path: path, content: 'Synthetic fixture' } }, 'Stopped.'])
+  const host = await bootProjectFixture(adapter, undefined, fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)), true)
+  onTestFinished(() => host.close())
+  const { id: workspaceId } = await host.ctx.workspaceRegistry.create(host.workspaceCwd, 'Local scope')
+  const { sessionId } = await host.ctx.sessionController.create({ workspaceId, projectConversation: true })
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const page = await browser.newPage({ locale, reducedMotion: 'reduce', viewport: { width, height: 850 } })
+  page.setDefaultTimeout(12_000)
+  const evidence = observeProjectView(page, 'graph-deny-' + String(width), outside)
+  await page.goto(host.authenticatedUrl)
+  await page.locator('[data-project-canvas]').first().waitFor()
+  const composer = page.locator('[data-composer-input][contenteditable="true"]').first()
+  await writeComposerDraft(page, composer, 'Save the sample.')
+  const settled = host.whenTurnSettled(40_000)
+  void settled.catch(() => { /* Awaited after the user decision. */ })
+  await composer.press('Enter')
+  const zh = locale === 'zh-CN'
+  const deny = page.getByRole('button', { name: zh ? '拒绝' : 'Reject', exact: true })
+  await evidence.capture('approval', deny)
+  expect(existsSync(path)).toBe(false)
+  await deny.click()
+  expect(await settled).toBe(sessionId)
+  using session = await host.ctx.sessionQuery.observeSession(sessionId)
+  const requests = session.events.filter(row => row.type === 'approval/asked')
+  const decisions = session.events.filter(row => row.type === 'approval/decided')
+  expect(requests).toHaveLength(1)
+  expect(decisions).toHaveLength(1)
+  expect(decisions[0]?.data).toMatchObject({ id: requests[0]?.data.id, outcome: 'rejected' })
+  expect(existsSync(path)).toBe(false)
+  await deny.waitFor({ state: 'hidden' })
+  evidence.finish()
+}, 90_000)
 
 it('keeps the side drawer and next request isolated until the owner confirms one note', async () => {
   const patch = fileURLToPath(new URL('./fixtures/project-side.overlay.yml', import.meta.url))
@@ -3094,7 +3135,7 @@ async function createDeliveryFixture(variant: 'write' | 'edit' | 'edit-crlf' = '
   expect(await readFile(join(world.workspaceCwd, 'queue.csv'), 'utf8')).toBe(queue)
   await host.close()
   return { root, world, sessionId, id, remember, record, first, second,
-    start: async (adapter: ProjectAdapter, target = world, patch?: string) => {
+    start: async (adapter: ProjectAdapter, target = world, patch?: string | readonly string[]) => {
       host = await bootProjectFixture(adapter, target, patch)
       return host
     },
@@ -3677,6 +3718,75 @@ it('binds memory edits to the displayed revision and separates usage attempts fr
   expect(restarted.ctx.memory.recall(id, '')).toMatchObject([{ pinned: true }])
   expect(restarted.ctx.projectTransfer.usage({ ...scope, limit: 2 }, signal)).toEqual(current)
   expect(offline.requests).toHaveLength(0)
+}, 120_000)
+
+it.each([
+  { width: 1440, locale: 'zh-CN', colorScheme: 'dark' },
+  { width: 1024, locale: 'en-US', colorScheme: 'light' },
+  { width: 390, locale: 'en-US', colorScheme: 'dark' },
+] as const)('downloads fresh shadow memory totals and rechecks pause at $width pixels', async ({ width, locale, colorScheme }) => {
+  const { id, sessionId, root, world, remember, start } = await createDeliveryFixture()
+  const offline = new ProjectAdapter([])
+  const host = await start(offline, world, [
+    fileURLToPath(new URL('./pin-browse-picker.overlay.yml', import.meta.url)),
+    fileURLToPath(new URL('../../../delivery/windows/examples/memory-shadow.yml', import.meta.url)),
+  ])
+  const { memory } = host.ctx
+  expect(memory.injectionEnabled).toBe(false)
+  const sample = await memory.observeShadow(id, sessionId, remember, 8192)
+  expect(sample?.facts.length).toBe(1)
+  const browser = await chromium.launch()
+  onTestFinished(() => browser.close())
+  const zh = locale === 'zh-CN'
+  const page = await browser.newPage({ locale, colorScheme, reducedMotion: 'reduce', viewport: { width, height: 850 } })
+  page.setDefaultTimeout(8500)
+  const evidence = observeProjectView(page, 'shadow-' + String(width), root)
+  let downloads = 0
+  page.on('download', () => { downloads++ })
+  await page.goto(host.authenticatedUrl)
+  const nav = page.getByRole('navigation', { name: zh ? '全局面板' : 'Global panels', exact: true })
+  await nav.hover()
+  const title = zh ? '工作区' : 'Workspaces'
+  await nav.getByRole('button', { name: title, exact: true }).click()
+  const data = zh ? '项目数据' : 'Project data'
+  await page.getByRole('main', { name: title, exact: true }).getByRole('button', { name: data, exact: true }).press('Enter')
+  const dialog = page.getByRole('dialog', { name: data, exact: true })
+  const action = (name: string) => dialog.getByRole('button', { name, exact: true })
+  const manage = action(zh ? '管理项目记忆' : 'Manage project memory')
+  await manage.waitFor()
+  await expect.poll(() => manage.isEnabled()).toBe(true)
+  await manage.press('Enter')
+  const summary = dialog.locator('summary').filter({ hasText: zh ? '过去 7 天' : 'Last 7 days' })
+  await summary.press('Enter')
+  const days = dialog.getByRole('table', { name: zh ? '每日观察' : 'Daily observations' })
+  await evidence.capture('days', days)
+  expect(await days.getByRole('row').count()).toBe(8)
+  const variants = dialog.getByRole('table', { name: zh ? '阈值对照' : 'Cutoff comparison' })
+  await evidence.capture('comparison', variants)
+  expect(await variants.getByRole('row').count()).toBeGreaterThan(1)
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await memory.observeShadow(id, sessionId, 'private synthetic query', 8192)
+  const download = action(zh ? '下载最新统计' : 'Download latest totals')
+  const [file] = await Promise.all([page.waitForEvent('download'), download.press('Enter')])
+  expect(file.suggestedFilename()).toMatch(/^pcs-memory-shadow-\d{4}-\d{2}-\d{2}\.json$/u)
+  const raw = await readFile(await file.path(), 'utf8')
+  expect(JSON.parse(raw)).toEqual(memory.shadowReport(id, sessionId))
+  expect(JSON.parse(raw)).toMatchObject({ observations: 2, compared: 2 })
+  for (const hidden of [id, sessionId, remember, 'private synthetic query', sample!.id, ...sample!.facts]) {
+    expect(raw).not.toContain(hidden)
+  }
+  const evidenceRoot = process.env.PCS_REL_EVIDENCE_PATH
+  if (evidenceRoot) await writeFile(join(evidenceRoot, 'shadow-report-' + String(width) + '.json'), raw, { flag: 'wx' })
+  await summary.waitFor()
+  if (!await download.isVisible()) await summary.press('Enter')
+  await memory.setPaused(id, sessionId, memory.inspect(id, sessionId, 0).mode.revision, true)
+  await download.press('Enter')
+  await evidence.capture('paused', dialog.getByRole('alert'))
+  expect(await summary.count()).toBe(0)
+  expect(await dialog.textContent()).not.toContain(remember)
+  expect(downloads).toBe(1)
+  expect(offline.requests).toHaveLength(0)
+  evidence.finish()
 }, 120_000)
 
 it.each([

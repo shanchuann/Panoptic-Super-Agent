@@ -73,6 +73,26 @@ export type ProjectUsageRead = { kind: 'denied' | 'unavailable' } | {
   events: readonly ProjectUsageEvent[]
 }
 
+/** Content-free counts for a seven-day comparison. Missing days and unmatched observations remain visible. */
+export interface ProjectShadowReport {
+  version: 1
+  timeZone: string
+  policy: string
+  current?: number | undefined
+  observedDays: number
+  observations: number
+  compared: number
+  days: readonly {
+    date: string
+    observations: number
+    compared: number
+    withCandidates: number
+    facts: number
+    bytes: number
+  }[]
+  variants: readonly { threshold: number; withCandidates: number; facts: number; bytes: number }[]
+}
+
 /** A bounded page of current facts. Each quote is the owner's saved excerpt, never a whole Session. */
 export type ProjectMemoryRead =
   | { kind: 'denied' | 'disabled' | 'busy' | 'unavailable' | 'changed' }
@@ -81,6 +101,7 @@ export type ProjectMemoryRead =
     revision: string
     paused: boolean
     inject: boolean
+    shadow?: ProjectShadowReport
     start: number
     total: number
     previous?: number

@@ -27,6 +27,8 @@ kind: "package-reference"
 
 与[工作区注册表](../workspace/README.zh.md)和[存储域](../../storage/storage-domain/README.zh.md)一起加载插件。启用 `enabled` 可以检索和显式写入，插件默认关闭。关闭时仍会完成已开始的项目清理。单独启用 `inject` 可在所有者发言时加入相关摘要；默认仍为 `false`。模型未声明上下文容量时跳过注入。单独启用 `shadow` 可在所有者发言时记录不含内容的候选观察，不把记忆加入模型请求；默认 `false`，在 `inject` 启用时忽略。每条观察只保存标识、时间、渲染后的 UTF-8 字节数与模型声明的上下文容量，绝不保存请求、摘要或摘录。调用 `observeShadow` 写入一条记录，调用 `shadowObservations(project, owner, limit)` 按最新在前列出记录。每次默认返回八条，可用 `maxHits` 调整。`maxContextBytes` 默认 2,048。另按模型上下文容量的 15% 限制字节数，每个可用词元最多对应一个 UTF-8 字节。
 
+启用权重后，`observeShadow` 对同一批命中和同一预算分别应用归档、注入和温热阈值。对照记录只关联观察及其项目，另存策略摘要、数量和字节数。`shadowReport(project, owner)` 汇总主机最近七个自然日内的全部观察，不受原始记录分页上限影响。旧配置或缺少对应对照的观察只计入每日统计。报告不含项目、会话或事实标识。暂停后禁止读取，删除项目会清理两张表中的相关记录。
+
 调用 `remember` 时传入项目、摘要、类型、已确认的来源摘录及其会话标识和事件序号。可选的 `source`、`stability` 和 `confidence` 字段记录来源与策略输入，不改变默认的所有者确认路径。[会话控制器](../../api/session-controller/README.zh.md)会核对摘录是否出自当前所有者消息。用 `recall` 检索，用 `get` 按标识查看事实，拿返回的 `evidence_id` 调用 `evidence` 查看摘录和事件位置。用 `pin` 调整优先级，用 `forget` 删除有效或已归档的事实，用 `receipts` 查询删除时间。
 
 权重按 `I = clamp(type_base × source_multiplier × confidence)`、`S = min(maxStabilityDays, stabilityDays × stability_scale × (1 + reinforcement × uses))` 与 `w = max(floor, I × exp(−elapsedDays / S))` 计算。置顶事实的权重恒为 1。`permanent` 稳定度或 `weights.decay=false` 跳过时间衰减，`ephemeral` 稳定度可带生存期。`weights` 下可配置 `types`（每种类型的基值与初始寿命）、`sources`、`stabilities`（衰减、缩放与生存期）、`defaultConfidence`、`defaultStability`、`reinforcement`、`maxStabilityDays`、`floor`、`decay`、`enabled` 与 `thresholds`（hot、warm、inject、archive、purge 与 review）。`describe` 和 `weight` 只计算派生值、层级与陈旧状态，不写入。低权重不会删除事实，显式检索仍会返回；只有注入会过滤已过期或低于注入阈值的事实。阈值顺序在加载时校验。

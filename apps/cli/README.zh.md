@@ -31,6 +31,8 @@
 
 预演成功时，`storage` 汇总工作区、项目、审计、产物和记忆的数量。核对 `facts` 和 `excerpts` 是否一致。来源缺失或记录不兼容时停止预演，不输出记录内容。
 
+用 `pcs --data shadow-summary <report>` 检查覆盖情况，`pcs --data shadow-template <report> <new-file>` 创建空表，`pcs --data shadow-compare <report> <sheet>` 进行[阈值核对](../../packages/workspace/memory/README.zh.md)。使用数据目录外的普通文件，每份不超过 64 KiB。这些操作不加载配置档。证据不足时退出码非零，不给出候选阈值。
+
 `pcs --data preflight <snapshot>` 校验快照并读取项目记录和会话各代文件，源数据保持原状。默认按 Web 的存储配置核对，不读取个人配置。未压缩来源需指定 `--session-compression none`，并在恢复副本上使用 `pcs web --patch examples/session-jsonl.yml`。编码、主会话目录不匹配或记录不可读时停止升级。Windows Web 包的备份还会注明构建清单。恢复时使用同一构建。
 
 扫描读取 v1 项目 JSON 单文件或逐条存储中的诊断字段。每份文档的诊断上限是 16 MiB。混用两种布局、版本不兼容、诊断字段损坏或文档超限时，扫描停止且不保留部分计数。流式备份独立运行。请保持原目录关闭，在匹配的版本中核查副本。

@@ -199,6 +199,16 @@ const shadowObservation = z.strictObject({
   window: z.int().nonnegative(), bytes: z.int().nonnegative(), facts: z.array(id).max(32),
 })
 
+const shadowComparison = z.strictObject({
+  id: observationId, project, policy: z.string().regex(/^[a-f0-9]{64}$/u),
+  selections: z.array(z.strictObject({
+    threshold: z.number().min(0).max(1), bytes: z.int().nonnegative(), count: z.int().min(0).max(32),
+  }).refine(row => (row.count === 0) === (row.bytes === 0))).min(1).max(3),
+}).refine(row => row.selections.every((entry, index) => index === 0 || entry.threshold > (row.selections[index - 1]?.threshold ?? 1)))
+
+/** Sampled alternatives contain only counts from the same recall and policy revision. */
+export type ShadowComparison = z.infer<typeof shadowComparison>
+
 /** One content-free record of the context that would have been injected by a shadow run. */
 export type MemoryShadowObservation = z.infer<typeof shadowObservation>
 
@@ -221,6 +231,7 @@ export const memoryDomain = defineDomain({
     suggestions: domainTable<MemorySuggestionId, MemorySuggestionRecord>(suggestion),
     shares: domainTable<MemoryShareId, MemoryShareRecord>(share),
     observations: domainTable<MemoryObservationId, MemoryShadowObservation>(shadowObservation),
+    comparisons: domainTable<MemoryObservationId, ShadowComparison>(shadowComparison),
   },
 })
 

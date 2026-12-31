@@ -245,6 +245,7 @@ export class ProjectTransferController extends TypertRemoteService {
       if (start > 0 && start >= view.total) return { kind: 'changed' }
       return {
         kind: 'memory', revision: view.revision, paused: view.mode.paused, inject: !view.mode.paused && memory.injectionEnabled,
+        ...(!view.mode.paused && memory.shadowEnabled ? { shadow: memory.shadowReport(workspaceId, owner) } : {}),
         start, total: view.total,
         ...(view.previous === undefined ? {} : { previous: view.previous }),
         ...(view.next === undefined ? {} : { next: view.next }),

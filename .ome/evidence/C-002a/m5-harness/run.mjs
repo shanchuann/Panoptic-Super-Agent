@@ -1,111 +1,52 @@
+/** Windows-only M5 entry. Inspection, dry checks and recovery never submit a formal prompt. */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
-import { once } from 'node:events'
-import { closeSync, existsSync, mkdirSync, mkdtempSync, openSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { createProfile, modelSentinel, windows, withHost, withWorkspace } from './host.mjs'
-import { sessionObservations } from './observations.mjs'
-import { baseline, order } from './protocol.mjs'
+import { formal, privateRoot, recover, status } from './formal.mjs'
+import { prepare } from './readiness.mjs'
+import { baseline, order, protocolHash, registration } from './protocol.mjs'
+import { exists } from './records.mjs'
 
-const localTemp = join(process.env.LOCALAPPDATA, 'Temp')
-const preflight = join(localTemp, 'superagent-m5-preflight')
-const resultRoot = join(localTemp, 'superagent-m5-results')
-const trialRoot = join(localTemp, 'superagent-m5-trials')
-const git = (repo, ...args) => execFileSync('git', ['-c', 'core.longpaths=true', ...args], { cwd: repo, encoding: 'utf8' }).trim()
-
-async function build(repo, output) {
-  const env = Object.fromEntries(Object.entries(process.env).filter(([key]) =>
-    !/^(npm_|pnpm_)/i.test(key)))
-  const pathKey = Object.keys(env).find(key => /^path$/i.test(key))
-  if (pathKey) env[pathKey] = env[pathKey].split(';').filter(part => !/[\\/]node_modules[\\/]\.bin(?:[\\/]|$)/i.test(part)).join(';')
-  const timings = {}
-  // Only these fixed commands pass through PowerShell; paths are data via cwd.
-  for (const [label, command] of [
-    ['install', 'pnpm install --frozen-lockfile'], ['build', 'pnpm run build:artifacts'],
-  ]) {
-    const start = performance.now()
-    const log = openSync(join(output, label + '.log'), 'wx')
-    try {
-      const child = spawn('pwsh.exe', ['-NoProfile', '-NonInteractive', '-Command', command + '; exit $LASTEXITCODE'], {
-        cwd: repo, windowsHide: true, stdio: ['ignore', log, log], env,
-      })
-      const exited = once(child, 'exit')
-      const timeout = setTimeout(() => {
-        if (child.pid && child.exitCode === null && child.signalCode === null) {
-          windows('stop-tree', { M5_OWNED_PID: String(child.pid) }).catch(() => { process.exitCode = 1 })
-        }
-      }, 900_000)
-      timeout.unref()
-      try {
-        const [code] = await exited
-        assert.equal(code, 0, label + ' failed; see its local log')
-      } finally {
-        clearTimeout(timeout)
-      }
-    } finally {
-      closeSync(log)
-    }
-    timings[label + 'Ms'] = Math.round(performance.now() - start)
-    console.log(label + ' completed in ' + timings[label + 'Ms'] + ' ms')
-  }
-  return timings
-}
-
-async function dryRun(source, prepared) {
-  const output = prepared ?? mkdtempSync(join(preflight, 'dry-'))
-  const repo = join(output, 'repo')
-  let prep
-  console.log('Dry run evidence: ' + output)
-  if (!prepared) {
-    git(source, 'worktree', 'add', '--detach', repo, baseline)
-    prep = await build(repo, output)
-  }
-  assert.equal(git(repo, 'rev-parse', 'HEAD'), baseline)
-  assert.equal(git(repo, 'status', '--porcelain'), '')
-  assert.throws(() => git(repo, 'symbolic-ref', '-q', 'HEAD'))
-  const attempt = mkdtempSync(join(output, 'host-check-'))
-  const sentinel = await modelSentinel()
-  const reports = []
+async function main([mode, first, second, third, ...rest]) {
+  assert.equal(process.platform, 'win32')
+  assert.ok(!rest.length)
+  const controller = new AbortController()
+  const stop = () => controller.abort()
+  process.once('SIGINT', stop)
+  process.once('SIGTERM', stop)
   try {
-    for (const arm of ['A', 'B']) {
-      const home = join(attempt, 'home-' + arm.toLowerCase())
-      const profile = await createProfile(home, arm, { sentinel: sentinel.url })
-      const ready = await withHost({ repo, home, arm, profile, dry: true, built: true }, (url, timings) =>
-        withWorkspace(repo, arm, url, async page => {
-          await page.screenshot({ path: join(output, 'dry-' + arm.toLowerCase() + '.png') })
-          return timings
-        }))
-      const sessions = await sessionObservations(repo, home)
-      assert.ok(sessions.length > 0 && sessions.every(session => !session.torn && !session.messages && !session.turnsStarted
-        && !session.requests.length && session.titleUsageAvailable))
-      assert.equal(sentinel.requests(), 0)
-      const report = { arm, ...ready, httpStatus: 200, workspaceRegistered: true, modelRequests: 0, submittedPrompts: 0,
-        titleUsageAvailable: true, portReleased: true }
-      reports.push(report)
-      console.log(JSON.stringify(report))
+    if (mode === 'plan') {
+      const temp = join(process.env.LOCALAPPDATA, 'Temp')
+      const sequence = []
+      for (const id of order) {
+        const repo = join(temp, 'superagent-m5-trials', id)
+        const results = join(temp, 'superagent-m5-results', id)
+        sequence.push({ id, alreadyExists: await exists(repo) || await exists(repo + '-home') || await exists(results) })
+      }
+      console.log(JSON.stringify({ baseline, registration, protocolHash, sequence }))
+      return
     }
-    assert.equal(git(repo, 'status', '--porcelain'), '')
-    writeFileSync(join(output, 'dry-result.json'), JSON.stringify({ mode: 'dry', prep, arms: reports }, null, 2) + '\n')
+    if (['dry', 'dry-prepared', 'preflight', 'preflight-prepared'].includes(mode)) {
+      assert.ok(!second && !third && (mode.endsWith('-prepared') ? !!first : !first))
+      await prepare({ prepared: first, validate: mode.startsWith('preflight'), signal: controller.signal })
+      return
+    }
+    if (!['status', 'formal', 'recover'].includes(mode)) throw new Error('Use plan, dry, preflight, status, formal or recover')
+    const root = await privateRoot(first)
+    if (mode === 'formal') {
+      assert.ok(second && (!third || third === '--all'))
+      await formal(root, second, third === '--all', controller.signal)
+    } else if (mode === 'recover') await recover(root, second, third)
+    console.log(JSON.stringify(await status(root)))
   } finally {
-    await sentinel.close()
+    process.removeListener('SIGINT', stop)
+    process.removeListener('SIGTERM', stop)
   }
 }
 
-assert.equal(process.platform, 'win32')
-const [mode, arg] = process.argv.slice(2)
-if (mode === 'dry' || mode === 'dry-prepared') {
-  mkdirSync(preflight, { recursive: true })
-  if (mode === 'dry-prepared') {
-    assert.match(arg ?? '', /^dry-[0-9a-f]{8}$/)
-    await dryRun(process.cwd(), join(preflight, arg))
-  } else {
-    await dryRun(process.cwd())
-  }
-} else if (mode === 'plan') {
-  console.log(JSON.stringify(order.map(id => ({
-    id, repo: join(trialRoot, id), home: join(trialRoot, id + '-home'), results: join(resultRoot, id),
-    alreadyExists: existsSync(join(trialRoot, id)) || existsSync(join(resultRoot, id)),
-  })), null, 2))
-} else {
-  throw new Error('Formal trials are disabled. Available modes: dry, dry-prepared, plan.')
-}
+main(process.argv.slice(2)).catch(error => {
+  // Never echo provider errors, authenticated URLs, prompt arguments or arbitrary data from a checked file.
+  const message = error instanceof Error && /^(?:Live trials require|Local check|Loopback preflight|Preparation failed|Post-claim failure|Use plan)/.test(error.message)
+    ? error.message : 'The run could not proceed. Check the local preflight receipt, attempt history and workspace state.'
+  console.error(message)
+  process.exitCode = 1
+})

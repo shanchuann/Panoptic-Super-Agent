@@ -7,6 +7,7 @@
 The development package version is `0.2.1-rc.3`. This directory is a local verification build. Identify a specific copy by `release`, `revision`, `node`, `browser`, `lock` and the file inventory `digest` in `release.json`. Use `pcs --data check-install` for the version, manifest hash and file check. Different builds may share a version number.
 
 ## Features
+- Manage project memory shows seven days of shadow counts and downloads a content-free comparison. Use `pcs --data shadow-summary` to check for gaps. Automatic injection remains off by default.
 - The bookshelf can delete a project after confirmation and refuses deletion while tasks are active. Restore from an exported file or the backup guide afterwards.
 - The graph can show a local koi pond with a separate settings page that saves season, weather, speed, transparency, saturation and local fish records. Fish and preferences stay in the current browser and never read project or model data.
 - Owners can review and deliver a local text report from the board. The inbox links each outstanding decision to its task. Older builds may refuse histories containing report decisions. Keep the application and the pre-upgrade snapshot.

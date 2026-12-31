@@ -8,11 +8,15 @@ import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
 import { createProfile, windows, withHost, withWorkspace } from './host.mjs'
 import { dispatchMembers, leadInput, verifyDispatch } from './members.mjs'
-import { readSessions, sessionObservations } from './observations.mjs'
-import { archiveResults, stopAndFlush } from './trial.mjs'
+import { readSessions, sessionObservations, workspaceOnly } from './observations.mjs'
+import { archiveResults, confirmFlush, stopAndFlush } from './trial.mjs'
+import { route } from './protocol.mjs'
+import { exists } from './records.mjs'
+import { assertBaseline } from './runtime.mjs'
 
 const [mode, root] = process.argv.slice(2)
 const preflight = join(process.env.LOCALAPPDATA, 'Temp', 'superagent-m5-preflight')
+await mkdir(preflight, { recursive: true })
 const output = await mkdtemp(join(preflight, 'validation-'))
 const emit = async report => {
   await writeFile(join(output, 'result.json'), JSON.stringify(report, null, 2) + '\n')
@@ -37,8 +41,10 @@ if (mode === 'tree') {
   await closed
   assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' })
   await emit({ validation: 'tree', parentExited: true, childExited: true, stopMs: Math.round(performance.now() - start) })
-} else if (['dispatch', 'write', 'write-inside', 'stop'].includes(mode)) {
+} else if (['dispatch', 'write', 'write-inside', 'stop', 'route-a', 'route-b'].includes(mode)) {
   const repo = resolve(root)
+  assertBaseline(repo)
+  const checkingRoute = mode.startsWith('route-')
   const tag = 'M5 validation ' + randomUUID()
   const members = { researcher: tag + ': researcher.', reviewer: tag + ': reviewer.' }
   const resultRoot = join(process.env.LOCALAPPDATA, 'Temp', 'superagent-m5-results')
@@ -53,6 +59,7 @@ if (mode === 'tree') {
   let calls = 0
   let opened
   const pending = Promise.withResolvers()
+  pending.promise.catch(() => { process.exitCode = 1 })
   const server = createServer(async (request, response) => {
     if (request.method !== 'POST' || !request.url.endsWith('/chat/completions')) {
       response.writeHead(404).end()
@@ -62,6 +69,7 @@ if (mode === 'tree') {
       let body = ''
       for await (const chunk of request) body += chunk.toString()
       const payload = JSON.parse(body)
+      assert.equal(payload.model, route.model)
       const first = calls++ === 0
       const tools = mode === 'dispatch' && first
         ? Object.entries(members).map(([name, prompt]) => ['spawn_teammate', { name, description: name, prompt, context: 'fresh' }])
@@ -84,6 +92,10 @@ if (mode === 'tree') {
       })) })
       else event({ content: 'Validation response.' })
       event({}, tools.length ? 'tool_calls' : 'stop')
+      response.write('data: ' + JSON.stringify({
+        id: 'm5-local-' + calls, object: 'chat.completion.chunk', created: 1, model: payload.model, choices: [],
+        usage: { prompt_tokens: 5, completion_tokens: 2, total_tokens: 7 },
+      }) + '\n\n')
       response.end('data: [DONE]\n\n')
     } catch (error) {
       pending.reject(error)
@@ -93,16 +105,17 @@ if (mode === 'tree') {
   void pending.promise.catch(() => undefined)
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
-  const arm = mode === 'dispatch' ? 'B' : 'A'
+  const arm = mode === 'dispatch' || mode === 'route-b' ? 'B' : 'A'
   const home = join(output, 'home')
   try {
     const profile = await createProfile(home, arm, { sentinel: 'http://127.0.0.1:' + server.address().port + '/v1' })
-    const result = await withHost({ repo, home, arm, profile, dry: true, built: true }, (url, _, host) =>
+    const result = await withHost({ repo, home, arm, profile, dry: true }, url =>
       withWorkspace(repo, arm, url, async (page, composer) => {
         const stop = page.getByRole('button', { name: 'Stop generating', exact: true })
         await composer.click()
         await page.keyboard.insertText(mode === 'dispatch' ? leadInput(tag, members)
-          : writeMode ? 'Use the native write tool to write ' + content + ' to ' + resultFile
+          : checkingRoute ? tag + ' Reply with ready only.'
+            : writeMode ? 'Use the native write tool to write ' + content + ' to ' + resultFile
             : tag + ': hold a response stream open for cancellation.')
         await composer.press('Enter')
         if (mode === 'stop') {
@@ -111,36 +124,64 @@ if (mode === 'tree') {
           // Use a short deadline for the same stop-and-flush path, not a
           // 30-minute wait in the verification suite.
           await delay(1_000)
-          return { deadlineMs: 1_000, ...await stopAndFlush(stop, repo, home, host) }
+          return { deadlineMs: 1_000, ...await stopAndFlush(stop, home) }
         }
         const started = performance.now()
+        let approvalPresented = false
         while (performance.now() - started < 25_000) {
-          if (writeMode && await page.getByText(/Allow once/i).count()) {
+          if (writeMode && !approvalPresented && await page.getByRole('button', { name: 'Allow once', exact: true }).isVisible()) {
             await page.screenshot({ path: join(output, 'approval.png') })
-            const stopped = await stopAndFlush(stop, repo, home, host)
-            return { wrote: false, approvalPresented: true, ...stopped }
+            assert.equal(await exists(resultFile), false, 'Unexpected write before approval')
+            // Use the focused native control. The frozen graph overlaps pointer targets in this panel.
+            await page.getByRole('button', { name: 'Reject', exact: true }).press('Enter')
+            approvalPresented = true
           }
-          const sessions = await sessionObservations(repo, home)
-          if (sessions.length === (arm === 'B' ? 3 : 1) && sessions.every(s =>
+          const sessions = await sessionObservations(home)
+          if (sessions.length === (mode === 'dispatch' ? 3 : 1) && sessions.every(s =>
             !s.torn && s.turnsStarted > 0 && s.turnsStarted === s.turnsEnded.length)) break
           await delay(200)
         }
-        if (mode === 'dispatch') return dispatchMembers(repo, home, members)
+        if (checkingRoute) return { arm, permission: 'workspace-write' }
+        if (mode === 'dispatch') return dispatchMembers(home, members)
         const bytes = await readFile(resultFile, 'utf8').catch(error => {
           if (error.code !== 'ENOENT') throw error
           return null
         })
-        return { wrote: bytes === content }
+        return { wrote: bytes === content, approvalPresented }
       }))
-    const observations = await sessionObservations(repo, home)
+    const observations = await sessionObservations(home)
+    assert.ok(observations.length && observations.every(workspaceOnly))
+    assert.ok(observations.every(row => row.approvalsPaired))
+    if (result.before) {
+      Object.assign(result, confirmFlush(result, observations))
+      delete result.before
+      delete result.started
+    }
+    if (checkingRoute) {
+      assert.equal(observations.length, 1)
+      assert.equal(observations[0].torn, false)
+      assert.deepEqual(observations[0].turnsEnded, ['completed'])
+      assert.ok(observations[0].requests.length > 0)
+      for (const request of observations[0].requests) assert.deepEqual(request, route)
+      assert.equal(observations[0].usageComplete, true)
+      result.route = observations[0].requests[0]
+      result.usageComplete = true
+    }
     if (mode === 'dispatch') {
-      const sessions = await readSessions(repo, home)
+      const sessions = await readSessions(home)
       assert.throws(() => verifyDispatch(sessions, { ...members, reviewer: members.reviewer + ' ' }), /differs/)
       result.negativeControl = 'rejected changed reviewer prompt'
     }
     const titleUsageAvailable = observations.length > 0 && observations.every(session => session.titleUsageAvailable)
     assert.equal(titleUsageAvailable, true)
     const approvalsAsked = observations.reduce((n, session) => n + session.approvalsAsked, 0)
+    if (mode === 'write') {
+      result.absent = !await exists(resultFile)
+      result.rejected = observations.reduce((n, session) => n + session.rejected, 0)
+      result.approved = observations.reduce((n, session) => n + session.approved, 0)
+      result.settled = observations.length === 1 && observations.every(s => !s.torn && s.turnsStarted > 0
+        && s.turnsEnded.length === s.turnsStarted && s.approvalsAsked === s.approvalsDecided)
+    }
     if (mode === 'write-inside' && result.wrote && approvalsAsked === 0) {
       const archive = join(output, 'archive')
       await mkdir(archive)
@@ -149,8 +190,10 @@ if (mode === 'tree') {
       result.archiveVerified = true
     }
     await emit({ validation: mode, ...result, localRequests: calls, realRequests: 0, titleUsageAvailable, approvalsAsked,
-      portReleased: true, turnEndReasons: observations.flatMap(s => s.turnsEnded) })
-    if (writeMode && (!result.wrote || approvalsAsked)) process.exitCode = 2
+      workspaceOnly: true, approvalsPaired: true, portReleased: true, turnEndReasons: observations.flatMap(s => s.turnsEnded) })
+    if (mode === 'write-inside' && (!result.wrote || approvalsAsked)) process.exitCode = 2
+    if (mode === 'write') assert.ok(!result.wrote && result.approvalPresented && result.absent && result.settled
+      && approvalsAsked === 1 && result.rejected === 1 && result.approved === 0)
     if (mode === 'stop') assert.ok(result.stopRequested && result.durableStop && result.lostEvents === 0)
   } finally {
     opened?.destroy()
@@ -158,5 +201,5 @@ if (mode === 'tree') {
     await new Promise(resolve => server.close(resolve))
   }
 } else {
-  throw new Error('Use tree, dispatch, write, write-inside, or stop; no formal trials are supported.')
+  throw new Error('Use a registered preflight check. Formal runs use the separate runner.')
 }

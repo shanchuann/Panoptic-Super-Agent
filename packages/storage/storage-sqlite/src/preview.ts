@@ -10,13 +10,17 @@ function invalid(): never {
 }
 
 /**
- * Inspect one complete, single-table domain in an immutable backup. Do not use a live database.
+ * Inspect an immutable backup. The primary table is required. Registered extensions may be absent in older snapshots.
  * @param path - Caller-verified regular database file, without WAL, SHM or rollback journal.
- * @param unit - Expected domain name, schema version and only record table.
- * @param visit - Synchronous consumer that validates each record against the domain schema.
+ * @param unit - Expected version, required table and ordered visitors for known extensions. Other tables are rejected.
+ * @param visit - Consumer of primary records, invoked before extension visitors.
  */
-export function previewSqliteUnit(path: string, unit: { name: string; version: number; table: string },
-  visit: (key: string, value: unknown) => void): void {
+export function previewSqliteUnit(path: string, unit: {
+  name: string
+  version: number
+  table: string
+  related?: readonly { table: string; visit: (key: string, value: unknown) => void }[]
+}, visit: (key: string, value: unknown) => void): void {
   if (!UNIT_NAME_RE.test(unit.name) || !UNIT_NAME_RE.test(unit.table)) invalid()
   const actual = realpathSync.native(path)
   const entry = lstatSync(path)
@@ -31,16 +35,37 @@ export function previewSqliteUnit(path: string, unit: { name: string; version: n
     if (db.prepare('PRAGMA user_version').get()?.user_version !== STORAGE_SQLITE_SCHEMA_VERSION) invalid()
     const physical = recordTableName(unit.name, unit.table)
     const expected = new Set(['units', 'unit_globals', physical])
-    for (const { name, type } of db.prepare("SELECT name, type FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'").iterate()) {
-      if (type !== 'table' || typeof name !== 'string' || !expected.delete(name)) invalid()
+    const readers = new Map([[physical, visit]])
+    for (const related of unit.related ?? []) {
+      if (!UNIT_NAME_RE.test(related.table)) invalid()
+      const name = recordTableName(unit.name, related.table)
+      if (readers.has(name)) invalid()
+      readers.set(name, related.visit)
+    }
+    const present = new Set<string>()
+    for (const { name, type } of db.prepare("SELECT name, type FROM sqlite_schema WHERE name NOT GLOB 'sqlite_*'").iterate()) {
+      if (type !== 'table' || typeof name !== 'string' || present.has(name)) invalid()
+      if (!expected.delete(name) && !readers.has(name)) invalid()
+      const fields = db.prepare('SELECT name, type, pk, hidden FROM pragma_table_xinfo(?) ORDER BY cid').all(name)
+      const key = name === 'units' ? 'name' : name === 'unit_globals' ? 'unit' : 'key'
+      if (fields.length !== 2 || fields[0]?.name !== key || fields[0].type !== 'TEXT' || fields[0].pk !== 1
+        || fields[1]?.name !== (name === 'units' ? 'version' : 'value')
+        || fields[1].type !== (name === 'units' ? 'INTEGER' : 'TEXT') || fields[1].pk !== 0
+        || fields.some(field => field.hidden !== 0)) invalid()
+      present.add(name)
     }
     if (expected.size || db.prepare('PRAGMA quick_check(1)').get()?.quick_check !== 'ok') invalid()
     const rows = db.prepare('SELECT name, version FROM units LIMIT 2').all()
     if (rows.length !== 1 || rows[0]?.name !== unit.name || rows[0].version !== unit.version
       || db.prepare('SELECT 1 FROM unit_globals LIMIT 1').get()) invalid()
-    for (const { key, value } of db.prepare('SELECT key, value FROM "' + physical + '"').iterate()) {
-      if (typeof key !== 'string' || typeof value !== 'string') invalid()
-      visit(key, JSON.parse(value))
+    for (const [name, read] of readers) {
+      if (!present.has(name)) continue
+      const seen = new Set<string>()
+      for (const { key, value } of db.prepare('SELECT key, value FROM "' + name + '"').iterate()) {
+        if (typeof key !== 'string' || !key || seen.has(key) || typeof value !== 'string') invalid()
+        seen.add(key)
+        read(key, JSON.parse(value))
+      }
     }
   } finally {
     db.close()

@@ -11,6 +11,21 @@ function invalid(): never {
   throw new Error('Incompatible local Web snapshot')
 }
 
+/**
+ * Check a local owner's shadow report without starting a profile or opening any live storage.
+ * @param input - Exact UTF-8 report downloaded in the Web memory panel.
+ * @param evaluation - Optional owner-completed comparison sheet.
+ * @returns Coverage and measured results, or an empty template for the same report when no evaluation was supplied.
+ */
+export async function previewShadowCalibration(input: string, evaluation?: string): Promise<{
+  shadow: ReturnType<typeof import('@deepseek-ai/dsh-memory').compareShadow>
+  template?: ReturnType<typeof import('@deepseek-ai/dsh-memory').calibrationTemplate>
+}> {
+  const { compareShadow, calibrationTemplate } = await import('@deepseek-ai/dsh-memory')
+  const shadow = compareShadow(input, evaluation)
+  return { shadow, ...evaluation === undefined ? { template: calibrationTemplate(input) } : {} }
+}
+
 function fields(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
@@ -151,13 +166,50 @@ export async function prepareWebStoragePreview(root: string, files: readonly Sna
   }
   if (memoryFile) {
     const { previewSqliteUnit } = await import('@deepseek-ai/dsh-storage-sqlite')
-    previewSqliteUnit(memoryFile, { name: memoryDomain.name, version: memoryDomain.version, table: 'facts' }, (key, value) => {
+    const factProjects = new Map<string, string>()
+    const removed = new Map<string, string>()
+    const observations = new Map<string, string>()
+    const { tables } = memoryDomain
+    previewSqliteUnit(memoryFile, {
+      name: memoryDomain.name, version: memoryDomain.version, table: 'facts',
+      related: [
+        { table: 'reviews', visit(key, value) {
+          const row = tables.reviews.valueSchema.parse(value)
+          if (row.id !== key || owners.get(row.project) !== row.actor || factProjects.get(row.fact) !== row.project) invalid()
+        } },
+        { table: 'suggestions', visit(key, value) {
+          const row = tables.suggestions.valueSchema.parse(value)
+          const refs = row.kind === 'merge' ? [row.primary, ...row.duplicates] : [row.fact]
+          // Applied and rolled-back decisions retain identities after forgetting. Pending work must still be actionable.
+          if (row.id !== key || refs.some(ref => factProjects.get(ref) !== row.project
+            && (row.status === 'pending' || removed.get(ref) !== row.project))) invalid()
+        } },
+        { table: 'shares', visit(key, value) {
+          const row = tables.shares.valueSchema.parse(value)
+          if (row.id !== key || row.sourceProject === row.targetProject || !owners.has(row.targetProject)
+            || owners.get(row.sourceProject) !== row.sharedBy || factProjects.get(row.fact) !== row.sourceProject) invalid()
+        } },
+        { table: 'observations', visit(key, value) {
+          const row = tables.observations.valueSchema.parse(value)
+          // Referenced facts and Session membership can have been withdrawn since observation.
+          if (row.id !== key || !owners.has(row.project)
+            || (sessions.has(row.session) && sessions.get(row.session) !== row.project)) invalid()
+          observations.set(key, row.project)
+        } },
+        { table: 'comparisons', visit(key, value) {
+          const row = tables.comparisons.valueSchema.parse(value)
+          if (row.id !== key || observations.get(row.id) !== row.project) invalid()
+        } },
+      ],
+    }, (key, value) => {
       const row = memoryDomain.tables.facts.valueSchema.parse(value)
       if (row.id !== key || !owners.has(row.project)) invalid()
       if (row.state === 'forgotten') {
+        removed.set(key, row.project)
         summary.forgotten++
         return
       }
+      factProjects.set(key, row.project)
       const { evidence } = row
       if (owners.get(row.project) !== evidence.session) invalid()
       const list = excerpts.get(evidence.session) ?? []

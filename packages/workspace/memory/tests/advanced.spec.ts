@@ -115,6 +115,81 @@ it('keeps automatic injection off by default and applies the configurable weight
   expect(custom.memory.weight(custom.project, permanent.id, now + 3000 * DAY)).toBeCloseTo(0.8 * 0.8 * 0.5, 6)
 })
 
+it('counts all seven calendar dates across a year boundary without querying across projects or disclosing identities', async () => {
+  const { boot } = await fixture()
+  const { memory, project, session, foreign, second } = await boot({ enabled: true, shadow: true })
+  const anchor = new Date(2026, 0, 3, 9).getTime()
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(anchor)
+  try {
+    const item = await memory.remember(project, fact(session, 'private azurite', 4, { confidence: 0.25 }))
+    for (const day of [-8, -6, -5, -4, -3, -2, -1, 0, 1]) {
+      clock.mockReturnValue(anchor + day * DAY)
+      await memory.observeShadow(project, session, 'azurite', 8192)
+    }
+    clock.mockReturnValue(anchor)
+    await memory.observeShadow(second, foreign, 'private', 8192)
+    const report = memory.shadowReport(project, session)
+    expect(report.days.map(day => day.date)).toEqual(['2025-12-28', '2025-12-29', '2025-12-30', '2025-12-31',
+      '2026-01-01', '2026-01-02', '2026-01-03'])
+    expect(report).toMatchObject({ version: 1, observations: 7, observedDays: 7, compared: 7, current: 0.15 })
+    expect(report.variants.map(row => row.facts)).toEqual([7, 7, 0])
+    expect(report.variants[1]!.bytes).toBe(report.days.reduce((n, row) => n + row.bytes, 0))
+    const summary = JSON.stringify(report)
+    for (const secret of [project, session, foreign, item.id, item.evidence_id, 'azurite']) expect(summary).not.toContain(secret)
+    expect(() => memory.shadowReport(project, foreign)).toThrow(/project-unavailable/u)
+    expect(await memory.observeShadow(project, session, 'azurite', Infinity)).toBeUndefined()
+    expect(await memory.observeShadow(project, session, 'azurite', 0.5)).toBeUndefined()
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('keeps prior observations when a policy changes or an optional comparison was never committed', async () => {
+  const { boot, path } = await fixture()
+  const before = await boot({ enabled: true, shadow: true })
+  await before.memory.observeShadow(before.project, before.session, 'empty', 1024)
+  await before.memory.observeShadow(before.project, before.session, 'empty', 1024)
+  const initial = before.memory.shadowReport(before.project, before.session)
+  expect(initial).toMatchObject({ observedDays: 1, observations: 2, compared: 2 })
+  await before.close()
+  const db = new DatabaseSync(path)
+  try {
+    db.exec('DELETE FROM u_memory_comparisons WHERE key IN (SELECT key FROM u_memory_comparisons LIMIT 1)')
+  } finally {
+    db.close()
+  }
+  const recovered = await boot({ enabled: true, shadow: true })
+  expect(recovered.memory.shadowReport(recovered.project, recovered.session)).toMatchObject({ observations: 2, compared: 1 })
+  await recovered.close()
+  const changed = await boot({ enabled: true, shadow: true, maxContextBytes: 3000 })
+  const moved = changed.memory.shadowReport(changed.project, changed.session)
+  expect(moved.policy).not.toBe(initial.policy)
+  expect(moved).toMatchObject({ observations: 2, compared: 0 })
+  await changed.close()
+  const explicit = await boot({ enabled: true, shadow: true, weights: { enabled: false } })
+  await explicit.memory.observeShadow(explicit.project, explicit.session, 'empty', 1024)
+  expect(explicit.memory.shadowReport(explicit.project, explicit.session)).toMatchObject({ observations: 3, compared: 0, variants: [] })
+})
+
+it('counts observations beyond the raw page cap and refuses paused, disabled and deleted reports', async () => {
+  const { boot, dump } = await fixture()
+  const off = await boot({ enabled: true })
+  expect(() => off.memory.shadowReport(off.project, off.session)).toThrow(/feature-disabled/u)
+  await off.close()
+  const host = await boot({ enabled: true, shadow: true, weights: { thresholds: { warm: 0.15 } } })
+  const { memory, project, session } = host
+  const earlier = await memory.observeShadow(project, session, 'sample', 8192)
+  for (let i = 0; i < 256; i++) await memory.observeShadow(project, session, 'empty', 8192)
+  expect(memory.shadowObservations(project, session, 500)).toHaveLength(256)
+  expect(memory.shadowReport(project, session)).toMatchObject({ observations: 257, compared: 257 })
+  expect(memory.shadowReport(project, session).variants).toHaveLength(2)
+  await memory.setPaused(project, session, memory.inspect(project, session, 0).mode.revision, true)
+  expect(() => memory.shadowReport(project, session)).toThrow(/disabled/u)
+  await host.registry.projects.deleteProject(project)
+  expect(() => memory.shadowReport(project, session)).toThrow()
+  expect(dump().join('')).not.toContain(earlier!.id)
+}, 30_000)
+
 it('reinforces after effective use, schedules reviews and records each decision', async () => {
   const { boot } = await fixture()
   const { memory, project, session } = await boot({ enabled: true })
