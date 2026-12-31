@@ -1,0 +1,7 @@
+# Record local recall counts without including the selected facts in model requests.
+# 仅在本机观察候选记忆，不把候选内容自动加入模型请求。
+- id: memory
+  config:
+    enabled: true
+    shadow: true
+    inject: false

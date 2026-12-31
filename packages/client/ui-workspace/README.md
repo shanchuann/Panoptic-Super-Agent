@@ -79,6 +79,8 @@ On devices without hover, Workspace rows keep their menu and New Session control
 
 Open **Project data** on the shelf to download the current project, review a file before import or read imported history. Check the destination and content digest before confirming. A lost reply requires a status check in the inbox. Use the memory and usage panels to manage confirmed facts and inspect recorded attempts.
 
+With shadow observation enabled, open **Manage project memory** and expand the seven-day summary to compare daily totals and cutoff counts. **Download latest totals** checks current access again. It saves statistics without the queries, excerpts or identifiers.
+
 ### Project collaboration
 
 The PCS Workbench opens on **Team chat**. Read your messages and replies from the Lead and members, and answer member approvals here. **Agent details** shows the selected transcript, including reasoning and tool calls, alongside member permissions. **Tasks and activity** shows progress, assignees and a filterable event feed. Select a task to inspect evidence.

@@ -37,6 +37,8 @@ PCS routes the [project memory](../../workspace/memory/README.md) domain to `sto
 
 `prepareWebStoragePreview` reads only the caller’s verified storage inventory. It checks workspace registration, project references, imported history and memory ownership. Supply each decoded Session once and request final counts after all generations are checked. A stored primary Session must belong to its workspace directory and cannot be a subagent. Missing primary logs with active evidence and mismatched user excerpts block migration.
 
+A memory snapshot can also contain reviews, consolidation suggestions, shares, shadow observations and cutoff comparisons. The preview validates ownership and references. Completed decisions may refer to forgotten facts. A comparison with no matching observation in its project blocks migration.
+
 PCS loads the team bundle and `workbench.patch.yml` for its standard Web profile. Open Workbench from the workspace sidebar or select Auto-route in the main composer’s `@` menu. Set `PCS_COLLABORATION=0` before launch to omit the automatic bundle and patch. Explicitly installed bundles remain under your control.
 
 ### Starting the Web GUI

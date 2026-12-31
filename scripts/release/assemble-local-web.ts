@@ -108,6 +108,7 @@ const materials = [
   'delivery/windows/CHANGES.md', 'delivery/windows/CHANGES.zh.md',
   'delivery/windows/RECOVERY.md', 'delivery/windows/RECOVERY.zh.md',
   'delivery/windows/TRIAL.md', 'delivery/windows/TRIAL.zh.md', 'delivery/windows/trial.csv',
+  'delivery/windows/examples/memory-shadow.yml',
   'delivery/windows/examples/local.yml', 'delivery/windows/examples/roles.yml',
   'delivery/windows/examples/sandbox.yml', 'delivery/windows/examples/session-jsonl.yml',
   '.ome/evidence/REL-001/sample/brief.md', '.ome/evidence/REL-001/sample/counts.csv',

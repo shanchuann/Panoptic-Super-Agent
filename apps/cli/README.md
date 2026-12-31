@@ -31,6 +31,8 @@ After closing PCS, run `pcs --data diagnose <new-file>` outside the home. The JS
 
 A successful preflight includes `storage` counts for the workspace, project, audit, artifacts and memory. Compare `facts` with `excerpts`. A missing source or incompatible record stops the preview without printing its contents.
 
+Use `pcs --data shadow-summary <report>` for coverage, `pcs --data shadow-template <report> <new-file>` for a blank sheet and `pcs --data shadow-compare <report> <sheet>` for [threshold review](../../packages/workspace/memory/README.md). Supply regular files outside the data home, each at most 64 KiB. These operations run without a profile. Incomplete evidence yields a nonzero exit and no recommended threshold.
+
 `pcs --data preflight <snapshot>` verifies the snapshot and reads project records and Session generations without upgrading the source. The default target uses Web storage. For an uncompressed source, select `--session-compression none` and start the restored copy with `pcs web --patch examples/session-jsonl.yml`. The preview never reads personal profile settings. Stop if the stored encoding or the primary Session directory differs from the target. A backup from a Windows Web package also identifies its build manifest. Use that exact build for restore.
 
 The scan reads diagnostic fields from version 1 project JSON in single-file or per-record storage. Each document must fit the 16 MiB diagnostic limit. Mixed layouts, incompatible versions, malformed diagnostic fields or larger documents stop the scan without partial counts. Streaming backup still works independently. Keep the original home closed and check a copy with the matching release.

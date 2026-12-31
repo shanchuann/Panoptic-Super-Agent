@@ -15,6 +15,8 @@ const messages = {
   'session-layout': 'Unrecognized or mixed Session layout. Keep the original home and verify a matching snapshot.',
   'session-incompatible': 'Do not upgrade. Use the original release to inspect the affected sessions or select a compatible backup.',
   installation: 'Unable to verify the Windows package. Keep the data home closed and use a complete independent copy.',
+  'shadow-invalid': 'Check the original memory report, matching evaluation sheet and numeric measurements.',
+  'shadow-incomplete': 'Complete the missing observation dates and independent evaluation before comparing cutoffs.',
   'example-invalid': 'Cannot read the two example tables. Check the column names and rows for A and B.',
   'example-mismatch': 'Sample totals do not reconcile. Review the batch differences before using the report.',
   usage: 'Use pcs --help for local data, sample and package operations.',
@@ -51,6 +53,7 @@ type Summary = {
   projectRecords?: number
   memoryFile?: boolean
   storage?: ReturnType<WebPreview['finish']>
+  shadow?: Awaited<ReturnType<typeof import('@deepseek-ai/dsh-web-app').previewShadowCalibration>>['shadow']
   action?: string
 }
 
@@ -341,8 +344,47 @@ export async function requireRestoredHome(home: string): Promise<void> {
   }
 }
 
+async function shadowInput(path: string, home: string): Promise<string> {
+  const full = resolve(path)
+  const current = await entry(full)
+  if (!current?.isFile() || current.nlink !== 1 || current.size > 64 * 1024
+    || relative(full, await realpath(full)) !== '') throw new LocalDataError('unsupported')
+  if (contains(home, full)) throw new LocalDataError('overlap')
+  const bytes = await readFile(full)
+  try {
+    return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error
+    throw new LocalDataError('shadow-invalid')
+  }
+}
+
+async function shadowData(args: readonly string[], home: string, release: string): Promise<Summary> {
+  const [action, input, other] = args
+  if (!input || (action === 'shadow-summary' ? args.length !== 2 : !other || args.length !== 3)) throw new LocalDataError('usage')
+  const root = await entry(home) ? await checkRoot(home) : resolve(home)
+  const report = await shadowInput(input, root)
+  const labels = action === 'shadow-compare' && other ? await shadowInput(other, root) : undefined
+  const target = action === 'shadow-template' && other ? await destination(other, [root]) : undefined
+  const { previewShadowCalibration } = await import('@deepseek-ai/dsh-web-app')
+  const { shadow, template } = await previewShadowCalibration(report, labels).catch(() => {
+    // Schema details and original document content stay outside CLI errors.
+    throw new LocalDataError('shadow-invalid')
+  })
+  if (target) {
+    if (!template?.variants.length) throw new LocalDataError('shadow-incomplete')
+    await writeFile(target, JSON.stringify(template, null, 2) + '\n', { flag: 'wx' })
+  }
+  const status = shadow.state === 'insufficient-evidence' ? 'shadow-incomplete' : 'ready'
+  return { release, status, files: labels === undefined ? 1 : 2, sessions: 0,
+    bytes: Buffer.byteLength(report) + (labels === undefined ? 0 : Buffer.byteLength(labels)), shadow }
+}
+
 async function operate(args: readonly string[], home: string, release: string): Promise<Summary> {
   const [action, input, output] = args
+  if (action === 'shadow-summary' || action === 'shadow-template' || action === 'shadow-compare') {
+    return shadowData(args, home, release)
+  }
   if (action === 'example' && args.length === 2 && input) {
     const target = await destination(input, [resolve(home)])
     return { release, status: 'ready', ...await createExample(target) }

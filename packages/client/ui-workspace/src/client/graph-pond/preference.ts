@@ -102,6 +102,7 @@ function read(): State {
 }
 
 /**
+ * Read the pond appearance shared by the graph and its settings.
  * @returns The latest local choice, including tab-only updates when storage is unavailable.
  */
 export function pondAppearanceSnapshot(): State {

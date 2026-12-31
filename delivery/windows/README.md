@@ -61,3 +61,22 @@ Export the current project to a read-only history file. It includes plans, decis
 Import a trusted file, review the preview and select an empty workspace without an existing project. Confirm the destination. Its new primary conversation remains independent. Old evidence is for inspection only. It grants no authority, injects no facts and writes no project files. After a disconnect check the destination or inbox before taking another action. Download the imported history or confirm its removal separately. To restore a whole data home, follow “Backup and recovery” above.
 
 Stop tasks and check the backup before deleting a project. Select the project on the bookshelf and choose Delete project; confirm the name, folder and what is kept. Plans, tasks, artifact records, the imported copy and memories are removed. The folder and stored conversations remain; the main conversation and its children are hidden. Deleting is refused while tasks are running. The bookshelf reports the result. To restore a removed project's verifiable history, import its exported file into an empty workspace without a project in Project data; to restore the whole data home follow Backup and recovery. Retain original materials, downloads and backups separately.
+
+## Compare memory cutoffs without automatic recall
+
+Start `pcs web --patch examples/memory-shadow.yml` from this package. This enables project memory and shadow observation with automatic injection off. The owner can still search explicitly. Open **Workspaces → Project data → Manage project memory** and expand the last seven days. Each date follows the Host time zone. Empty dates count as gaps. The comparison uses the same requests at different cutoffs. Older observations without a matching policy only count toward daily totals.
+
+Choose **Download latest totals** and keep the original JSON outside the application and data home. The file contains counts, UTF-8 sizes and a policy summary. It omits queries, excerpts, project names and record identifiers. Pausing memory also stops the download. Each input can be up to 64 KiB. The following commands use Windows Command Prompt with the downloaded report saved as `%USERPROFILE%\shadow.json`.
+
+```bat
+pcs --data shadow-summary "%USERPROFILE%\shadow.json"
+pcs --data shadow-template "%USERPROFILE%\shadow.json" "%USERPROFILE%\evaluation.json"
+```
+
+The template creates a new file. Keep the report bytes unchanged. Confirm real use only after observing at least seven actual calendar days. Enter the SHA-256 of the independent evaluation set, the agreed penalties `lambda` and `mu`, and results for the same tasks at each cutoff. Supply task counts, successful tasks, measured injected tokens, reviewed and outdated facts, checked pairs and conflicts. Keep the underlying evidence for review. The tool checks the binding to the download. It cannot certify the supplied labels or the real use behind them.
+
+```bat
+pcs --data shadow-compare "%USERPROFILE%\shadow.json" "%USERPROFILE%\evaluation.json"
+```
+
+Each score is the task pass rate minus `lambda` times mean injected tokens minus `mu` times the outdated fact rate. Review conflicts separately. Incomplete measurements or missing dates produce a nonzero exit. `owner-review` lists tied candidates for review. The commands never enable injection or change the running project. Restart without the patch to stop shadow observation under the default settings.

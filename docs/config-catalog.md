@@ -2364,7 +2364,7 @@ export interface ReconnectConfig {
 
 - `inject`: `storageDomain` · `workspaceRegistry`
 - `refs`: `z` (`zod`)
-- `source`: [`packages/workspace/memory/src/index.ts:127`](../packages/workspace/memory/src/index.ts)
+- `source`: [`packages/workspace/memory/src/index.ts:129`](../packages/workspace/memory/src/index.ts)
 
 ```ts config-catalog
 /** Deployment controls for manual use, weight policy and independently gated injection. */

@@ -21,8 +21,49 @@ type Edit = { action: 'pin' | 'unpin' | 'forget'; id: Page['items'][number]['id'
 
 const issues = {
   busy: 'dataPending', changed: 'dataChanged', denied: 'dataDenied', disabled: 'memoryDisabled',
-  unavailable: 'dataUnavailable', unknown: 'memoryUnknown',
+  unavailable: 'dataUnavailable', unknown: 'memoryUnknown', file: 'memoryShadowFile',
 } as const
+
+function ShadowDetails({ report, t, download }: PropsLocale<'projectGraph'> & {
+  report: NonNullable<Page['shadow']>
+  download: () => void
+}) {
+  return <details className={css.shadow}>
+    <summary>{t('memoryShadowDays', { days: report.observedDays, count: report.observations })}</summary>
+    <div className={css.shadowBody}>
+      <div className={css.reportActions}>
+        <p>{t('memoryShadowZone', { zone: report.timeZone })}</p>
+        <Button variant="outline" onClick={download}>{t('memoryShadowDownload')}</Button>
+      </div>
+      <table>
+        <caption>{t('memoryShadowHistory')}</caption>
+        <thead><tr>
+          <th scope="col">{t('memoryShadowDate')}</th><th scope="col">{t('memoryShadowRequests')}</th>
+          <th scope="col">{t('memoryShadowMatches')}</th><th scope="col">{t('memoryShadowBytes')}</th>
+        </tr></thead>
+        <tbody>{report.days.map(day => <tr key={day.date}>
+          <th scope="row"><time dateTime={day.date}>{day.date.slice(5)}</time></th>
+          <td>{day.observations}</td><td>{day.withCandidates}</td><td>{day.bytes}</td>
+        </tr>)}</tbody>
+      </table>
+      {report.compared > 0 ? <>
+        <p>{t('memoryShadowCompared', { count: report.compared })}</p>
+        <table>
+          <caption>{t('memoryShadowCompare')}</caption>
+          <thead><tr>
+            <th scope="col">{t('memoryShadowThreshold')}</th><th scope="col">{t('memoryShadowMatches')}</th>
+            <th scope="col">{t('memoryShadowFacts')}</th><th scope="col">{t('memoryShadowBytes')}</th>
+          </tr></thead>
+          <tbody>{report.variants.map(row => <tr key={row.threshold}>
+            <th scope="row">{row.threshold}{row.threshold === report.current && <small>{t('memoryShadowCurrent')}</small>}</th>
+            <td>{row.withCandidates}</td><td>{row.facts}</td><td>{row.bytes}</td>
+          </tr>)}</tbody>
+        </table>
+        <p>{t('memoryShadowInfo')}</p>
+      </> : <p>{t('memoryShadowMissing')}</p>}
+    </div>
+  </details>
+}
 
 /**
  * Read only while the owner is viewing this project. All edits require a fresh displayed revision.
@@ -39,7 +80,7 @@ export function ProjectMemoryPanel({ t, workspaceId, name, actions, editable, ba
   const [saved, setSaved] = useState(false)
   const [issue, setIssue] = useState<keyof typeof issues>()
 
-  const load = useCallback(async (start: number, edit?: ProjectMemoryEdit) => {
+  const load = useCallback(async (start: number, edit?: ProjectMemoryEdit, download = false) => {
     if (active.current || (edit && !editable)) return
     const controller = new AbortController()
     const { signal } = controller
@@ -64,8 +105,34 @@ export function ProjectMemoryPanel({ t, workspaceId, name, actions, editable, ba
       }
       const result = await actions.memory(workspaceId, start, signal)
       signal.throwIfAborted()
-      if (result.kind === 'memory') setPage(result)
-      else setIssue(result.kind)
+      if (result.kind !== 'memory') {
+        setIssue(result.kind)
+        return
+      }
+      setPage(result)
+      if (download) {
+        if (!result.shadow || result.paused || result.inject) {
+          setIssue('changed')
+          return
+        }
+        try {
+          const latest = result.shadow.days.at(-1)
+          if (!latest) {
+            setIssue('file')
+            return
+          }
+          const link = document.createElement('a')
+          link.download = 'pcs-memory-shadow-' + latest.date + '.json'
+          link.href = URL.createObjectURL(new Blob([JSON.stringify(result.shadow, null, 2) + '\n'], { type: 'application/json' }))
+          try {
+            link.click()
+          } finally {
+            URL.revokeObjectURL(link.href)
+          }
+        } catch (_error) {
+          setIssue('file')
+        }
+      }
     } catch (_error) {
       // Do not repeat a mutation after a transport failure or print excerpts in an error.
       if (!signal.aborted) setIssue(unconfirmed ? 'unknown' : 'unavailable')
@@ -106,7 +173,9 @@ export function ProjectMemoryPanel({ t, workspaceId, name, actions, editable, ba
     {saved && <p role="status">{t('memoryUpdated')}</p>}
     {issue && <p role="alert">{t(issues[issue])}</p>}
     {page && <>
-      <p>{t(page.paused ? 'memoryPaused' : page.inject ? 'memoryInjected' : 'memoryManual')}</p>
+      <p>{t(page.paused ? 'memoryPaused' : page.inject ? 'memoryInjected' : page.shadow ? 'memoryShadow' : 'memoryManual')}</p>
+      {page.shadow && !page.paused && !page.inject &&
+        <ShadowDetails report={page.shadow} t={t} download={() => { void load(page.start, undefined, true) }} />}
       {!editable && <p role="status">{t('memoryReadOnly')}</p>}
       {editable && !pending && <div className={css.actions}>
         <Button variant="outline" onClick={() => { change({ action: page.paused ? 'resume' : 'pause' }) }}>

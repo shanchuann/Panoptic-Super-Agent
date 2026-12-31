@@ -67,6 +67,9 @@ Examples:
   pcs --data preflight <snapshot>           check project records and Session upgrades for default Web storage
     [--session-compression none|zstd]       require the encoding selected for the target Web profile
   pcs --data restore <snapshot> <new-home>  restore to a new directory with the same version
+  pcs --data shadow-summary <report>        show seven-day observation coverage without loading a profile
+  pcs --data shadow-template <report> <new-file>  write a blank threshold evaluation sheet
+  pcs --data shadow-compare <report> <sheet>      compare measured cutoffs without changing memory
   pcs --data diagnose <new-file>            write counts and versions without content or paths
 
 ```

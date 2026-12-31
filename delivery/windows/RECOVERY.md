@@ -9,6 +9,7 @@ Run the examples in Windows Command Prompt. Inspect the output and exit code aft
 - Note the main conversation, plan revision, tasks, hashes of delivered files, memory sources and unresolved inbox items. Review running tasks and effects with missing receipts. Keep the old application folder and its trusted manifest digest.
 - Stop PCS in every terminal using the same home. Wait for shutdown. Allow room for a snapshot and two independent restores. A snapshot includes conversations, attachments, projects, workspaces and local memory. It can contain sensitive material. Protect it on this computer.
 - Project folders, application settings, credential stores and external services are outside the backup. Preserve the corresponding project files separately. Workspace records can still point to the original folders. Check the selected locations before opening a restored copy and rehearse writes only in disposable workspaces.
+- Older backups can omit memory reviews, consolidation, shares and shadow tables. If preflight rejects a table or its ownership, preserve the original. Do not remove tables by hand. Roll back with the old program and its pre-upgrade snapshot. Keep downloaded totals and evaluation sheets separately.
 
 ## Back up with the old application
 

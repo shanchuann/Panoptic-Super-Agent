@@ -68,6 +68,33 @@ it('previews a closed SQLite unit without adding journals or changing the backup
   expect(visit).toHaveBeenCalledTimes(1)
 })
 
+it('visits only declared extension tables in dependency order and rejects extra columns', async () => {
+  const path = await freshDbPath()
+  const backend = backendAt(path)
+  const unit = await backend.kv.open({ ...DESCRIPTOR, tables: ['detail', 'parent', 'records'], hasGlobal: false })
+  for (const table of ['detail', 'parent', 'records']) await unit.putRecord(table, table, { table })
+  await backend.close()
+  const order: string[] = []
+  const visit = (key: string) => { order.push(key) }
+  const request = { name: 'specimen', table: 'records', version: 1 }
+  for (const table of ['records', 'detail', 'bad-name!', 'missing']) {
+    const related = [{ table: 'detail', visit }, { table, visit }]
+    expect(() => { StorageSqlite.previewSqliteUnit(path, { ...request, related }, visit) }).toThrow()
+  }
+  expect(order).toEqual([])
+  const related = ['parent', 'optional', 'detail'].map(table => ({ table, visit }))
+  StorageSqlite.previewSqliteUnit(path, { ...request, related }, visit)
+  expect(order).toEqual(['records', 'parent', 'detail'])
+  const db = new DatabaseSync(path)
+  try {
+    db.exec('ALTER TABLE u_specimen_detail ADD COLUMN private TEXT')
+  } finally {
+    db.close()
+  }
+  expect(() => { StorageSqlite.previewSqliteUnit(path, { ...request, related }, visit) }).toThrow()
+  expect(order).toEqual(['records', 'parent', 'detail'])
+})
+
 describe('sqlite backend specifics', () => {
   it('opens an in-memory database', async () => {
     const backend = backendAt(':memory:')
