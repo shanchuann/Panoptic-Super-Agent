@@ -214,7 +214,7 @@
     "@deepseek-ai/dsh-session-projection": "workspace:*",
     "@deepseek-ai/dsh-shell-env": "workspace:*",
     "@deepseek-ai/dsh-typert-registry": "workspace:*",
-    "@deepseek-ai/libreoffice-kit": "^0.2.3",
+    "@deepseek-ai/libreoffice-kit": "^0.2.5",
     "@deepseek-ai/dsh-otel": "workspace:*"
   }
 }
